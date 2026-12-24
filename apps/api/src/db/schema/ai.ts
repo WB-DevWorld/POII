@@ -13,6 +13,9 @@
 // into it, so that never-send and deletion remove it in the same transaction.
 // ADR-0020 §3 (migration 0021_chat.sql): a preview of an Ask POII turn (task `ask`) names its turn, the first turn its
 // request sends (`history_from`) and what it left out (`left_out`); previews of finding decisions leave all three null.
+// ADR-0024 §11 and §12 (migration 0029_work_with_a_model.sql): a preview of a turn of "Work with a model" (task `work`)
+// names its turn like one of task `ask`, and binds the envelope (`envelope_sha256`), the turn limit and the version of
+// the canonical form; a consent of a chat of that mode names the scope version it covered and its SHA-256.
 import { sql } from 'drizzle-orm';
 import { bigint, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { chatTurn } from './chat.js';
@@ -68,6 +71,17 @@ export const aiPreview = pgTable('ai_preview', {
   chatTurnId: uuid('chat_turn_id').references(() => chatTurn.id, { onDelete: 'cascade' }),
   historyFrom: integer('history_from'),
   leftOut: jsonb('left_out').$type<AiPreviewLeftOut[]>(),
+  /**
+   * ADR-0024 §11: for task `work`, the turn's first request is `prompt_sha256` (of the canonical form of version
+   * `canonical_version`; null on every other preview, which use ADR-0020's), and the envelope everything later in the turn
+   * may be drawn from is bound by `envelope_sha256`: the chat and turn, the scope version and its hash, the versions of the
+   * definitions and instructions, provider, tier, model, price version, the turn limit and the limits on rounds, reads and
+   * characters. `turn_limit_micro_usd` is the turn's limit, reserved whole before its first call (§4). All three are set
+   * together, only for `work`.
+   */
+  envelopeSha256: text('envelope_sha256'),
+  turnLimitMicroUsd: bigint('turn_limit_micro_usd', { mode: 'number' }),
+  canonicalVersion: integer('canonical_version'),
 }, table => [
   index('ai_preview_workspace_idx').on(table.workspaceId),
   index('ai_preview_chat_turn_idx').on(table.chatTurnId),
@@ -75,10 +89,15 @@ export const aiPreview = pgTable('ai_preview', {
   check('ai_preview_tier_check', sql`${table.tier} IN ('small', 'mid', 'top')`),
   check('ai_preview_consent_mode_check', sql`${table.consentMode} IN ('every_request', 'once', 'standing')`),
   check('ai_preview_consent_check', sql`(${table.consentMode} = 'every_request') = (${table.consentId} IS NULL)`),
-  check('ai_preview_chat_check', sql`COALESCE(${table.task} = 'ask', false) = (${table.chatTurnId} IS NOT NULL)`),
+  // ADR-0024 §12: a preview of either Ask POII mode names its turn; no other preview does.
+  check('ai_preview_chat_check', sql`COALESCE(${table.task} IN ('ask', 'work'), false) = (${table.chatTurnId} IS NOT NULL)`),
   check('ai_preview_chat_fields_check', sql`(${table.chatTurnId} IS NULL) = (${table.historyFrom} IS NULL) AND (${table.chatTurnId} IS NULL) = (${table.leftOut} IS NULL)`),
   check('ai_preview_history_from_check', sql`${table.historyFrom} BETWEEN 1 AND 50`),
   check('ai_preview_left_out_check', sql`jsonb_typeof(${table.leftOut}) = 'array'`),
+  check('ai_preview_work_check', sql`COALESCE(${table.task} = 'work', false) = (${table.envelopeSha256} IS NOT NULL) AND (${table.envelopeSha256} IS NULL) = (${table.turnLimitMicroUsd} IS NULL) AND (${table.envelopeSha256} IS NULL) = (${table.canonicalVersion} IS NULL)`),
+  check('ai_preview_envelope_sha256_check', sql`${table.envelopeSha256} ~ '^[0-9a-f]{64}$'`),
+  check('ai_preview_turn_limit_check', sql`${table.turnLimitMicroUsd} > 0`),
+  check('ai_preview_canonical_version_check', sql`${table.canonicalVersion} >= 1`),
 ]);
 
 /**
@@ -199,6 +218,13 @@ export const aiConsent = pgTable('ai_consent', {
   endedByActorId: uuid('ended_by_actor_id').references(() => actor.id, { onDelete: 'cascade' }),
   endReason: text('end_reason'),
   replacesConsentId: uuid('replaces_consent_id'),
+  /**
+   * ADR-0024 §3: a consent for a chat of "Work with a model" names the scope version it was given for and that version's
+   * SHA-256; a widened scope asks again (`consent_out_of_scope`, reason `scope`). Null for every other consent, a standing
+   * one included (its chats each have their own scope). No foreign key, like the subject: the consent outlives the chat.
+   */
+  scopeVersionNo: integer('scope_version_no'),
+  scopeSha256: text('scope_sha256'),
 }, table => [
   uniqueIndex('ai_consent_in_force_subject_unique')
     .on(table.workspaceId, table.grantedByActorId, table.provider, table.subjectKind, table.subjectId)
@@ -216,6 +242,8 @@ export const aiConsent = pgTable('ai_consent', {
   check('ai_consent_ceiling_check', sql`${table.ceilingMicroUsd} IS NULL OR ${table.ceilingMicroUsd} >= 10000`),
   check('ai_consent_end_reason_check', sql`${table.endReason} IN ('withdrawn', 'replaced', 'never_send', 'subject_deleted', 'run_finished')`),
   check('ai_consent_ended_check', sql`(${table.endedAt} IS NULL) = (${table.endReason} IS NULL)`),
+  check('ai_consent_scope_check', sql`(${table.scopeVersionNo} IS NULL) = (${table.scopeSha256} IS NULL) AND (${table.scopeVersionNo} IS NULL OR (${table.scopeVersionNo} >= 1 AND ${table.subjectKind} = 'chat'))`),
+  check('ai_consent_scope_sha256_check', sql`${table.scopeSha256} ~ '^[0-9a-f]{64}$'`),
 ]);
 
 export type AiConsentRow = typeof aiConsent.$inferSelect;

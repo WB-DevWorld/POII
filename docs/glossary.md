@@ -600,6 +600,7 @@ API field: `task` (`POST /v1/ai/preview`)
 | Finding decisions | `find_decisions` | Drafts candidate facts, requirements, decisions and questions from a part of one source. |
 | Ask POII | `ask` | Answers a question from confirmed records first, citing each statement. It never confirms anything. |
 | Organising | `organise` | Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one. |
+| Work with a model | `work` | Answers in an Ask POII chat while the model asks POII to read files and earlier chats inside what you allowed. Every read is listed. It never confirms anything. |
 
 ### AI organising: what is sent
 
@@ -686,6 +687,7 @@ API field: `details.reason` of `409 consent_out_of_scope` (`POST /v1/ai/run`; AD
 | Prices changed | `price_version` | POII’s AI price table changed since the approval. |
 | Outside the approval | `subject` | The request includes material the approval does not cover: another source, or a record that does not quote this source. |
 | Over the approval’s limit | `ceiling` | What the approval has spent, plus the most this request could cost, would pass the approval’s own spending limit. |
+| More to read than approved | `scope` | The chat may now read more than when you approved: a file, folder or chat was added to what it may read, or its limit per question was raised. Narrowing it never asks again. |
 
 ### AI approvals: approve again to keep using
 
@@ -740,7 +742,7 @@ API field: `scope.kind` (`POST /v1/chats`, `GET /v1/chats`; ADR-0020)
 
 ### Ask POII: where a question stands
 
-API field: `state` (`GET /v1/chats/:id`, `GET /v1/chats/:id/turns/:n`; ADR-0020)
+API field: `state` (`GET /v1/chats/:id`, `GET /v1/chats/:id/turns/:n`; ADR-0020; `to_check` and `stopped` ADR-0024, in chats that work with a model)
 
 | Shown as | Code | Meaning |
 | --- | --- | --- |
@@ -749,6 +751,8 @@ API field: `state` (`GET /v1/chats/:id`, `GET /v1/chats/:id/turns/:n`; ADR-0020)
 | Answered | `answered` | The AI answered. Every statement kept points to a checked source; nothing was confirmed. |
 | Answered without AI | `answered_without_ai` | POII answered by itself with what it found, labelled, at no cost. Nothing was sent to AI. |
 | No answer | `failed` | There is no answer, for the reason shown. Send again to try once more. |
+| Waiting for you to check | `to_check` | The model asked to read more. Under Ask every time POII shows what it asked for and sends nothing until you choose. |
+| Stopped at a limit | `stopped` | The question reached a limit before the model answered, for the reason shown. Nothing more was sent; what it read stays in the chat. |
 
 ### Ask POII: how far an answer covers it
 
@@ -778,6 +782,103 @@ API field: `leftOut` (`POST /v1/chats/:id/turns/:n/preview`; ADR-0020 §3)
 | Shown as | Code | Meaning |
 | --- | --- | --- |
 | No longer available to this chat | `left_out` | It is marked never send to AI now, so POII no longer sends it, or the answers that used it, in this chat. |
+
+### Ask POII: how a chat works
+
+API field: `mode` of a chat (ADR-0024 §1). Chosen when the chat starts and never changed (`409 chat_mode_fixed`); chats from before are `records`.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| From my records | `records` | Answers come from your confirmed records first, each statement citing a checked source. |
+| Work with a model | `model` | The model asks POII to read files and earlier chats inside what you allowed, and may answer in its own words, labelled. Every read is listed. |
+
+### Ask POII: files the model may read
+
+API field: `scope.files.kind` of a chat that works with a model (`PUT /v1/chats/:id/scope`; ADR-0024 §3). Files attached in the chat are always included; never-send is never read.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Only what I attach or name | `named` | The model may read only the files you attach to a message or name, up to 20. |
+| This folder | `folder` | The model may read every file in one folder, as it is at each read: files added later are included. |
+| This project | `project` | The model may read every file in one project, as it is at each read: files added later are included. |
+| Everything except never-send | `workspace` | The model may list and read every file in the workspace, except what is marked never send to AI. |
+
+### Ask POII: earlier chats the model may read
+
+API field: `scope.chats.kind` of a chat that works with a model (ADR-0024 §7). Only your own chats, and never by search.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| No earlier chats | `none` | The model cannot read any earlier chat. |
+| The chats I name | `named` | The model may read the earlier chats of yours that you name, up to 10. |
+| All my chats | `mine` | The model may read any chat you started, except one that holds material marked never send to AI. |
+
+### Ask POII: what a statement rests on
+
+API field: `basis` of a statement in an answer that worked with a model (ADR-0024 §9), shown on the statement itself.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| From your records | `records` | The statement cites what the model read, and POII checked each quote against the text. |
+| From the model, not from your records | `model` | The model’s own reasoning or knowledge. No source backs it; read it as a suggestion. |
+
+### Ask POII: what a citation points to
+
+API field: `label` of a citation (ADR-0024 §7), strongest first. The first four are those of "Ask POII: what an answer drew on"; an earlier chat is never a record.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Confirmed | `confirmed` | A person with authority confirmed it. The confirmation is recorded with name and time. |
+| Replaced | `replaced` | Confirmed once, then replaced by a confirmed record. Kept for history; no longer current. |
+| Awaiting review | `candidate` | Saved, but nobody with authority has confirmed it yet. Agents and exports treat it as unconfirmed. |
+| From a source, not a record | `source` | A passage of a source that no record states. Nobody has confirmed it. |
+| From an earlier answer, not a record | `earlier_answer` | Something a model said in an earlier chat. It is an answer, not a record; cite a record or a source for anything that matters. |
+| You wrote this in an earlier chat | `earlier_message` | Your own words in an earlier chat. Nobody has confirmed them. |
+
+### Ask POII: what the model read
+
+API field: `kind` of a read (ADR-0024 §2 and §6). Every read is listed under What was sent, sent or not.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Attached by you | `attachment` | A file you attached to your message, sent with it from its beginning. |
+| Listed files | `list` | The model asked what it may read here: titles, lengths and dates of files in scope, never their text. |
+| Read a file | `read_file` | The model asked to read a file in scope, from a place it named. |
+| Searched | `search` | The model searched inside what you allowed, with POII’s own search. Never-send material is left out. |
+| Read an earlier chat | `read_chat` | The model asked to read an earlier chat of yours that you allowed, each part labelled by who said it. |
+
+### Ask POII: how much of a read was sent
+
+API field: `outcome` of a read (ADR-0024 §2)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Sent whole | `whole` | All of it was sent. |
+| Sent in part | `part` | Part of it was sent; POII says which characters. The model can ask for the rest. |
+| Not sent | `refused` | Nothing of it was sent, for the reason shown. |
+
+### Ask POII: why a read was not sent
+
+API field: `reason` of a read (ADR-0024 §2). The model gets one line for the first three alike, so it cannot learn that a never-send file exists; you see which it was.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Not sent: outside what you allowed | `out_of_scope` | The model asked for something outside this chat’s scope, or by a key POII never gave it. |
+| Not sent: marked never send to AI | `never_send` | It is marked never send to AI, so POII did not send it or say that it exists. |
+| Not sent: no longer there | `gone` | It was deleted, or you may no longer read it. |
+| Not sent: POII has no text for it | `no_text` | POII kept this file but could not read its text, so the model cannot read it either. |
+| Not sent: this turn’s limit | `limit` | The question had reached its limit of reads, characters or money, so the model was told to answer from what it had. |
+| Not sent: you chose not to send it | `person_refused` | Under Ask every time you chose Answer without them. |
+| Not sent: the request was not understood | `not_understood` | The model asked in a way POII does not take, so nothing was read. |
+
+### Ask POII: why a question stopped
+
+API field: `failureCode` of a turn in state `stopped` (ADR-0024 §4)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Did not finish in its steps | `work_round_limit` | The model still asked to read after the last step POII allows for one question. Nothing more was sent; Go on asks it to continue. |
+| Reached its limit in money | `work_turn_limit` | The next step would have passed this question’s limit in money. Nothing more was sent; the cost so far is shown. |
 
 ### AI for approvers
 

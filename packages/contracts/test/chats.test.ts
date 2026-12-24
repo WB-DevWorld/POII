@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  AiConsentGrantRequest, AiPreviewRequest, AiSpanTask, AiTask, CHAT_MESSAGE_MAX_CHARS, CHAT_PINNED_MAX_CHARS,
-  ChatCreatedResponse, ChatProposalSavedResponse, ChatTurnSavedResponse, ChatTurnSentResponse, ChatUpdatedResponse,
-  CreateChatRequest, SendChatTurnRequest, UpdateChatRequest,
+  AddChatAttachmentRequest, AiConsentGrantRequest, AiConsentGrantTask, AiConsentScopeReason, AiPreviewRequest, AiSpanTask, AiTask,
+  CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MESSAGE_MAX_CHARS, CHAT_PINNED_MAX_CHARS, CHAT_WORK_TURN_LIMIT_MAX_USD, ChatAttachmentSavedResponse,
+  ChatCitationLabel, ChatCreatedResponse, ChatErrorCode, ChatInstructionsSavedResponse, ChatItemLabel, ChatModelScope,
+  ChatProposalSavedResponse, ChatScopeSavedResponse, ChatTurnLimitUsd, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnState,
+  ChatUpdatedResponse, CreateChatRequest, SendChatTurnRequest, SetChatInstructionsRequest, UpdateChatRequest,
 } from '../src/index.js';
 
 // ADR-0020 §10: Ask POII's contract. Replies of POST and PATCH are stored for Idempotency-Key replay, so they carry ids
@@ -50,11 +52,12 @@ test('a turn is sent under one of a preview, a consent, or without AI', () => {
 });
 
 test('the task `ask` exists, but span previews and a consent for a source cannot name it (a chat is sent only through Ask POII)', () => {
-  assert.deepEqual(AiTask.options, ['find_decisions', 'ask', 'organise']);
+  assert.deepEqual(AiTask.options, ['find_decisions', 'ask', 'organise', 'work']);
   assert.deepEqual(AiSpanTask.options, ['find_decisions', 'organise']);
   const preview = { sourceId: id, startChar: 0, endChar: 5 };
   assert.equal(AiPreviewRequest.parse(preview).task, 'find_decisions');
   assert.equal(AiPreviewRequest.safeParse({ ...preview, task: 'ask' }).success, false);
+  assert.equal(AiPreviewRequest.safeParse({ ...preview, task: 'work' }).success, false);
   const grant = { mode: 'once', subject: { kind: 'source', id }, provider: 'anthropic' };
   assert.equal(AiConsentGrantRequest.safeParse({ ...grant, tasks: [{ task: 'find_decisions', tier: 'small' }] }).success, true);
   assert.equal(AiConsentGrantRequest.safeParse({ ...grant, tasks: [{ task: 'ask', tier: 'small' }] }).success, false);
@@ -69,4 +72,74 @@ test('ADR-0020 §7: a once consent may name one chat, with the task ask only; a 
   assert.equal(AiConsentGrantRequest.safeParse({ ...chatGrant, mode: 'standing', currentPassword: 'test-only', tasks: [{ task: 'ask', tier: 'mid' }] }).success, false);
   const standing = { mode: 'standing', subject: { kind: 'workspace' }, provider: 'openai', currentPassword: 'test-only' };
   assert.equal(AiConsentGrantRequest.safeParse({ ...standing, tasks: [{ task: 'ask', tier: 'mid' }, { task: 'find_decisions', tier: 'mid' }] }).success, true);
+});
+
+// ADR-0024 §12 ("Work with a model", §15 PR 1): the codes and limits of the second mode, and the requests of PR 2.
+
+test('ADR-0024: the task `work` exists, but no preview of a span and no consent can name it yet', () => {
+  assert.deepEqual(AiConsentGrantTask.options, ['find_decisions', 'ask', 'organise']);
+  for (const subject of [{ kind: 'chat', id }, { kind: 'source', id }]) {
+    const grant = { mode: 'once', subject, provider: 'anthropic', tasks: [{ task: 'work', tier: 'mid' }] };
+    assert.equal(AiConsentGrantRequest.safeParse(grant).success, false, `a consent for a ${subject.kind} cannot name work`);
+  }
+  const standing = { mode: 'standing', subject: { kind: 'workspace' }, provider: 'openai', currentPassword: 'test-only' };
+  assert.equal(AiConsentGrantRequest.safeParse({ ...standing, tasks: [{ task: 'work', tier: 'mid' }] }).success, false);
+  // Every task at every tier, once each, is still the most a grant names.
+  const all = AiConsentGrantTask.options.flatMap(task => ['small', 'mid', 'top'].map(tier => ({ task, tier })));
+  assert.equal(AiConsentGrantRequest.safeParse({ ...standing, tasks: all }).success, true);
+  assert.ok(AiConsentScopeReason.options.includes('scope'));
+});
+
+test('ADR-0024: two turn states, the new error codes, and citation labels that rank an earlier chat below every other', () => {
+  assert.deepEqual(ChatTurnState.options.slice(-2), ['to_check', 'stopped']);
+  for (const code of [
+    'chat_mode_fixed', 'chat_scope_too_large', 'attachment_not_text', 'attachment_never_send', 'attachment_too_large',
+    'attachment_limit', 'instructions_never_send', 'turn_limit_too_low',
+  ]) assert.ok(ChatErrorCode.options.includes(code as never), code);
+  assert.deepEqual(ChatCitationLabel.options.slice(0, ChatItemLabel.options.length), ChatItemLabel.options);
+  assert.deepEqual(ChatCitationLabel.options.slice(ChatItemLabel.options.length), ['earlier_answer', 'earlier_message']);
+});
+
+test('ADR-0024 §3: a scope names files one way and earlier chats another; named ids are named once each', () => {
+  assert.deepEqual(ChatModelScope.parse({ files: { kind: 'named' } }), { files: { kind: 'named', sourceIds: [] }, chats: { kind: 'none' } });
+  assert.equal(ChatModelScope.safeParse({ files: { kind: 'named', sourceIds: [id] }, chats: { kind: 'mine' } }).success, true);
+  assert.equal(ChatModelScope.safeParse({ files: { kind: 'named', sourceIds: [id, id] } }).success, false);
+  assert.equal(ChatModelScope.safeParse({ files: { kind: 'folder', folderId: id } }).success, true);
+  assert.equal(ChatModelScope.safeParse({ files: { kind: 'folder' } }).success, false);
+  assert.equal(ChatModelScope.safeParse({ files: { kind: 'project', projectId: id } }).success, true);
+  assert.equal(ChatModelScope.safeParse({ files: { kind: 'workspace' }, chats: { kind: 'named', chatIds: [id] } }).success, true);
+  assert.equal(ChatModelScope.safeParse({ files: { kind: 'workspace' }, chats: { kind: 'named', chatIds: [] } }).success, false);
+  // The first mode's scope is not this one: no source scope, and no extra keys.
+  assert.equal(ChatModelScope.safeParse({ files: { kind: 'source', sourceId: id } }).success, false);
+  assert.equal(ChatModelScope.safeParse({ files: { kind: 'workspace' }, title: 'x' }).success, false);
+});
+
+test('ADR-0024 §4 and §10: a turn limit in whole cents up to the highest daily cap; instructions up to CHAT_INSTRUCTIONS_MAX_CHARS', () => {
+  assert.equal(ChatTurnLimitUsd.safeParse(1).success, true);
+  assert.equal(ChatTurnLimitUsd.safeParse(0).success, false);
+  assert.equal(ChatTurnLimitUsd.safeParse(1.005).success, false);
+  assert.equal(ChatTurnLimitUsd.safeParse(CHAT_WORK_TURN_LIMIT_MAX_USD).success, true);
+  assert.equal(ChatTurnLimitUsd.safeParse(CHAT_WORK_TURN_LIMIT_MAX_USD + 1).success, false);
+  assert.equal(SetChatInstructionsRequest.safeParse({ text: '' }).success, true, 'empty clears them');
+  assert.equal(SetChatInstructionsRequest.safeParse({ text: 'x'.repeat(CHAT_INSTRUCTIONS_MAX_CHARS) }).success, true);
+  assert.equal(SetChatInstructionsRequest.safeParse({ text: 'x'.repeat(CHAT_INSTRUCTIONS_MAX_CHARS + 1) }).success, false);
+  assert.equal(AddChatAttachmentRequest.safeParse({ turnNo: 1, uploadId: id }).success, true);
+  assert.equal(AddChatAttachmentRequest.safeParse({ turnNo: 1, uploadId: id, content: 'text' }).success, false);
+});
+
+test('ADR-0024: the replies of setting a scope, instructions and an attachment carry no text', () => {
+  const sha = 'a'.repeat(64);
+  const replies = [
+    [ChatScopeSavedResponse, { chatId: id, versionNo: 2, scopeSha256: sha, changed: true, widened: false }],
+    [ChatInstructionsSavedResponse, { chatId: id, versionNo: 1, textSha256: sha, set: true, changed: true }],
+    [ChatInstructionsSavedResponse, { chatId: id, versionNo: null, textSha256: null, set: false, changed: false }],
+    [ChatAttachmentSavedResponse, { chatId: id, turnNo: 1, sourceId: id, revisionId: id, key: 'F1', sameContent: false }],
+  ] as const;
+  for (const [schema, reply] of replies) {
+    assert.equal(schema.safeParse(reply).success, true);
+    for (const text of ['message', 'title', 'text', 'fileName']) {
+      assert.equal(schema.safeParse({ ...reply, [text]: 'words of the chat' }).success, false, `${text} is refused`);
+    }
+  }
+  assert.equal(ChatAttachmentSavedResponse.safeParse({ ...replies[3][1], key: 'R1' }).success, false, 'a file key starts with F');
 });
