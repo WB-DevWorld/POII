@@ -128,6 +128,11 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Bring in a meeting', path: '/meetings' },
   { name: 'Record a meeting', path: '/meetings/record' },
   { name: 'Past chats', path: '/imports/past-chats' },
+  // ADR-0027: off in the default runs, so these are the pages that say so; the page budget run switches them on.
+  { name: 'Due for a check', path: '/reviews' },
+  { name: 'Votes', path: '/votes' },
+  { name: 'Put a record to a vote', path: s => `/votes?record=${s.candidateId}` },
+  { name: 'Related records', path: s => `/related?record=${s.decisionId}` },
   { name: 'Export', path: '/export' },
   { name: 'Export agent instructions', path: '/export/agent-instructions' },
   { name: 'Backup', path: '/backup' },

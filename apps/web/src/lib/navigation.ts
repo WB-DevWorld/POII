@@ -53,6 +53,18 @@ export const menuWords = {
 export const DEVICE_WIDTHS = { tablet: 700, desktop: 1100 } as const;
 
 const section = (href: string) => (pathname: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+/**
+ * A page of a feature beyond release one (ADR-0027) in the menu, as plain data: the server part of the menu
+ * (components/Nav.tsx) passes the ones the person is offered, so their words stay out of every page's script while the
+ * feature is off. `after` places it: after People, after Assistants, or last. lib/navigation-features.ts lists them.
+ */
+export type FeatureNavItem = Omit<NavItem, 'current'> & { testId: string; after: 'people' | 'connector' | 'end' };
+
+/** A feature's menu item as the menu uses it: the current page is its address or one under it. */
+export function featureNavItem(item: FeatureNavItem): NavItem {
+  return { href: item.href, label: item.label, short: item.short, icon: item.icon, needs: item.needs, current: section(item.href) };
+}
 const waiting = (pathname: string, search: URLSearchParams) => pathname === '/records' && search.get('reviewState') === 'candidate';
 // Current decisions is a filter of Records since /decisions folded into it (ADR-0023 §5).
 const decided = (pathname: string, search: URLSearchParams) =>
@@ -146,26 +158,6 @@ export const peopleNav: NavItem = {
   needs: 'manage_people',
 };
 
-/** Team admin (ADR-0016 Amendment 1): `manage_roles` (the owner, an admin), which /v1/me offers only while it is on. */
-export const teamNav: NavItem = {
-  href: '/settings/team',
-  label: 'Team admin',
-  short: 'Team',
-  icon: 'people',
-  current: section('/settings/team'),
-  needs: 'manage_roles',
-};
-
-/** The audit log (ADR-0016 §4): `view_audit` (the owner), which /v1/me offers only while POII_AUDIT_LOG_ENABLED=true. */
-export const auditNav: NavItem = {
-  href: '/settings/audit',
-  label: 'Audit log',
-  short: 'Audit',
-  icon: 'clock',
-  current: section('/settings/audit'),
-  needs: 'view_audit',
-};
-
 /** Shared links (ADR-0016 slice 2): what is shared by link, and turning links off. Only who may share (the owner). */
 export const sharingNav: NavItem = {
   href: '/sharing',
@@ -188,19 +180,6 @@ export const connectorNav: NavItem = {
   icon: 'connector',
   current: section('/settings/connector'),
   needs: 'manage_connectors',
-};
-
-/**
- * Work apps (ADR-0027): the apps POII reads from. As Assistants: only who may manage them (`manage_work_apps`, the
- * owner), which /v1/me offers only while the feature is on.
- */
-export const workAppsNav: NavItem = {
-  href: '/settings/connector-apps',
-  label: 'Work apps',
-  short: 'Work apps',
-  icon: 'connector',
-  current: section('/settings/connector-apps'),
-  needs: 'manage_work_apps',
 };
 
 /**

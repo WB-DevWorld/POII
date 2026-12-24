@@ -3,10 +3,16 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  accountNav, auditNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, settingsNav, sharingNav, showsMenu, spendingTodayNav, teamNav, workAppsNav,
+  accountNav, connectorNav, featureNavItem, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, settingsNav, sharingNav, showsMenu, spendingTodayNav,
   waitingFigure, waitingNav, waitingWords,
   DEVICE_WIDTHS, menuWords,
 } from '../src/lib/navigation';
+import { auditNav as auditNavData, teamNav as teamNavData, workAppsNav as workAppsNavData } from '../src/lib/navigation-features';
+
+// The pages of features beyond release one, as the menu turns them into items (ADR-0027).
+const teamNav = featureNavItem(teamNavData);
+const workAppsNav = featureNavItem(workAppsNavData);
+const auditNav = featureNavItem(auditNavData);
 
 /** Every CSS module of the app, as text. */
 function moduleCss(): string[] {
