@@ -226,7 +226,8 @@ jobs:
           done
           docker run --rm --network poii-ci \
             -e DATABASE_URL=postgres://poii:test-only-password@poii-ci-db:5432/poii poii-api:ci node dist/migrate.js
-          docker run -d --name poii-ci-api --network poii-ci \
+          # Published on the runner's loopback for the hook step below (the hook takes plain http only on loopback).
+          docker run -d --name poii-ci-api --network poii-ci -p 127.0.0.1:3301:3001 \
             -e DATABASE_URL=postgres://poii:test-only-password@poii-ci-db:5432/poii \
             -e POII_IDENTITY_ADAPTER=local-owner -e POII_AI_ENABLED=false -e GIT_SHA=${{ github.sha }} poii-api:ci
           for attempt in $(seq 1 20); do
@@ -238,6 +239,17 @@ jobs:
           cat /tmp/ready.json
           grep -q '"status":"ready"' /tmp/ready.json
           grep -q '${{ github.sha }}' /tmp/ready.json
+      # The Claude Code hook (scripts/poii-hook.mjs, #21) against the API the step above started from the built image:
+      # the real-API suite of infra/scripts/poii-hook.test.mjs, which the release-policy step skips because no API runs
+      # there. local-owner on that fresh database, so the test mints its own propose token as the owner; no secret. A
+      # skipped suite (no address) or a pattern that matches nothing runs no test and still exits 0, so that fails here.
+      - name: Claude Code hook against the built API (real-API suite)
+        env:
+          POII_HOOK_TEST_API_URL: http://127.0.0.1:3301
+        run: |
+          set -o pipefail
+          node --test --test-reporter=tap --test-name-pattern='against the real API' infra/scripts/poii-hook.test.mjs | tee /tmp/poii-hook-real-api.tap
+          grep -Eq '^# tests [1-9]' /tmp/poii-hook-real-api.tap
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
