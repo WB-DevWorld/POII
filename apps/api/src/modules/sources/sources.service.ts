@@ -32,7 +32,7 @@ import { CHAT_ORIGIN_KEY_PREFIX } from '../chats/chat-text.js'; // ADR-0020 Ask 
 import { changeRecord, keepNeverSendFlags, toSummaries } from '../records/records.repository.js';
 import { writePassages } from './passages.js';
 import { OriginalsService } from './originals.service.js'; // ADR-0023 §8
-import { findSource, revisionMetaColumns, revisionsOf, toRevisionMeta, toSourceViews } from './sources.repository.js';
+import { findSource, revisionMetaColumns, revisionPartsOf, revisionsOf, toRevisionMeta, toSourceViews } from './sources.repository.js';
 
 type CreateSource = z.output<typeof CreateSourceRequest>;
 type AddRevision = z.output<typeof AddRevisionRequest>;
@@ -407,18 +407,13 @@ export class SourcesService {
     elsewhere.sort((a, b) => (b.revisionNo ?? 0) - (a.revisionNo ?? 0) || a.evidenceId.localeCompare(b.evidenceId));
     // ADR-0025 §4: a file that is not text is read part by part; its map comes with it (a text revision has none, and
     // costs no query). Names in the map are text from the file, covered by the same never-send check as the text above.
-    const parts: ReadingPart[] | undefined = meta.readState === null ? undefined : await exec.select({
-      kind: sourceRevisionPart.kind, number: sourceRevisionPart.number, name: sourceRevisionPart.name, level: sourceRevisionPart.level,
-      hidden: sourceRevisionPart.hidden, startChar: sourceRevisionPart.startChar, endChar: sourceRevisionPart.endChar,
-      state: sourceRevisionPart.state, lineRuns: sourceRevisionPart.lineRuns,
-    }).from(sourceRevisionPart)
-      .where(and(eq(sourceRevisionPart.revisionId, meta.id), eq(sourceRevisionPart.workspaceId, ctx.workspace.id)))
-      .orderBy(asc(sourceRevisionPart.ordinal));
+    // Its layout is made from that map: its text is never read as Markdown or as a conversation.
+    const parts: ReadingPart[] | undefined = meta.readState === null ? undefined : await revisionPartsOf(exec, ctx.workspace.id, meta.id);
     return {
       view: {
         source: view!,
         revision: { ...toRevisionMeta(meta), contentText: text, isCurrent: meta.id === current.id },
-        layout: readingLayout(text, row.origin),
+        layout: readingLayout(text, row.origin, parts),
         marks,
         elsewhere,
         ...(parts ? { parts } : {}),
@@ -852,6 +847,8 @@ export class SourcesService {
       }));
       for (let i = 0; i < rows.length; i += 500) await tx.insert(sourceRevisionPart).values(rows.slice(i, i + 500));
     };
+    // Its passages are cut by the same map, as the reading view lays it out (domain/reading-layout.ts).
+    const mapParts = ex.parts.map(p => ({ kind: p.kind, level: p.level, startChar: p.start, endChar: p.end, state: p.state, lineRuns: p.lineRuns }));
     const fileAudit = {
       originalSha256: input.originalSha256, originalByteLength: input.originalByteLength, mediaType: input.original.mediaType,
       readState: ex.state, readReason: ex.reason, textMadeBy: input.extractor.name, textMadeByVersion: input.extractor.version,
@@ -873,7 +870,9 @@ export class SourcesService {
         }).returning())[0]!;
         await tx.insert(sourceRevision).values(revisionColumns(sourceId, revisionId, 1));
         await writeParts(tx, revisionId);
-        await writePassages(tx, { id: revisionId, sourceId, workspaceId: ctx.workspace.id, contentText: text, origin, title: row.title, createdByActorId: ctx.actor.id });
+        await writePassages(tx, {
+          id: revisionId, sourceId, workspaceId: ctx.workspace.id, contentText: text, origin, title: row.title, createdByActorId: ctx.actor.id, parts: mapParts,
+        });
         if (!input.aiAllowed) await keepNeverSendFlags(tx, { sourceIds: [sourceId] });
         await tx.insert(sourceArrival).values(this.fileArrivalRow(ctx, row, revisionId, 'created', input, false));
         await audit(tx, ctx, 'source.created', 'source', sourceId, {
@@ -895,7 +894,10 @@ export class SourcesService {
       const revisionId = newId();
       const inserted = (await tx.insert(sourceRevision).values(revisionColumns(src.id, revisionId, current.revisionNo + 1)).returning(revisionMetaColumns))[0]!;
       await writeParts(tx, revisionId);
-      await writePassages(tx, { id: revisionId, sourceId: src.id, workspaceId: ctx.workspace.id, contentText: text, origin: src.origin, title: src.title, createdByActorId: ctx.actor.id });
+      await writePassages(tx, {
+        id: revisionId, sourceId: src.id, workspaceId: ctx.workspace.id, contentText: text, origin: src.origin, title: src.title, createdByActorId: ctx.actor.id,
+        parts: mapParts,
+      });
       if (!src.aiAllowed) await keepNeverSendFlags(tx, { sourceIds: [src.id] });
       await tx.insert(sourceArrival).values(this.fileArrivalRow(ctx, src, revisionId, 'revision_added', input, false));
       // The source's type is its current original's (ADR-0025 §2).
