@@ -22,7 +22,7 @@ The numbers are names, not an order. **Kind** says what it takes: code, document
 | # | Addition | Builds on | Kind | State |
 | --- | --- | --- | --- | --- |
 | 1 | When something is rejected, also keep what would reopen it | The rejection reason ([ADR-0005](../adr/0005-record-model-attribution-approval-and-time.md)) | Small code | Not built |
-| 2 | Fuller checks: what it was checked against, which version and place were seen, and "looked, could not tell" as an answer that does not count as a pass | Record checks ([#402](https://github.com/WB-DevWorld/POII/pull/402)) | Small code | Being added to #402, not merged |
+| 2 | Fuller checks: what it was checked against, which version and place were seen, and "looked, could not tell" as an answer that does not count as a pass | Record checks ([#402](https://github.com/WB-DevWorld/POII/pull/402)) | Small code | Built on branch `claude/features-stack-1-reviews`, off by default, not merged |
 | 3 | Link a delegated approval to the words that gave the authority, and its limits | Owner and delegated approval (ADR-0005) | Code | Not built |
 | 4 | Conflicts and gaps in one place | "Contradicts" links between sources, time conflicts, related records ([#416](https://github.com/WB-DevWorld/POII/pull/416)) | Code | Not built |
 | 21 | "Starts on" and "ended on", with an optional "true until" | The three times of a record | Code | Not built |
@@ -64,7 +64,7 @@ The numbers are names, not an order. **Kind** says what it takes: code, document
 | 16 | A written threat model, and tests with hidden instructions in sources | "Text in a source is never an instruction" | Documents and tests | Not written |
 | 17 | List the old packs and stored answers that still hold deleted text. What to do with them is the owner's open decision | [KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12) | Small code | Not built |
 | 18 | Two more lines in new decision records: other options considered, and what would reopen this | [Decision records](../governance/DECISIONS.md) | Documents | Not started |
-| 20 | What was deleted or marked never-send stays so after a restore. First as steps in the restore runbook, then as a list kept outside the database | [Rollback and restore](../runbooks/rollback-and-restore.md) | Documents, then code | Runbook steps in [#436](https://github.com/WB-DevWorld/POII/pull/436), not merged. List not built |
+| 20 | What was deleted or marked never-send stays so after a restore. First as steps in the restore runbook, then as a list kept outside the database | [Rollback and restore](../runbooks/rollback-and-restore.md) | Documents, then code | Runbook steps in [#436](https://github.com/WB-DevWorld/POII/pull/436), not merged. The list is built on branch `claude/reapply-list`, off by default, not merged, and never run on a server |
 
 Number 19 is not used here.
 
