@@ -235,6 +235,7 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   source_identifier: 'derived: rebuilt from source revisions with their passages',
   // Not workspace data.
   instance_info: 'install metadata, not workspace data',
+  poii_migrations: "the migration runner's list of applied files (apps/api/src/migrate.ts), not workspace data",
   workspace: 'carried in the header line, not as rows',
 };
 

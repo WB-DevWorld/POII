@@ -16,6 +16,7 @@ import type { Exec } from '../../db/types.js';
 import { assertStorageKey, type StoragePort } from '../../ports/storage.js';
 import { moveRestoreJob } from '../jobs/jobs.service.js';
 import { applyStages, gzipStream, tap, type BackupSink, type BackupSource, type ByteStage } from './backup-io.js';
+import { refuseNewerDatabase } from './newer-database.js';
 import { BACKUP_TABLES, backupTable, storedColumns, timeColumns, type BackupTable } from './registry.js';
 import {
   BACKUP_FORMAT, BackupFormatError, coalesce, ENCRYPTED_BACKUP_MESSAGE, gunzip, ORIGINAL_PART_BYTES, sniffBackup, splitLines, STREAM_SUFFIX,
@@ -180,6 +181,8 @@ export class StreamBackup {
       await this.db.orm.transaction(async tx => {
         const wsRow = (await tx.select().from(workspace).where(eq(workspace.id, ws)))[0];
         if (!wsRow) throw new Error(`Workspace ${ws} does not exist`);
+        // After a rollback a backup would leave the newer tables and columns out: refused before a byte is written.
+        await refuseNewerDatabase(tx);
         const header: StreamHeader = {
           format: BACKUP_FORMAT, formatVersion: STREAM_VERSION,
           workspace: { id: wsRow.id, name: wsRow.name, createdAt: wsRow.createdAt.toISOString() },
