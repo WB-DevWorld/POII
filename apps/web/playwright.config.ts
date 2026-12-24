@@ -22,14 +22,20 @@ if (process.env.POII_E2E_IDENTITY && !signin) throw new Error(`Unsupported POII_
 if (signin && !(process.env.POII_OWNER_BOOTSTRAP_PASSWORD && process.env.POII_SESSION_SECRET)) {
   throw new Error('POII_E2E_IDENTITY=local-signin needs POII_OWNER_BOOTSTRAP_PASSWORD and POII_SESSION_SECRET (generate both per run)');
 }
+// POII_E2E_BUDGET=1 runs only the page budget check (test/page-budgets.budget.ts): the web server reaches the API
+// through test/budget-proxy.mjs, which counts every call a page's server render makes.
+const budget = process.env.POII_E2E_BUDGET === '1';
+if (budget && signin) throw new Error('POII_E2E_BUDGET and POII_E2E_IDENTITY=local-signin are separate runs');
+const proxyPort = Number(process.env.BUDGET_PROXY_PORT ?? 3002);
+const webApiUrl = budget ? `http://127.0.0.1:${proxyPort}` : apiUrl;
 // The sign-in cookie and the API's trusted origin both follow WEB_BASE_URL: it must be the origin the browser uses.
 const identityEnv: Record<string, string> = signin ? { POII_IDENTITY_ADAPTER: 'local-signin', WEB_BASE_URL: webUrl } : {};
 // Never take over a running server for the sign-in run: it would most likely be a local-owner one.
-const reuseExistingServer = !process.env.CI && !signin;
+const reuseExistingServer = !process.env.CI && !signin && !budget;
 
 export default defineConfig({
   testDir: './test',
-  testMatch: signin ? SIGNIN_SPEC : /.*\.spec\.ts/,
+  testMatch: signin ? SIGNIN_SPEC : budget ? /page-budgets\.budget\.ts$/ : /.*\.spec\.ts/,
   testIgnore: signin ? [] : SIGNIN_SPEC,
   timeout: 60_000,
   retries: 0,
@@ -48,12 +54,21 @@ export default defineConfig({
       reuseExistingServer,
       env: { ...process.env, PORT: String(apiPort), GIT_SHA: process.env.GIT_SHA ?? 'smoke', ...identityEnv },
     },
+    ...(budget
+      ? [{
+        command: 'node test/budget-proxy.mjs',
+        url: `${webApiUrl}/__budget/ready`,
+        timeout: 30_000,
+        reuseExistingServer: false,
+        env: { ...process.env, BUDGET_PROXY_PORT: String(proxyPort), SMOKE_API_PORT: String(apiPort) },
+      }]
+      : []),
     {
       command: `pnpm exec next start --hostname 127.0.0.1 --port ${webPort}`,
       url: webUrl,
       timeout: 60_000,
       reuseExistingServer,
-      env: { ...process.env, PORT: String(webPort), HOSTNAME: '127.0.0.1', API_INTERNAL_URL: apiUrl, ...identityEnv },
+      env: { ...process.env, PORT: String(webPort), HOSTNAME: '127.0.0.1', API_INTERNAL_URL: webApiUrl, ...identityEnv },
     },
   ],
 });
