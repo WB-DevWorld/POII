@@ -192,6 +192,17 @@ test('files that cannot be read say why: a password, a file cut off, not a PDF (
   assert.equal((await read(NOT_READ['not-a-pdf']!.make())).extraction.mediaType, null, 'not a PDF: no type is claimed');
 });
 
+test('a whole PDF padded at its end with NUL bytes or blank lines is read; one cut off and then padded is still damaged', async () => {
+  const whole = READABLE['three-pages']!();
+  const text = (await read(whole)).extraction.text;
+  for (const padding of [Buffer.alloc(5_000), Buffer.from('\r\n'.repeat(2_500), 'latin1')]) {
+    const padded = await read(Buffer.concat([whole, padding]));
+    assert.deepEqual([padded.extraction.state, padded.extraction.text], ['read', text]);
+  }
+  const cut = await read(Buffer.concat([NOT_READ['cut-off']!.make(), Buffer.alloc(5_000)]));
+  assert.deepEqual([cut.extraction.state, cut.extraction.reason], ['not_read', 'damaged']);
+});
+
 test('each limit makes the file too large and names itself: its size, its pages, its text', async () => {
   const big = manyPages(40, 60_000);
   assert.ok(big.length > LIMITS.maxPdfBytes && big.length < LIMITS.maxInputBytes);
