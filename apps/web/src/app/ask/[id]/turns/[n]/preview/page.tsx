@@ -8,15 +8,24 @@
 // is (app/ai/check): one sentence under the title, what will be sent and what is left, then the whole request, each a
 // card, then Send docked at the foot of the window with "Find only, no AI" and the way back (the New look's choice 15).
 // ADR-0023 §6: the request's length and sha256 are under "Technical details".
+//
+// ADR-0024 §3: for a question of "Work with a model" the API answers with the first request of the turn, and the page
+// draws WorkCheck.tsx: under "Ask once" (`?how=approve`) it approves for the chat and sends, under "Ask every time" it
+// sends and later steps are checked on the round check page.
 import type { Metadata } from 'next';
-import type { AiUsageResponse, ChatDetail, ChatTurnPreviewResponse } from '@poii/contracts';
+import {
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_WORK_CONSENT_CEILING_USD, type AiConsentsResponse, type AiUsageResponse, type ChatDetail,
+  type ChatTurnPreviewResponse, type ChatTurnView, type ChatWorkPreviewResponse,
+} from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { explainAiCode } from '@/app/ai/logic';
 import { frameCall } from '@/lib/frame';
+import { expiryChoices } from '@/lib/ai-consent';
 import { meTry } from '@/lib/me';
+import { first, type SearchParams } from '@/lib/notices';
 import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query, type Result } from '@/lib/api';
@@ -24,6 +33,7 @@ import { formatTime, modelName } from '@/lib/format';
 import { aiTaskTerms, aiTierTerms, chatLeftOutTerms, codeTitle, labelOf } from '@/lib/labels';
 import { sendTurnAction } from '../../../../actions';
 import c from '@/app/ai/ai.module.css';
+import { WorkCheck } from './WorkCheck';
 
 export const metadata: Metadata = { title: 'Check before it is sent' };
 
@@ -31,8 +41,9 @@ const TITLE = 'Check before it is sent';
 
 type Params = Promise<{ id: string; n: string }>;
 
-export default async function TurnPreviewPage({ params }: { params: Params }) {
+export default async function TurnPreviewPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const { id, n } = await params;
+  const sp = await searchParams;
   const turnNo = turnParam(n);
   const valid = isId(id) && turnNo !== null;
   // The chat, who is asking and the preview at once (owner's page budget: two rounds). Making a preview sends nothing:
@@ -40,7 +51,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   const [chat, me, made, frame] = await Promise.all([
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
     meTry(),
-    valid ? apiTry<ChatTurnPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }) : null,
+    valid ? apiTry<ChatTurnPreviewResponse | ChatWorkPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }) : null,
     frameCall(),
   ]);
   // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
@@ -64,11 +75,17 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   }
 
   const preview = made!;
+  const isWork = chat.data.mode === 'model';
   // The spending left comes with the menu's own call when it is there (lib/frame).
   // (null there for someone who may not use AI, whom the API would refuse as well).
-  const usage: Result<AiUsageResponse> | null = frame?.ok
+  const usageRead: Promise<Result<AiUsageResponse>> | Result<AiUsageResponse> | null = frame?.ok
     ? frame.data.aiUsage ? { ok: true, data: frame.data.aiUsage } : null
-    : await apiTry<AiUsageResponse>('/v1/ai/usage');
+    : apiTry<AiUsageResponse>('/v1/ai/usage');
+  const [usage, consents, turn] = await Promise.all([
+    usageRead,
+    isWork ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
+    isWork ? apiTry<ChatTurnView>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}`) : null,
+  ]);
 
   if (!preview.ok) {
     const explanation = explainAiCode(preview.problem.code);
@@ -81,6 +98,32 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
         <p>
           <a href={back}>Back to the chat</a>, where “Find only, no AI” still answers.
         </p>
+      </section>
+    );
+  }
+
+  if (preview.data.task === 'work') {
+    const w = preview.data;
+    return (
+      <section className={c.check} data-testid="ask-preview-page" data-mode="model">
+        {crumbs}
+        <h1>{TITLE}</h1>
+        <WorkCheck
+          p={w}
+          chatId={id}
+          back={back}
+          work={chat.data.work}
+          how={first(sp.how) === 'approve' ? 'approve' : 'every_request'}
+          canGrant={consents?.ok ? consents.data.canGrant : false}
+          mayUseAi={me.ok && (me.data.allowed?.includes('ai_execute') ?? false)}
+          resets={{ daily: usage.ok ? usage.data.dayResetsAt : null, monthly: usage.ok ? usage.data.monthResetsAt : null }}
+          drawnJob={turn?.ok ? turn.data.jobId ?? '' : ''}
+          approval={{
+            ceilingDefault: CHAT_WORK_CONSENT_CEILING_USD.toFixed(2),
+            maxCeiling: formatUsd(AI_CONSENT_MAX_CEILING_USD),
+            expiry: expiryChoices('once', AI_CONSENT_EXPIRY_HOURS),
+          }}
+        />
       </section>
     );
   }
