@@ -94,6 +94,8 @@ Off by default: while off, its routes answer 404 ([ADR-0026](../adr/0026-capture
 | `POII_DISK_ALERT_PERCENT` | 75 | No | When `/health/disk` says `low` |
 | `POII_UPLOAD_MAX_BYTES` | 4 GiB | No | Largest upload |
 | `POII_UPLOAD_CHUNK_BYTES` | 8 MiB | Yes | Size of a part |
+| `POII_FILE_MAX_BYTES` | 200 MB | No | Largest PDF, office file or picture kept as a source ([ADR-0025](../adr/0025-files-that-are-not-text.md)) |
+| `POII_FILE_READ_…` | [`file-reading/limits.ts`](../../apps/api/src/file-reading/limits.ts) | No | The limits on reading one such file: size, pages, sheets, cells, slides, time and memory |
 | `POII_UPLOAD_EXPIRE_HOURS` | 24 | No | When an unfinished upload is dropped |
 | `POII_JOBS_POLL_MS` | 1000 | No | How often jobs are looked for |
 | `POII_SEARCH_RANK_LIMIT` | 5000 | Yes | Passages ranked for one search ([why](../runbooks/search-speed.md)) |
