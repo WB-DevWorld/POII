@@ -2,6 +2,13 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby on staging: first real-person checks — 2026-12-21 UTC
+
+Staging `29568b0` (with #383), issuer `https://stagingiam.accesslobby.com/realms/accesslobby-first-party`, client `poii-staging` (public client, PKCE, no secret, so no renewal). Done by the owner in a browser; results read from the owner's screenshots. No tokens or personal data recorded.
+
+- `/health/version` reported `accesslobby: refused` (POII_ACCESSLOBBY_ENCRYPTION_KEY) until the owner set a valid key and redeployed; then `on`, and the sign-in page shows "Sign in with AccessLobby".
+- **Passed:** Connect from Account (connected 19:25 UTC); AccessLobby's page reads "Sign in to POII (staging)" with POII's logo and says AccessLobby sends the verification email; "All connected apps" signed out of POII and of AccessLobby in that browser; "Sign in with AccessLobby" (19:26 UTC), Account shows "You signed in with AccessLobby"; "This app only" sign-out, then AccessLobby sign-in again without a password (19:28 UTC).
+- **Not yet run:** Disconnect at AccessLobby (sign-out within 30 s, data kept), a second person on the same browser, an unlinked account ("not connected"), an unverified account, the replay check (AccessLobby operator), rollback (unset the issuer). Known to fail until AccessLobby issues a client secret: "still signed in after 30 minutes asleep" (no renewal; a sign-in ends with its receipt).
 ## Organising with AI no longer names a setting to people — 2026-12-23 UTC
 
 With AI off, `/ai/organise` told every reader to set `POII_AI_ENABLED=true`. It now says the person who runs POII can switch AI on, and the setting's name sits under "Technical details", as on Check before it is sent (ADR-0023 §6).
