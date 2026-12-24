@@ -1,9 +1,10 @@
-// ADR-0025 §3 and §7: the last three places a citation of a file travels without naming its place in PR 9 (where
-// search, spans, records, packs and the MCP tools got it): a candidate an AI drafts (finding decisions, and an Ask POII
-// proposal a person proposes), a share link (a record's story, a conversation with its marks, the current picture) and
-// the agent-instructions export (AGENTS.md, CLAUDE.md). A text source has no place, and everything these answer for it
-// is byte for byte what it was before: the snapshots below were taken on the base of this change and are compared with
-// every UUID and time replaced by a placeholder, as in files-place.api.test.ts.
+// ADR-0025 §3 and §7: the places a citation of a file travels without naming its place in PR 9 (where search, spans,
+// records, packs and the MCP tools got it): a candidate an AI drafts (finding decisions, and an Ask POII proposal a
+// person proposes), a share link (a record's story, a conversation with its marks, the current picture), the
+// agent-instructions export (AGENTS.md, CLAUDE.md), and Ask POII's own answers: a citation and a turn's passage items, in
+// "From my records" and in "Work with a model" (ADR-0024 §12). A text source has no place, and everything these answer
+// for it is byte for byte what it was before: the snapshots below were taken on the base of each change and are
+// compared with every UUID and time replaced by a placeholder, as in files-place.api.test.ts.
 // MOCKED: provider traffic is the stub fetch from ai.helpers.ts (no live provider is called; the keys are fake).
 // Everything else is real: HTTP, NestJS, the jobs, Drizzle, PostgreSQL, disclosure.
 import 'reflect-metadata';
@@ -80,10 +81,10 @@ async function findDecisions(c: Client, stub: ReturnType<typeof stubFetch>, sour
 }
 
 /**
- * An Ask POII chat over the workspace, answered by the MOCKED provider with one proposal quoting `quote` in the passage
- * of `sourceId` that holds it, and that proposal proposed by the owner: the candidate's id.
+ * An Ask POII chat over the workspace ("From my records"), answered by the MOCKED provider with one statement citing
+ * `quote` in the passage of `sourceId` that holds it, and one proposal quoting it: the chat and its answered turn.
  */
-async function askAndPropose(api: TestApi, c: Client, stub: ReturnType<typeof stubFetch>, message: string, sourceId: string, text: string, quote: string) {
+async function ask(api: TestApi, c: Client, stub: ReturnType<typeof stubFetch>, message: string, sourceId: string, text: string, quote: string) {
   const started = await c.post('/v1/chats', { message, scope: { kind: 'workspace' } });
   assert.equal(started.status, 201, JSON.stringify(started.body));
   const chatId = ChatCreatedResponse.parse(started.body).chatId;
@@ -100,9 +101,16 @@ async function askAndPropose(api: TestApi, c: Client, stub: ReturnType<typeof st
   const sent = await c.post(`/v1/chats/${chatId}/turns/1/send`, { previewId: p.previewId });
   assert.equal(sent.status, 202, JSON.stringify(sent.body));
   await api.app.get(JobRunner).drain();
-  const turn = ChatTurnView.parse((await c.get(`/v1/chats/${chatId}/turns/1`)).body);
+  const reply = await c.get(`/v1/chats/${chatId}/turns/1`);
+  const turn = ChatTurnView.parse(reply.body);
   assert.equal(turn.state, 'answered', JSON.stringify(turn));
   assert.equal(turn.proposals.length, 1, JSON.stringify(turn.proposals));
+  return { chatId, turn, body: reply.body as Record<string, unknown> };
+}
+
+/** As `ask`, and the proposal proposed by the owner: the candidate's id. */
+async function askAndPropose(api: TestApi, c: Client, stub: ReturnType<typeof stubFetch>, message: string, sourceId: string, text: string, quote: string) {
+  const { chatId } = await ask(api, c, stub, message, sourceId, text, quote);
   const proposed = await c.post(`/v1/chats/${chatId}/turns/1/proposals/1`, {});
   assert.equal(proposed.status, 201, JSON.stringify(proposed.body));
   return ChatProposalSavedResponse.parse(proposed.body).recordId;
@@ -147,6 +155,13 @@ describe('places, cited: a text source answers byte for byte as before (integrat
   after(async () => {
     await api?.close();
     await database?.drop();
+  });
+
+  test('an Ask POII answer: its citation and the turn\'s items', async () => {
+    // First in this group, so the turn finds only what before() made.
+    const { body } = await ask(api, c, stub, 'What about the crane order?', sourceId, TEXT, CRANE);
+    const answer = body.answer as Record<string, unknown>;
+    assert.equal(normalised(JSON.stringify({ statements: answer.statements, items: body.items })), SNAPSHOT_ASK_TURN);
   });
 
   test('a candidate an AI drafts (finding decisions)', async () => {
@@ -298,6 +313,31 @@ describe('places, cited: a citation of a file names its place (integration, MOCK
     assert.deepEqual(cells.evidence[0]!.locator.place, { kind: 'sheet', sheet: 'Prices', range: 'B3:C3' });
   });
 
+  test('an Ask POII answer names the place of a cited passage of a file, and of the passage items the turn sent', async () => {
+    const pdf = files.pdf;
+    const asked = await ask(api, c, stub, 'Is the quillon order signed?', pdf.sourceId, pdf.text, 'the invented quillon order is signed');
+    const citation = asked.turn.answer!.statements[0]!.citations[0]!;
+    assert.deepEqual([citation.sourceId, citation.available, citation.place], [pdf.sourceId, true, PAGE_3]);
+    const pages = asked.turn.items.filter(i => i.sourceId === pdf.sourceId);
+    assert.ok(pages.some(i => i.key === citation.itemKey), JSON.stringify(asked.turn.items));
+    for (const item of pages) {
+      const page = item.startChar! > one.length ? 3 : 1;
+      assert.deepEqual([item.kind, item.place], ['passage', { kind: 'page', from: page, to: page }], JSON.stringify(item));
+    }
+
+    // A sheet's cells: the cited cell, and the block of cells of the passage it lies in (rows 1 to 3 from column B).
+    const w = files.workbook;
+    const cells = await ask(api, c, stub, 'What does a sprocket cost?', w.sourceId, w.text, 'Sprocket');
+    const cell = cells.turn.answer!.statements[0]!.citations[0]!;
+    assert.deepEqual([cell.sourceId, cell.place], [w.sourceId, { kind: 'sheet', sheet: 'Prices', range: 'B3' }]);
+    const passage = cells.turn.items.find(i => i.key === cell.itemKey)!;
+    assert.deepEqual(passage.place, { kind: 'sheet', sheet: 'Prices', range: 'B1:C3' }, JSON.stringify(passage));
+    // A record found names no place, nor does anything of a text source (the chats themselves are text).
+    for (const item of [...asked.turn.items, ...cells.turn.items].filter(i => i.kind === 'record' || ![pdf.sourceId, w.sourceId].includes(i.sourceId!))) {
+      assert.equal('place' in item, false, JSON.stringify(item));
+    }
+  });
+
   test('a candidate a person proposes from an Ask POII answer names the page of the passage it quotes', async () => {
     const pdf = files.pdf;
     const id = await askAndPropose(api, c, stub, 'Is the quillon order signed?', pdf.sourceId, pdf.text, 'the invented quillon order is signed');
@@ -357,6 +397,8 @@ describe('places, cited: a citation of a file names its place (integration, MOCK
 });
 
 // ----- snapshots, taken on the base of this change (before these places existed) -----------------------------------
+// SNAPSHOT_ASK_TURN was taken on the base of the change that gave Ask POII citations and items their place.
+const SNAPSHOT_ASK_TURN = '{"statements":[{"statementNo":1,"text":"The invented crane order is signed.","basis":"records","label":"source","citations":[{"citationNo":1,"itemKey":"M2","label":"source","recordId":null,"recordVersionNo":null,"sourceId":"<id1>","revisionId":"<id2>","revisionNo":1,"startChar":15,"endChar":50,"title":"Harbour notes","quote":"The invented crane order is signed.","available":true}]}],"items":[{"key":"M1","kind":"record","label":"confirmed","recordId":"<id3>","recordVersionNo":2,"sourceId":null,"revisionId":null,"startChar":null,"endChar":null,"revisionNo":null,"title":"The crane order is signed","available":true},{"key":"M2","kind":"passage","label":"source","recordId":null,"recordVersionNo":null,"sourceId":"<id1>","revisionId":"<id2>","startChar":15,"endChar":50,"revisionNo":1,"title":"Harbour notes","available":true}]}';
 const SNAPSHOT_AI_EVIDENCE = '[{"id":"<id1>","sourceId":"<id2>","originalSourceId":"<id2>","sourceTitle":"Harbour notes","revisionId":"<id3>","revisionNo":1,"locator":{"endChar":93,"endLine":5,"excerpt":"The invented budget stays at 4.5 million.","startChar":52,"startLine":5,"revisionId":"<id3>","excerptSha256":"3aae54ced924ba1d816cd1c8db531ec3859e20a9cf9374ab3de45b36ae3023f0"},"role":"primary","anchorResult":"exact","available":true,"sourceAiAllowed":true}]';
 const SNAPSHOT_ASK_EVIDENCE = '{"id":"<id1>","sourceId":"<id2>","originalSourceId":"<id2>","sourceTitle":"Harbour notes","revisionId":"<id3>","revisionNo":1,"locator":{"revisionId":"<id3>","startChar":15,"endChar":50,"startLine":3,"endLine":3,"excerpt":"The invented crane order is signed.","excerptSha256":"5b91e8a45441f1b787544df7814d37122e4e2cd5c32fbbc76dca94a803b247a3"},"role":"primary","anchorResult":"exact","available":true,"sourceAiAllowed":true}';
 const SNAPSHOT_SHARED_STORY = '{"kind":"story","expiresAt":"<time>","withheld":0,"record":{"kind":"decision","title":"The crane order is signed","reviewState":"confirmed","lifecycleStatus":"unknown","statedRole":"owner","statementMode":"quoted","statedByDisplayName":"Owner","recordedAt":"<time>","effectiveAt":null,"effectiveAtStatus":"unknown","observedAt":null,"observedAtStatus":"not_applicable","body":"","timeConflicts":null,"rejectedAt":null,"rejectionReason":null},"evidence":[{"sourceTitle":"Harbour notes","revisionNo":1,"role":"primary","anchorResult":"exact","available":true,"startLine":3,"endLine":3,"excerpt":"The invented crane order is signed."}],"approvals":[{"approvedByDisplayName":"Owner","authority":"owner","approvedAt":"<time>","note":null}],"versions":[{"versionNo":1,"changeKind":"create","changedByDisplayName":"Owner","changedAt":"<time>","note":null},{"versionNo":2,"changeKind":"confirm","changedByDisplayName":"Owner","changedAt":"<time>","note":null}],"replaced":[],"replacedBy":[]}';
