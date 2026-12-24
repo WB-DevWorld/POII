@@ -11,10 +11,25 @@ import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
+import { extensionFor } from '../../file-reading/recognise.js'; // ADR-0025
 import { OriginalsService, byteRangeOf } from './originals.service.js';
 import { RecognitionService } from './recognition.service.js';
 import { RevisionFromOriginalService } from './revision-from-original.service.js';
 import { SourcesService } from './sources.service.js';
+
+/**
+ * Always a download (ADR-0023 §8, ADR-0025 §7). The plain name is made by POII alone: `original-<sha256 prefix>`, with
+ * the extension of its type. A file's own name, from the person's device, is only ever given as `filename*`, percent-
+ * encoded (RFC 6266, RFC 8187), so no character of it can end the header or start another.
+ */
+export function downloadDisposition(original: { sha256: string; mediaType: string; fileName?: string | null }): string {
+  const ext = original.mediaType === 'application/json' ? '.json' : original.fileName === undefined ? '' : `.${extensionFor(original.mediaType)}`;
+  const plain = `attachment; filename="original-${original.sha256.slice(0, 16)}${ext}"`;
+  const own = original.fileName?.split(/[\\/]/).pop()?.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (!own) return plain;
+  const encoded = encodeURIComponent(own).replace(/['()*]/g, ch => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${plain}; filename*=UTF-8''${encoded}`;
+}
 
 @Controller('v1/sources')
 export class SourcesController {
@@ -109,7 +124,9 @@ export class SourcesController {
    * their size. Sent as a download, never rendered: its own media type, `nosniff`, not cached. For people with `read`:
    * a token or a connector is 403, and AI context is 409 `original_not_for_ai` for every source. `404
    * original_not_held` when the revision has no held original. `Range: bytes=` answers 206 with only those bytes, and
-   * only they are read from storage; a range past the end is 416 `range_not_satisfiable`.
+   * only they are read from storage; a range past the end is 416 `range_not_satisfiable`. ADR-0025 §7: a file that is
+   * not text downloads here too, under its own name as well (`filename*`), with a plain fallback of its SHA-256 and
+   * type; every download is audited.
    */
   @Get(':id/original')
   async original(
@@ -133,7 +150,7 @@ export class SourcesController {
     }
     return new StreamableFile(Readable.from(stream), {
       type: original.mediaType,
-      disposition: `attachment; filename="original-${original.sha256.slice(0, 16)}${original.mediaType === 'application/json' ? '.json' : ''}"`,
+      disposition: downloadDisposition(original),
       length: range ? range.end - range.start : original.byteLength,
     });
   }

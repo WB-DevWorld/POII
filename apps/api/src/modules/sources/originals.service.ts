@@ -5,7 +5,8 @@
 // importers and the backfill, read back only by a person through GET /v1/sources/:id/original, carried in backups as
 // the revision's original, and removed with their source. Nothing else reads them: not AI context, not Ask POII, not
 // search, not exports, share links, the connector or offline copies. Never-send is the source's own flag; an
-// original has none. Files that are not text will hold their originals the same way.
+// original has none. Files that are not text (ADR-0025) hold their originals the same way: written by the bring-in job
+// (files.service.ts), downloaded here by people only, every download audited (ADR-0025 §7).
 import { Inject, Injectable } from '@nestjs/common';
 import {
   RAW_STRUCTURE_MAX_BYTES, type ConversationProvider, type RawExportHeld, type RawStructureQuery, type RawStructureView, type RevisionOriginal, type SourceRawExport,
@@ -196,8 +197,10 @@ export class OriginalsService {
    * The held original of one revision (the current one by default), as a stream of exactly the bytes that were kept,
    * or, with `range`, of the part of them it asks for: only that part is read from storage. For people only: a token
    * and a connector hold `read` too, but an original can hold more than the readable text (every branch of a
-   * conversation), which nothing but a person reading the original is meant to see (ADR-0023 §8). In AI context it is
-   * refused for every source, never-send or not.
+   * conversation; a file's pictures, hidden parts and its own bytes), which nothing but a person reading the original
+   * is meant to see (ADR-0023 §8, ADR-0025 §7 and open question 8). In AI context it is refused for every source,
+   * never-send or not. Every download is audited (`source.original_downloaded`, ADR-0025 §7), a range of it too, with
+   * the revision and the bytes' SHA-256 and size, never a file's name.
    */
   async open(
     ctx: RequestContext, sourceId: string, revisionId: string | undefined, ai: boolean, range?: (byteLength: number) => ByteRange | null,
@@ -206,13 +209,17 @@ export class OriginalsService {
     const part = range?.(held.original.byteLength) ?? null;
     const stream = await this.storage.openRead(held.storageKey, part ?? undefined);
     if (!stream) throw missing(held);
+    await audit(this.db.orm, ctx, 'source.original_downloaded', 'source', held.sourceId, {
+      revisionId: held.revisionId, sha256: held.original.sha256, byteLength: held.original.byteLength, mediaType: held.original.mediaType,
+      ...(part ? { range: [part.start, part.end] } : {}),
+    });
     return { revisionId: held.revisionId, original: held.original, range: part, stream };
   }
 
   /**
    * ADR-0023 §8, Structure: one part of an imported conversation's raw export, read as JSON (domain/raw-structure.ts).
    * The same rules as the original itself. The whole of it is read for each answer, up to RAW_STRUCTURE_MAX_BYTES; the
-   * answer is a page of rows, a few KB (at most some 40 KB, whatever the export holds).
+   * answer is a page of rows, a few KB (at most about 24 KB, whatever the export holds).
    */
   async structure(ctx: RequestContext, sourceId: string, query: RawStructureQuery, ai: boolean): Promise<RawStructureView> {
     const held = await this.find(ctx, sourceId, query.revisionId, ai);
@@ -240,7 +247,7 @@ export class OriginalsService {
     requireCapability(ctx.actor, 'read');
     const src = await findSource(this.db.orm, ctx.workspace.id, sourceId);
     if (ai) {
-      throw new AppError(409, 'original_not_for_ai', 'An original is never given to an AI client: it can hold more than the text POII shows (every branch of a conversation)', { sourceId: src.id });
+      throw new AppError(409, 'original_not_for_ai', 'An original is never given to an AI client: it can hold more than the text POII shows', { sourceId: src.id });
     }
     if (roleOf(ctx.actor) === null) {
       throw new AppError(403, 'forbidden', 'An original is read by a person; tokens and the connector read the readable text');
@@ -249,6 +256,7 @@ export class OriginalsService {
       id: sourceRevision.id, storageKey: sourceRevision.storageKey, originalSha256: sourceRevision.originalSha256,
       originalByteLength: sourceRevision.originalByteLength, originalMediaType: sourceRevision.originalMediaType,
       textMadeBy: sourceRevision.textMadeBy, textMadeByVersion: sourceRevision.textMadeByVersion,
+      originalFileName: sourceRevision.originalFileName,
     }).from(sourceRevision).where(eq(sourceRevision.sourceId, src.id)).orderBy(sourceRevision.revisionNo);
     const row = revisionId ? revisions.find(r => r.id === revisionId) : revisions.at(-1);
     if (!row) throw notFound('Revision');

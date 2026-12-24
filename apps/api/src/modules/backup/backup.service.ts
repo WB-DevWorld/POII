@@ -10,10 +10,10 @@ import {
   RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
   type BackupView, type RestoreResponse,
 } from '@poii/contracts';
-import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { audit } from '../../common/audit.js';
-import { badRequest, conflict, notFound } from '../../common/errors.js';
+import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { DB, IDENTITY_PORT, SETTINGS, STORAGE_PORT } from '../../common/tokens.js';
 import { canonicalJson, chunk, iso, newId, sha256Hex } from '../../common/util.js';
@@ -49,10 +49,10 @@ import { revisionStorageKey } from '../sources/sources.service.js'; // ADR-0023 
 
 // Derived columns stay out of a backup (poii.backup v1 is unchanged); a restore computes them again. So do the columns
 // of a file that is not text (ADR-0025 §9): v1 has no place for them or for the file's map, so only v2 carries them
-// (the v1 writer is to refuse a workspace that holds files once files can be brought in).
+// (the v1 writer refuses a workspace that holds files: `backup()`, ADR-0025 §9, default, owner to confirm).
 const {
   searchVector: _rsv, normalisedSha256: _rns,
-  readState: _frs, readReason: _frr, textMadeWith: _ftw, readLeftOut: _flo, originalFileName: _ffn,
+  readState: _frs, readReason: _frr, textMadeWith: _ftw, readLeftOut: _flo, originalFileName: _ffn, readLimit: _frl,
   ...revisionColumns
 } = getTableColumns(sourceRevision);
 const { searchVector: _rv, ...recordColumns } = getTableColumns(record);
@@ -283,6 +283,13 @@ export class BackupService {
     const ws = ctx.workspace.id;
     const data = await this.db.orm.transaction(async tx => {
       await refuseNewerDatabase(tx);
+      // ADR-0025 §9 (default, owner to confirm): v1 has no place for a file's own columns or its map, so a workspace that
+      // holds a file that is not text is refused here, inside the transaction that would read it, and pointed at v2.
+      const file = (await tx.select({ id: sourceRevision.id }).from(sourceRevision).innerJoin(source, eq(source.id, sourceRevision.sourceId))
+        .where(and(eq(source.workspaceId, ws), isNotNull(sourceRevision.readState))).limit(1))[0];
+      if (file) {
+        throw new AppError(409, 'backup_v1_holds_files', 'This workspace holds files that are not text (PDFs, office files), which a v1 backup cannot carry; make a backup with POST /v1/backups instead');
+      }
       const wsRow = (await tx.select().from(workspace).where(eq(workspace.id, ws)))[0]!;
       const actors = await tx.select().from(actor).where(eq(actor.workspaceId, ws)).orderBy(asc(actor.createdAt), asc(actor.id));
       const sources = await tx.select().from(source).where(eq(source.workspaceId, ws)).orderBy(asc(source.createdAt), asc(source.id));
