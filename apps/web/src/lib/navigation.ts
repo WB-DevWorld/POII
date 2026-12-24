@@ -191,8 +191,21 @@ export const connectorNav: NavItem = {
 };
 
 /**
+ * Work apps (ADR-0027): the apps POII reads from. As Assistants: only who may manage them (`manage_work_apps`, the
+ * owner), which /v1/me offers only while the feature is on.
+ */
+export const workAppsNav: NavItem = {
+  href: '/settings/connector-apps',
+  label: 'Work apps',
+  short: 'Work apps',
+  icon: 'connector',
+  current: section('/settings/connector-apps'),
+  needs: 'manage_work_apps',
+};
+
+/**
  * Whether the menu offers `item` to someone allowed `allowed`. A role sees only pages it can use (ADR-0016 §4): a
- * viewer gets no New chat and no Import, and only the owner gets Backup, Tokens, People, Shared links and Assistants. When POII could not say what
+ * viewer gets no New chat and no Import, and only the owner gets Backup, Tokens, People, Shared links, Assistants and Work apps. When POII could not say what
  * the person may do (the API did not answer), `allowed` is empty and only the reading pages are offered: they fail
  * closed, as the API does.
  */

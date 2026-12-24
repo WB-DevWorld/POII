@@ -5,8 +5,8 @@
 // show), `?q=`, `?scope=`, `?archived=` (active, archived or all sources), `?addTo=` (a record a source is being
 // chosen for) and `?offset=`. Only ids and known codes are ever read from it, so a link built here can
 // only lead back to /files.
-import type { BrowseResponse, BrowseView, FolderView, SourceFiling, SourceView } from '@poii/contracts';
-import { browseViewTerms } from './labels';
+import type { BrowseResponse, BrowseView, FolderView, SourceFiling, SourceView, WorkApp } from '@poii/contracts';
+import { browseViewTerms, labelOf, workAppTerms } from './labels';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -242,6 +242,10 @@ export function whereFrom(source: Pick<SourceView, 'kind' | 'origin'>): string {
   if (importedFrom === 'claude-export') return 'A Claude conversation, from an export';
   if (importedFrom === 'meeting-transcript') return str(origin.fileName) ? `A meeting transcript, file “${str(origin.fileName)}”` : 'A meeting transcript';
   if (importedFrom === 'meeting-recording') return 'A meeting recorded in POII, turned into text by AI';
+  if (importedFrom === 'work-app') {
+    const app = str(origin.app);
+    return `Read from ${app && Object.hasOwn(workAppTerms, app) ? labelOf(workAppTerms, app as WorkApp) : 'a work app'}${str(origin.connectionName) ? `, by the connection “${str(origin.connectionName)}”` : ''}`;
+  }
   if (importedFrom === 'claude-code-hook') {
     const project = str(origin.cwd);
     return project ? `A Claude Code session in ${project}, saved by the hook` : 'A Claude Code session, saved by the hook';

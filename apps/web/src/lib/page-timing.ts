@@ -91,6 +91,7 @@ export const PAGE_ROUTES = [
   '/settings/ai/approvals/[id]',
   '/settings/audit',
   '/settings/connector',
+  '/settings/connector-apps',
   '/settings/people',
   '/settings/team',
   '/sharing',

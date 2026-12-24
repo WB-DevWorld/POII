@@ -44,6 +44,8 @@ export type MemberRole = z.infer<typeof MemberRole>;
 export const Capability = z.enum([
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
   'manage_organising', 'share', 'manage_caps', 'manage_connectors',
+  // ADR-0027: connect work apps (GitHub, Slack, Jira, Google Drive, email) that POII reads from.
+  'manage_work_apps',
   // ADR-0022: choose the top tier of AI model (ADR-0018 §3): the owner, or an approver the owner allowed it.
   'ai_top_tier',
   // ADR-0016 §4: read and export the audit log; offered only while POII_AUDIT_LOG_ENABLED=true.
@@ -5898,3 +5900,107 @@ export const PicturePageResponse = z.object({
   involved: z.array(CurrentDecision),
 });
 export type PicturePageResponse = z.infer<typeof PicturePageResponse>;
+// ADR-0027 work apps --------------------------------------------------------------------------------
+// Apps POII reads from: GitHub, Slack, Jira, Google Drive and email. Off unless POII_WORK_APPS_ENABLED=true and its key is
+// set; then every route below exists, otherwise each answers 404. What is read becomes a source, never a record: a
+// person still marks, confirms and rejects. Not the connector of ADR-0015 §13, through which an assistant reads POII.
+
+export const WorkApp = z.enum(['github', 'slack', 'jira', 'google_drive', 'email']);
+export type WorkApp = z.infer<typeof WorkApp>;
+/** How often a connection may be read in the background, in minutes: every hour, six hours or day. */
+export const WORK_APP_INTERVALS = [60, 360, 1440] as const;
+const WorkAppInterval = z.union([z.literal(60), z.literal(360), z.literal(1440)]);
+/** The most connections one workspace holds; `GET /v1/connector-apps` returns them all in one reply. */
+export const WORK_APPS_MAX = 20;
+/** The most repositories, channels, projects or folders of one connection. */
+export const WORK_APP_PLACES_MAX = 20;
+
+const places = <T extends z.ZodType<string>>(item: T) => z.array(item).min(1).max(WORK_APP_PLACES_MAX)
+  .refine(list => new Set(list).size === list.length, 'Each one only once');
+/** Where a connection reads. Never a secret: the key is sent apart, kept encrypted and never returned. */
+export const WorkAppSettings = z.discriminatedUnion('app', [
+  z.strictObject({ app: z.literal('github'), repositories: places(z.string().regex(/^[A-Za-z0-9-]{1,39}\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/, 'Write a repository as owner/name')) }),
+  z.strictObject({ app: z.literal('slack'), channels: places(z.string().regex(/^[CG][A-Z0-9]{6,20}$/, 'Write a channel as its ID, such as C0123456789')) }),
+  z.strictObject({
+    app: z.literal('jira'),
+    /** The part before `.atlassian.net`. */
+    site: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, 'Write the part before .atlassian.net'),
+    email: z.email().max(254),
+    projects: places(z.string().regex(/^[A-Z][A-Z0-9_]{1,99}$/, 'Write a project as its key, such as SHOP')),
+  }),
+  /** Google Drive reads whatever is shared with the service account, so it names no places. */
+  z.strictObject({ app: z.literal('google_drive') }),
+  z.strictObject({
+    app: z.literal('email'),
+    /** The IMAP server; always over TLS on port 993. */
+    host: z.string().max(253).regex(/^(?=.*[a-z])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/, 'Write the IMAP server, such as imap.gmail.com'),
+    user: z.string().min(1).max(254).regex(/^[^\u0000-\u001f\u007f]+$/),
+    folders: places(z.string().min(1).max(200).regex(/^[^\u0000-\u001f\u007f]+$/)),
+  }),
+]);
+export type WorkAppSettings = z.infer<typeof WorkAppSettings>;
+
+/** The token, password or key file of a connection. */
+const WorkAppSecret = z.string().min(1).max(20_000);
+export const CreateWorkAppRequest = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  settings: WorkAppSettings,
+  secret: WorkAppSecret,
+  /** false (the default) = never send to AI, for everything this connection brings in. */
+  aiAllowed: z.boolean().default(false),
+  /** Read by itself every `everyMinutes`; off by default, and then only when a person asks. */
+  background: z.boolean().default(false),
+  everyMinutes: WorkAppInterval.default(1440),
+  /** Nothing older than this is read; the default is 30 days ago. */
+  readFrom: IsoTime.optional(),
+});
+export type CreateWorkAppRequest = z.infer<typeof CreateWorkAppRequest>;
+/** New `settings` need the `secret` again, so a stored key is never sent to a server it was not given for. */
+export const UpdateWorkAppRequest = z.strictObject({
+  name: z.string().trim().min(1).max(100).optional(),
+  settings: WorkAppSettings.optional(),
+  secret: WorkAppSecret.optional(),
+  aiAllowed: z.boolean().optional(),
+  background: z.boolean().optional(),
+  everyMinutes: WorkAppInterval.optional(),
+}).refine(v => Object.keys(v).length > 0, 'Nothing to change')
+  .refine(v => v.settings === undefined || v.secret !== undefined, { message: 'Give the key again when changing where to read', path: ['secret'] });
+export type UpdateWorkAppRequest = z.infer<typeof UpdateWorkAppRequest>;
+
+/** What reading brought in: new sources, new revisions, items already held, and items left out. */
+export const WorkAppCounts = z.object({
+  added: z.number().int().nonnegative(), revised: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(), leftOut: z.number().int().nonnegative(),
+});
+export type WorkAppCounts = z.infer<typeof WorkAppCounts>;
+export const WorkAppState = z.enum(['ready', 'reading', 'needs_attention']);
+export type WorkAppState = z.infer<typeof WorkAppState>;
+export const WorkAppView = z.object({
+  id: Id,
+  name: z.string(),
+  settings: WorkAppSettings,
+  /** Who the app says the key belongs to. */
+  account: z.string(),
+  aiAllowed: z.boolean(),
+  background: z.boolean(),
+  everyMinutes: z.number().int(),
+  readFrom: IsoTime,
+  /** `needs_attention`: the app refused the key or a place, and background reading waits until someone changes it. */
+  state: WorkAppState,
+  /** The job reading it now, or null. */
+  jobId: Id.nullable(),
+  /** When it last read to the end, or null. */
+  lastReadAt: IsoTime.nullable(),
+  /** When it reads next by itself, or null. */
+  nextReadAt: IsoTime.nullable(),
+  /** Everything it brought in so far. */
+  totals: WorkAppCounts,
+  /** The last failure, until a reading succeeds. */
+  problem: z.object({ code: z.string(), message: z.string() }).nullable(),
+  createdAt: IsoTime,
+});
+export type WorkAppView = z.infer<typeof WorkAppView>;
+/** `GET /v1/connector-apps`: every connection, newest first, at most WORK_APPS_MAX. */
+export const WorkAppsResponse = z.object({ items: z.array(WorkAppView), max: z.number().int() });
+export type WorkAppsResponse = z.infer<typeof WorkAppsResponse>;
+// end ADR-0027 work apps ----------------------------------------------------------------------------

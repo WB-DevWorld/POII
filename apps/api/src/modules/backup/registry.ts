@@ -285,6 +285,8 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   // ADR-0026 §11: a connected tool is access, like a connector connection (its capture token is an owner_token row, also
   // left out); a restore starts without any, and the person connects each tool again. Its saved chats are carried.
   capture_connection: 'access: tools connected to save chats (the restored workspace has none until connected again)',
+  // ADR-0027: a work app's connection holds an encrypted key of this install. What it brought in is sources, backed up.
+  connector_app: 'access: work app connections (a restored workspace has none until connected again)',
   // A staging area (ADR-0015 §4): an export being read into items before anything is imported.
   import_batch: 'staging area: import library batches',
   import_item: 'staging area: import library items',
