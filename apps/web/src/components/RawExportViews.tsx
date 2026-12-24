@@ -21,8 +21,9 @@ import v from './RawExportViews.module.css';
 // escapes it), and Structure shows names and values as text. Only a person reads it: the API refuses a token, the
 // connector and AI context (`GET /v1/sources/:id/original`), and the web app reads it with the person's own session.
 //
-// Not built here (the API has no such call yet): making a new readable copy from the raw export when the importer
-// changes (docs/conversation-import.md, "The readable copy can be made again").
+// When the readable copy was made by an older version of the importer than the one POII runs now, the bar also offers
+// to make it again (lib/readable-copy.ts): a plain GET form whose button opens the page that says what happens first
+// (app/sources/[id]/readable-copy). Nothing is made from the bar itself.
 
 const count = (n: number) => n.toLocaleString('en-GB');
 
@@ -31,7 +32,10 @@ export function rawLayoutClass(views: RawViews): string {
   return views.wide ? v.sideBySide! : '';
 }
 
-export function RawViewsBar({ views }: { views: RawViews }) {
+/** The offer of a new readable copy: the page it opens, and the importer versions that made the copy and run now. */
+export type ReadableAgainOffer = { href: string; from: number; to: number };
+
+export function RawViewsBar({ views, again }: { views: RawViews; again?: ReadableAgainOffer | null }) {
   if (views.state === 'not_applicable') return null;
   if (views.state === 'not_held') {
     return (
@@ -42,7 +46,7 @@ export function RawViewsBar({ views }: { views: RawViews }) {
   }
   const place = (view: ViewPlace['view']): ViewPlace =>
     view === 'raw' || view === 'side_by_side' ? { view, rawPage: views.rawPage } : view === 'structure' && views.view === 'structure' ? { view, at: views.at } : { view };
-  return (
+  const bar = (
     <nav className={v.views} aria-label="Ways to read this conversation" data-testid="reader-views" data-view={views.view}>
       <ul className={v.viewList}>
         {readerViews.map(code => (
@@ -63,6 +67,21 @@ export function RawViewsBar({ views }: { views: RawViews }) {
         {labelOf(rawExportStateTerms, 'held')} · {formatBytes(views.byteLength)}, as it sat in the export
       </p>
     </nav>
+  );
+  if (!again) return bar;
+  return (
+    <>
+      {bar}
+      <form method="get" action={again.href} className={v.again} data-testid="readable-again-offer" aria-label="A new readable copy">
+        {views.view === 'read' ? null : <input type="hidden" name="view" value={views.view} />}
+        <p className={v.state}>
+          This readable copy was made by version {again.from} of the conversation importer; POII now runs version {again.to}.
+        </p>
+        <button type="submit" className="secondary">
+          Make a new readable copy with the current importer
+        </button>
+      </form>
+    </>
   );
 }
 

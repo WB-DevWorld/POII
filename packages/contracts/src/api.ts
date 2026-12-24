@@ -91,8 +91,17 @@ export const RevisionOriginal = z.object({
   mediaType: z.string(),
 });
 export type RevisionOriginal = z.infer<typeof RevisionOriginal>;
-/** What made a revision's text from its original, for example `poii.conversation-import` version 1. */
-export const TextMadeBy = z.object({ name: z.string(), version: z.number().int().positive() });
+/**
+ * What made a revision's text from its original, for example `poii.conversation-import` version 1. `currentVersion`
+ * (ADR-0023 §8) is the version of that importer this POII runs now; when it is above `version`, a person can ask for a
+ * new readable copy of the current revision (`POST /v1/sources/:id/revisions/from-original`). Absent for an importer
+ * this POII does not run.
+ */
+export const TextMadeBy = z.object({
+  name: z.string(),
+  version: z.number().int().positive(),
+  currentVersion: z.number().int().positive().optional(),
+});
 export type TextMadeBy = z.infer<typeof TextMadeBy>;
 
 export const RevisionMeta = z.object({
@@ -1889,6 +1898,32 @@ export type ConversationImportResult = z.infer<typeof ConversationImportResult>;
  */
 export const RawExportBackfillResponse = z.object({ jobId: Id });
 export type RawExportBackfillResponse = z.infer<typeof RawExportBackfillResponse>;
+
+/**
+ * ADR-0023 §8, "a new readable copy is made from it only when a person asks": `POST /v1/sources/:id/revisions/from-original`
+ * (202) starts the `source.revision_from_original` job, which reads the current revision's held original again with
+ * the importer this POII runs now. Follow it at `GET /v1/jobs/:id`; its `result` is a `RevisionFromOriginalResult`.
+ */
+export const RevisionFromOriginalResponse = z.object({ jobId: Id });
+export type RevisionFromOriginalResponse = z.infer<typeof RevisionFromOriginalResponse>;
+/**
+ * The job's result. `revision_added`: the new readable copy is a new revision (`revisionId`, `revisionNo`), made from the
+ * same held original as `fromRevisionId`, and every mark was re-anchored to it as for any new revision (`reanchored`).
+ * `same_text`: the importer this POII runs now makes exactly the text the current revision holds, so no revision was
+ * added; that revision now says it was made by this version (`textMadeBy`), and nothing else changed.
+ */
+export const RevisionFromOriginalResult = z.object({
+  outcome: z.enum(['revision_added', 'same_text']),
+  sourceId: Id,
+  fromRevisionId: Id,
+  revisionId: Id,
+  revisionNo: z.number().int().positive(),
+  /** The importer that made the readable copy before, and the one that made it now. */
+  previousTextMadeBy: TextMadeBy,
+  textMadeBy: TextMadeBy,
+  reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }),
+});
+export type RevisionFromOriginalResult = z.infer<typeof RevisionFromOriginalResult>;
 
 export const ConversationImportResponse = z.object({
   provider: ConversationProvider,

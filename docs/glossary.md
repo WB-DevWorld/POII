@@ -214,6 +214,15 @@ API field: `rawExport.state` (`GET /v1/sources/:id`); the Reader works it out fo
 | Raw export not held | `not_held` | POII holds the readable copy only: the conversation was brought in before raw exports were kept and its upload is gone, or it was sent to POII already read, without its file. |
 | No raw export | `not_applicable` | Not a conversation brought in from a ChatGPT or Claude export, so there is no raw export. |
 
+### A new readable copy
+
+API field: `result.outcome` of the `source.revision_from_original` job (`POST /v1/sources/:id/revisions/from-original`), when a person asks for a new readable copy of a conversation from its raw export (ADR-0023 §8).
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| New version made | `revision_added` | The current importer made other text from the raw export, so the new readable copy is a new version of the source. Marks moved with it where the words are the same. |
+| Same text, no new version | `same_text` | The current importer makes exactly the text this version already holds, so no new version was made. POII notes that the current importer made it. |
+
 ### Structure: kinds of value
 
 Not an API field: the six kinds of JSON value, as the Structure view names them.
