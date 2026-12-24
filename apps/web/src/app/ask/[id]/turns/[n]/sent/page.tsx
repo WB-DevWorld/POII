@@ -11,7 +11,7 @@
 // ADR-0024 §11: a question of "Work with a model" shows every step (its figures and what its request added), the list
 // of reads and the first request whole (components/ai/AskWorkSent.tsx).
 import type { Metadata } from 'next';
-import type { AiSentView, AiUsageResponse, ChatDetail, ChatTurnView } from '@poii/contracts';
+import type { AiUsageResponse, ChatDetail, ChatTurnView } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { AskWorkSent } from '@/components/ai/AskWorkSent';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -36,7 +36,7 @@ export default async function TurnSentPage({ params }: { params: Params }) {
   const valid = isId(id) && turnNo !== null;
   const [chat, turn, frame] = await Promise.all([
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
-    valid ? apiTry<ChatTurnView>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}`) : null,
+    valid ? apiTry<ChatTurnView>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}?include=sent`) : null,
     frameCall(),
   ]);
   // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
@@ -46,22 +46,15 @@ export default async function TurnSentPage({ params }: { params: Params }) {
       <a href="/ask">Ask POII</a> / {chat?.ok ? <a href={back}>{chat.data.title}</a> : <span>A chat</span>} / <span>What was sent</span>
     </p>
   );
-  const previewId = turn?.ok ? turn.data.previewId : null;
-  const [sent, usage] = await Promise.all([
-    previewId ? apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(previewId)}`) : null,
-    // The spending left comes with the menu's own call when it is there (lib/frame).
-    !previewId ? null : frame?.ok && frame.data.aiUsage ? ({ ok: true, data: frame.data.aiUsage } as const) : apiTry<AiUsageResponse>('/v1/ai/usage'),
-  ]);
-
-  if (!sent?.ok) {
+  // What was sent comes with the question itself, in the page's one round of calls (owner's page budget).
+  const view = turn?.ok ? turn.data.sent : null;
+  if (!view) {
     return (
       <section className={c.check} data-testid="ask-sent-page">
         {crumbs}
         <h1>What was sent</h1>
         {turn && !turn.ok ? (
           <ProblemNotice problem={turn.problem} title="The question could not be loaded." />
-        ) : sent && !sent.ok && sent.problem.status !== 404 ? (
-          <ProblemNotice problem={sent.problem} title="What was sent could not be loaded." />
         ) : (
           <p className="notice" role="status" data-testid="ask-sent-nothing">
             Nothing was sent to an AI provider for this question.
@@ -74,7 +67,8 @@ export default async function TurnSentPage({ params }: { params: Params }) {
     );
   }
 
-  const view = sent.data;
+  // The spending left comes with the menu's own call when it is there (lib/frame).
+  const usage = frame?.ok && frame.data.aiUsage ? ({ ok: true, data: frame.data.aiUsage } as const) : await apiTry<AiUsageResponse>('/v1/ai/usage');
   // A request belongs to one chat: under another chat's address it is not shown, so a link never misleads.
   if (view.sourceId && view.sourceId !== id) {
     return (
