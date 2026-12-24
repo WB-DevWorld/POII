@@ -38,7 +38,7 @@ const vuln = (id, severity, pkg, installed, fixed, extra = {}) => ({
 
 describe('the scanner', () => {
   test('is Trivy, pinned by version and by digest', () => {
-    const match = /^public\.ecr\.aws\/aquasecurity\/trivy:(\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}$/.exec(TRIVY_IMAGE);
+    const match = /^mirror\.gcr\.io\/aquasec\/trivy:(\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}$/.exec(TRIVY_IMAGE);
     assert.ok(match, TRIVY_IMAGE);
     assert.equal(match[1], TRIVY_VERSION);
     // The releases tampered with in March 2026 (GHSA-69fq-xp46-6x23).
