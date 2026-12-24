@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { ReadingLayout, ReadingPart } from '@poii/contracts';
 import {
   broughtInNotice, citationWhere, columnName, downloadWords, fileKindWords, fileLayout, filePageWords, filePages, fileStateSentences, noTextSentence,
-  numbersWords, originalHref, partHeading, placeOf, placeWords, tooLargeSentence,
+  numbersWords, originalHref, partHeading, placeOf, placeWords, sourceKindWords, sourceTextName, tooLargeSentence,
 } from '../src/lib/file-parts';
 import { pageOf, PAGE_WEIGHT } from '../src/lib/reading';
 import { placePassage } from '../src/lib/reader-passage';
@@ -278,4 +278,41 @@ test('ADR-0025 §4: the Reader lays a file out with exactly the API\'s blocks, s
   ]);
   // A text or Markdown source, which has no map, keeps its headings as before.
   assert.deepEqual(words(word, readingLayout(word)), [['heading', 'Invented title'], ['paragraph', 'Pricing'], ['paragraph', 'Tea costs more.']]);
+});
+
+test('a source is named as the Reader names it, on the offline copy and a share link too', () => {
+  const message = (index: number) => ({ type: 'message' as const, index, role: 'user' as const, speaker: 'Sam', at: null, start: 0, end: 1, ranges: [[0, 1]] as Array<[number, number]> });
+  const conversation = { kind: 'conversation' as const, blocks: [message(1), message(2)] };
+  const document = { kind: 'document' as const, blocks: [] };
+  assert.equal(sourceKindWords(conversation, null), 'Conversation · 2 messages');
+  assert.equal(sourceKindWords({ kind: 'conversation', blocks: [message(1)] }, null), 'Conversation · 1 message');
+  assert.equal(sourceKindWords(document, 'application/pdf'), 'PDF');
+  assert.equal(sourceKindWords(document, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'), 'Word');
+  assert.equal(sourceKindWords(document, null), 'Document');
+  assert.equal(sourceKindWords(document, undefined), 'Document');
+  // The name of the whole text, for a screen reader: a file's text is the text read from it, as its source page says.
+  assert.equal(sourceTextName('conversation', false), 'The conversation');
+  assert.equal(sourceTextName('document', false), 'The document');
+  assert.equal(sourceTextName('document', true), 'Text read from the file');
+});
+
+test('ADR-0025 §4: a file shown whole (the offline copy, a share link) is one page of every part under its heading, each block once', () => {
+  const ten = pdf(Array.from({ length: 10 }, (_, i) => (i === 2 || i === 6 ? null : `Invented page ${i + 1}.\n\nIts second paragraph.`)));
+  const file = fileLayout(ten.parts, ten.text);
+  const pages = filePages(ten.parts, file, ten.text, [], Number.POSITIVE_INFINITY);
+  assert.equal(pages.length, 1, 'all of it on one page');
+  const sections = pages[0]!.sections;
+  assert.deepEqual(sections.map(s => [s.heading, s.noText]), Array.from({ length: 10 }, (_, i) => [`Page ${i + 1} of 10`, i === 2 || i === 6]));
+  assert.ok(sections.every(s => !s.continued && !s.continues), 'no part is cut');
+  // Every block of the layout, once, in order: what the API sends, under the page it is on.
+  assert.deepEqual(sections.flatMap(s => s.parts.map(p => p.at)), file.layout.blocks.map((_, i) => i));
+  assert.deepEqual(file.layout, readingLayout(ten.text, {}, ten.parts));
+
+  // A sheet keeps its table, whole; a Word file has no pages (it is read by paragraphs, its headings drawn as headings).
+  const sheet = 'Name\tPrice\nTea\t3';
+  const sheetParts = [part({ kind: 'sheet', number: 1, name: 'Prices', startChar: 0, endChar: sheet.length, lineRuns: [[1, 1, 2]] })];
+  const sheetFile = fileLayout(sheetParts, sheet);
+  const [only] = filePages(sheetParts, sheetFile, sheet, [], Number.POSITIVE_INFINITY);
+  assert.deepEqual(only!.sections.map(s => [s.heading, s.rows?.length]), [['Sheet: Prices', 2]]);
+  assert.equal(fileLayout([], 'Some words.').paged, false);
 });
