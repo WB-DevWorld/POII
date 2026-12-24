@@ -16,14 +16,13 @@ import type { Capability } from '@poii/contracts';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  accountNav, auditNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, settingsNav,
-  sharingNav, showsMenu, spendingTodayNav, teamNav, waitingFigure, waitingNav, waitingWords, workAppsNav, type MenuLink, type NavItem,
+  accountNav, connectorNav, featureNavItem, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav,
+  settingsNav, sharingNav, showsMenu, spendingTodayNav, waitingFigure, waitingNav, waitingWords, type FeatureNavItem, type MenuLink, type NavItem,
 } from '@/lib/navigation';
 import { BrandMark, Icon, type IconName } from './Icon';
 
 const NAV_TEST_IDS = new Map<NavItem, string>([
   [settingsNav, 'nav-settings'], [accountNav, 'nav-account'], [peopleNav, 'nav-people'], [sharingNav, 'nav-sharing'], [connectorNav, 'nav-connector'],
-  [auditNav, 'nav-audit'], [teamNav, 'nav-team'], [workAppsNav, 'nav-work-apps'],
 ]);
 /** Every project: the tree of projects at the top of Files and folders (its id there). */
 const ALL_PROJECTS: MenuLink = { href: '/files#projects', label: menuWords.allProjects };
@@ -97,6 +96,7 @@ export function AppNav({
   signOut,
   foot,
   status,
+  featureNav,
 }: {
   signedIn: boolean;
   /** What this person may do (GET /v1/me): the menu offers only the pages their role can use. */
@@ -117,6 +117,8 @@ export function AppNav({
   foot?: ReactNode;
   /** Whether AI is on, said in words beside what AI cost today (the honest status, ADR-0023 "Chameleon"). */
   status?: ReactNode;
+  /** The pages of features beyond release one this person is offered (ADR-0027), from the server part of the menu. */
+  featureNav?: readonly FeatureNavItem[];
 }) {
   const pathname = usePathname() ?? '/';
   const search = useSearchParams() ?? new URLSearchParams();
@@ -164,7 +166,14 @@ export function AppNav({
   if (!shown) return null;
 
   const isCurrent = (item: NavItem) => item.current(pathname, new URLSearchParams(search.toString()));
-  const more = [settingsNav, ...moreNav, peopleNav, teamNav, sharingNav, connectorNav, workAppsNav, auditNav].filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
+  const featureIds = new Map<NavItem, string>();
+  const features = (after: FeatureNavItem['after']) => (featureNav ?? []).filter(f => f.after === after).map(f => {
+    const item = featureNavItem(f);
+    featureIds.set(item, f.testId);
+    return item;
+  });
+  const more = [settingsNav, ...moreNav, peopleNav, ...features('people'), sharingNav, connectorNav, ...features('connector'), ...features('end')]
+    .filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
   const figure = waitingFigure(waiting);
 
   return (
@@ -259,7 +268,7 @@ export function AppNav({
               <ul className="nav-list nav-secondary" aria-labelledby={PERSON_ID}>
                 {more.map(item => (
                   <li key={item.href}>
-                    <NavLink item={item} current={isCurrent(item)} testId={NAV_TEST_IDS.get(item)} />
+                    <NavLink item={item} current={isCurrent(item)} testId={NAV_TEST_IDS.get(item) ?? featureIds.get(item)} />
                   </li>
                 ))}
               </ul>

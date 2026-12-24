@@ -12,6 +12,7 @@ import { greetingName } from '@/lib/greeting';
 import { currentMe } from '@/lib/me';
 import { menuData } from '@/lib/menu';
 import { offered, spendingFigure, spendingTodayNav } from '@/lib/navigation';
+import { FEATURE_NAV } from '@/lib/navigation-features';
 import { SESSION_COOKIE } from '@/lib/session';
 import { AppNav } from './AppNav';
 import { Icon } from './Icon';
@@ -35,6 +36,7 @@ export async function Nav({ status }: { status?: ReactNode } = {}) {
       spentToday={spent === null ? null : { figure: spendingFigure(spent, data.capTodayUsd), spent, cap: data.capTodayUsd }}
       foot={<ThemeSwitch />}
       status={status}
+      featureNav={FEATURE_NAV.filter(f => !f.needs || allowed.includes(f.needs))}
       signOut={
         signedIn ? (
           <form action={signOutAction} className="bare">
