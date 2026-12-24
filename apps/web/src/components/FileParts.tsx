@@ -113,8 +113,9 @@ function SheetTable({
   }
   const columns = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   return (
-    // A labelled region that can take focus, so it can be scrolled sideways with the keyboard (WCAG 2.1.1).
-    <div className={f.sheetBox} role="region" aria-label={`${name}, cells`} tabIndex={0} data-testid="file-sheet">
+    // A labelled region that can take focus, so it can be scrolled sideways with the keyboard (WCAG 2.1.1). It is a
+    // .table-wrap, so that on a phone this box scrolls and not the table inside it, which no key can reach (globals.css).
+    <div className={`table-wrap ${f.sheetBox}`} role="region" aria-label={`${name}, cells`} tabIndex={0} data-testid="file-sheet">
       <table className={f.sheet}>
         <thead>
           <tr>

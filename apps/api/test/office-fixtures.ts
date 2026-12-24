@@ -4,7 +4,6 @@
 // To open them in an office program:  node --import tsx apps/api/test/office-fixtures.ts <empty folder>
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { makeZip, type ZipEntry } from './zip-writer.js';
 
 export const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -572,7 +571,9 @@ export function writeFixtures(folder: string): string[] {
   return files.map(([name]) => name);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Run by itself (`node --import tsx test/office-fixtures.ts <folder>`). Told by the script's name, not import.meta, so that
+// the browser tests can load these fixtures too (Playwright compiles apps/web's tests and what they import as CommonJS).
+if (process.argv[1] && /[\\/]office-fixtures\.ts$/.test(process.argv[1])) {
   const folder = process.argv[2];
   if (!folder) throw new Error('Give an empty folder to write the fixtures to');
   console.log(writeFixtures(folder).join('\n'));
