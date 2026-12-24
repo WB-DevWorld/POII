@@ -14,6 +14,7 @@ import { audit } from '../../common/audit.js';
 import { unexpectedFailure } from '../../common/background-failure.js';
 import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
+import { loadRevisionMap } from '../../common/revision-maps.js';
 import { DB, STORAGE_PORT } from '../../common/tokens.js';
 import { newId, sha256Hex } from '../../common/util.js';
 import { requireCapability } from '../../authorization/authorization.js';
@@ -67,11 +68,21 @@ export interface RevisionFromHeldOriginal {
   jobId: string;
 }
 
-/** ADR-0025: one arrival of a file's bytes, from a completed upload. */
+/** ADR-0025: one arrival of a file's bytes, from a completed upload or, through the import library, from inside one. */
 export interface FileArrival {
   /** Null: a new source. Otherwise the source the file is a new revision of. */
   sourceId: string | null;
-  uploadId: string;
+  /**
+   * The upload whose bytes are exactly this file, named on the arrival so that deleting the source removes it too
+   * (ADR-0025 §7). Null for a file read from inside an archive: the archive is not a copy of the file, and the import
+   * library keeps it while its batch lists it.
+   */
+  uploadId: string | null;
+  /**
+   * ADR-0025 §9: a file brought in from the import library. Its batch and item, and where its bytes sat: the upload's
+   * SHA-256 and the archive member (null when the upload is the file itself).
+   */
+  library?: { importBatchId: string; importItemId: string; uploadSha256: string | null; member: string | null } | null;
   fileName: string;
   /** The title asked for (a new source); the file's name when null. */
   title: string | null;
@@ -529,6 +540,8 @@ export class SourcesService {
     }
     const newest = (await this.db.orm.select({ revisionNo: sourceRevision.revisionNo }).from(sourceRevision)
       .where(eq(sourceRevision.sourceId, id)).orderBy(desc(sourceRevision.revisionNo)).limit(1))[0];
+    // ADR-0025 §3: a span of a file names its place, as a locator of the same span would; a text source has none.
+    const place = row.readState !== null ? placeOf(await loadRevisionMap(this.db.orm, row.id), row.contentText, startChar, endChar) : null;
     return {
       sourceId: src.id,
       sourceTitle: src.title,
@@ -542,6 +555,7 @@ export class SourcesService {
       endLine: locator.endLine,
       text: row.contentText.slice(startChar, endChar),
       textSha256: locator.excerptSha256,
+      ...(place ? { place } : {}),
     };
   }
 
@@ -891,8 +905,12 @@ export class SourcesService {
     return {
       id: newId(), workspaceId: ctx.workspace.id, sourceId: src.id, revisionId, outcome, actorId: ctx.actor.id, requestId: ctx.requestId ?? null,
       kind: src.kind, title: input.title ?? src.title, fileName: input.fileName, originKey: src.originKey,
-      // The upload it came from, so that deleting the source removes it too (ADR-0025 §7). Ids only.
-      origin: { uploadId: input.uploadId },
+      // The upload it came from, so that deleting the source removes it too (ADR-0025 §7); the import library's batch and
+      // item it was brought in from (ADR-0025 §9). Ids only.
+      origin: {
+        ...(input.uploadId ? { uploadId: input.uploadId } : {}),
+        ...(input.library ? { importBatchId: input.library.importBatchId, importItemId: input.library.importItemId } : {}),
+      },
       // For a file, what arrived is its bytes: the arrival names the original's SHA-256 and size (ADR-0025 §6 level 1).
       contentSha256: input.originalSha256, byteLength: input.originalByteLength,
       aiAllowedRequested: input.sourceId ? src.aiAllowed : input.aiAllowed, neverSendTightened: tightened,
@@ -915,7 +933,13 @@ export class SourcesService {
     const textBytes = Buffer.byteLength(text, 'utf8');
     const original: FileOriginal = {
       storageKey: input.original.storageKey, sha256: input.originalSha256, byteLength: input.originalByteLength, mediaType: input.original.mediaType,
-      from: { uploadId: input.uploadId, uploadSha256: input.originalSha256 }, fileName: input.fileName,
+      from: input.library
+        ? {
+          ...(input.uploadId ? { uploadId: input.uploadId } : {}), uploadSha256: input.library.uploadSha256, member: input.library.member,
+          importBatchId: input.library.importBatchId, importItemId: input.library.importItemId,
+        }
+        : { uploadId: input.uploadId, uploadSha256: input.originalSha256 },
+      fileName: input.fileName,
     };
     const revisionColumns = (sourceId: string, revisionId: string, revisionNo: number) =>
       fileRevisionValues(ctx, { sourceId, revisionId, revisionNo }, input.note ?? null, original, input.extractor, ex);
@@ -932,7 +956,11 @@ export class SourcesService {
         const revisionId = newId();
         const stated = Object.fromEntries(Object.entries(ex.stated).filter(([, v]) => typeof v === 'string' && v !== ''));
         // ADR-0025 §2: what the file states about itself is data under "Technical details", never the title by itself.
-        const origin = { fileName: input.fileName, ...(Object.keys(stated).length ? { fileStated: stated } : {}) };
+        const origin = {
+          fileName: input.fileName,
+          ...(input.library ? { importBatchId: input.library.importBatchId, importItemId: input.library.importItemId } : {}),
+          ...(Object.keys(stated).length ? { fileStated: stated } : {}),
+        };
         const row = (await tx.insert(source).values({
           id: sourceId, workspaceId: ctx.workspace.id, title: input.title ?? input.fileName, kind: 'upload', mediaType: input.original.mediaType,
           origin, originKey: null, aiAllowed: input.aiAllowed, createdByActorId: ctx.actor.id,

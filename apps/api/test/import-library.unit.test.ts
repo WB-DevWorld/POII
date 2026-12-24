@@ -18,3 +18,22 @@ test('other files with "conversations" in the name are not read as conversations
     'conversations-000.json/', 'conversations-000/notes.json', 'conversations.json.zip', 'conversations', '',
   ]) assert.equal(isConversationsEntry(name), false, name);
 });
+
+test('ADR-0025 §9: text documents include .csv and .tsv; PDFs and office files are not read by their names', async () => {
+  const { documentMediaType, isDocumentName, unreadKind } = await import('../src/domain/export-library.js');
+  for (const name of ['notes.md', 'a/b/Plan.MARKDOWN', 'x.txt', 'x.text', 'prices.csv', 'prices.TSV']) assert.equal(isDocumentName(name), true, name);
+  for (const name of ['report.pdf', 'plan.docx', 'sheet.xlsx', 'deck.pptx', 'notes.md.pdf', 'csv']) assert.equal(isDocumentName(name), false, name);
+  assert.deepEqual(['a.md', 'a.markdown', 'a.csv', 'a.tsv', 'a.txt', 'a.text'].map(documentMediaType), [
+    'text/markdown', 'text/markdown', 'text/csv', 'text/tab-separated-values', 'text/plain', 'text/plain',
+  ]);
+  // What was not read: by the content's kind when it decides, otherwise by the name, as before.
+  assert.equal(unreadKind('plan.docx', 'office'), 'Word, Excel and PowerPoint files (not read yet)');
+  assert.equal(unreadKind('old.doc', 'locked'), 'old or password-protected office files');
+  assert.equal(unreadKind('notes.md', 'picture'), 'images');
+  assert.equal(unreadKind('book.epub', 'kept'), 'other documents POII does not read yet (OpenDocument, RTF, EPUB, e-mail)');
+  assert.equal(unreadKind('huge.pdf', 'too_large'), 'PDFs and office files too large to keep');
+  assert.equal(unreadKind('photo.png'), 'images');
+  assert.equal(unreadKind('chat.html'), 'the export\'s own web page (chat.html)');
+  assert.equal(unreadKind('user.json'), 'other JSON files (account, feedback, shared links)');
+  assert.equal(unreadKind('report.pdf'), 'other files', 'a name alone never says "PDF": a PDF by its content is read');
+});

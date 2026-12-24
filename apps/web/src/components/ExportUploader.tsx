@@ -29,7 +29,8 @@ const deps = {
   online: () => (navigator.onLine ? Promise.resolve() : new Promise<void>(resolve => window.addEventListener('online', () => resolve(), { once: true }))),
 };
 
-export function ExportUploader() {
+/** `accept`: what the file picker suggests (lib/file-parts.ts LIBRARY_ACCEPT, passed by the page so this bundle stays small). */
+export function ExportUploader({ accept }: { accept: string }) {
   const [files, setFiles] = useState<FileLike[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
@@ -87,7 +88,7 @@ export function ExportUploader() {
         type="file"
         ref={input}
         multiple
-        accept=".zip,.json,.md,.markdown,.txt,application/zip,application/json,text/markdown,text/plain"
+        accept={accept}
         onChange={e => choose(e.currentTarget.files)}
         disabled={busy}
       />

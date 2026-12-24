@@ -60,16 +60,43 @@ export function summariseConversation(parsed: ParsedConversation): ConversationS
   };
 }
 
-/** File names a folder-of-documents batch reads as documents. Everything else is listed as not read. */
-export const DOCUMENT_EXTENSIONS = ['.md', '.markdown', '.txt', '.text'] as const;
+/**
+ * File names a folder-of-documents batch reads as text documents, when their content is text (ADR-0025 §1: a `.csv` or
+ * `.tsv` is read as text, line by line). A PDF or an office file is read by its content, whatever its name, through the
+ * extractor that reads its kind (ADR-0025 §9). Everything else is listed as not read.
+ */
+export const DOCUMENT_EXTENSIONS = ['.md', '.markdown', '.txt', '.text', '.csv', '.tsv'] as const;
 export const isDocumentName = (name: string) => DOCUMENT_EXTENSIONS.some(ext => name.toLowerCase().endsWith(ext));
 
+/** The media type a text document is stored with, from its name. */
+export function documentMediaType(name: string): string {
+  const lower = name.toLowerCase();
+  if (/\.(md|markdown)$/.test(lower)) return 'text/markdown';
+  if (lower.endsWith('.csv')) return 'text/csv';
+  if (lower.endsWith('.tsv')) return 'text/tab-separated-values';
+  return 'text/plain';
+}
+
+/**
+ * What the content of a file the library does not read says it is (ADR-0025 §1), from its first bytes
+ * (file-reading/recognise.ts), when that decides its group in "what was not read".
+ * - `office`: a Word, Excel or PowerPoint file whose extractor is not registered yet;
+ * - `locked`: an old Office file (`.doc`, `.xls`, `.ppt`) or a new one locked with a password;
+ * - `picture`, `kept`: a picture, or another kind POII keeps without reading (OpenDocument, RTF, EPUB, saved e-mail);
+ * - `too_large`: a PDF or an office file larger than POII keeps as a source (`POII_FILE_MAX_BYTES`).
+ */
+export type UnreadContent = 'office' | 'locked' | 'picture' | 'kept' | 'too_large';
+
 /** A plain-words group for a file the library does not read, for "what was not read". */
-export function unreadKind(name: string): string {
+export function unreadKind(name: string, content: UnreadContent | null = null): string {
+  if (content === 'too_large') return 'PDFs and office files too large to keep';
+  if (content === 'office') return 'Word, Excel and PowerPoint files (not read yet)';
+  if (content === 'locked') return 'old or password-protected office files';
+  if (content === 'picture') return 'images';
+  if (content === 'kept') return 'other documents POII does not read yet (OpenDocument, RTF, EPUB, e-mail)';
   const lower = name.toLowerCase();
   if (/\.(png|jpe?g|gif|webp|heic|bmp|svg)$/.test(lower)) return 'images';
   if (/\.(mp3|wav|m4a|ogg|webm|mp4|mov)$/.test(lower)) return 'audio and video';
-  if (/\.(pdf|docx?|xlsx?|pptx?|csv)$/.test(lower)) return 'office files and PDFs (not read yet)';
   if (lower.endsWith('chat.html')) return 'the export\'s own web page (chat.html)';
   if (lower.endsWith('.json')) return 'other JSON files (account, feedback, shared links)';
   return 'other files';

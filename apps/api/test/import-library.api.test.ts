@@ -223,9 +223,16 @@ describe('import library (integration, fresh database)', { skip: skipIntegration
     const plain = await readBatch([await uploadFile('conversations.json', bare)]);
     assert.equal(plain.counts.conversations, conversations.length);
 
-    const notExport = await readBatch([await uploadFile('report.pdf', Buffer.from('%PDF-1.7 not really'))]);
+    const notExport = await readBatch([await uploadFile('photo.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]))]);
     assert.deepEqual(notExport.counts, { conversations: 0, documents: 0, unreadable: 0 });
-    assert.deepEqual(notExport.notRead, [{ kind: 'office files and PDFs (not read yet)', count: 1, examples: ['report.pdf'] }]);
+    assert.deepEqual(notExport.notRead, [{ kind: 'images', count: 1, examples: ['photo.png'] }]);
+
+    // ADR-0025 §9: a PDF is read, in the reading child, as a document item; one that is damaged says so and is kept.
+    const damaged = await readBatch([await uploadFile('report.pdf', Buffer.from('%PDF-1.7 not really'))]);
+    assert.deepEqual(damaged.counts, { conversations: 0, documents: 1, unreadable: 0 });
+    assert.deepEqual(damaged.notRead, []);
+    const [pdf] = (await items(damaged.id)).items;
+    assert.deepEqual([pdf!.kind, pdf!.file?.mediaType, pdf!.file?.reading, pdf!.charLength], ['document', 'application/pdf', { state: 'not_read', reason: 'damaged' }, 0]);
 
     const cutOff = await readBatch([await uploadFile('conversations.json', Buffer.from('[{"uuid":"x","chat_messages":[]},'))]);
     assert.equal(cutOff.status, 'ready');
