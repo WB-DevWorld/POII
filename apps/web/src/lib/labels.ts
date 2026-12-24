@@ -68,6 +68,7 @@ import type {
   ShareLinkKind,
   ShareLinkState,
   ShareViewerClient,
+  SourceRawExport,
   SourceView,
   SuggestionKind,
 } from '@poii/contracts';
@@ -75,6 +76,7 @@ import {
   actorKindTerms, authorityTerms, lifecycleStatusTerms, recordKindTerms, reviewStateTerms, statedRoleTerms, statementModeTerms, timeStatusTerms,
   type Term, type Vocabulary,
 } from './record-labels';
+import type { JsonKind, ReaderView } from './raw-views';
 import type { ThemeChoice } from './theme';
 
 export * from './record-labels';
@@ -181,6 +183,37 @@ export const markStateTerms: Record<'candidate' | 'confirmed' | 'replaced' | 're
   confirmed: reviewStateTerms.confirmed,
   replaced: { label: 'Replaced', meaning: 'Confirmed once, then replaced by a confirmed record. Kept for history; no longer current.' },
   rejected: reviewStateTerms.rejected,
+};
+
+/**
+ * ADR-0023 §8: the ways the Reader shows an imported conversation whose raw export POII holds (`?view=`, lib/raw-views.ts).
+ * Not an API field: the address of the Reader.
+ */
+export const readerViewTerms: Vocabulary<ReaderView> = {
+  read: { label: 'Read', meaning: 'The readable copy POII made from the conversation: its messages in order, with the marks on it.' },
+  structure: { label: 'Structure', meaning: 'The raw export read as JSON and shown as a tree of its fields and lists, one part at a time.' },
+  raw: { label: 'Raw', meaning: 'The raw export exactly as POII holds it, byte for byte as it sat in the export, shown as text.' },
+  side_by_side: { label: 'Side by side', meaning: 'Read and Raw next to each other.' },
+};
+
+/** ADR-0023 §8: what POII holds of an imported conversation's raw export (`rawExport.state` on a source). */
+export const rawExportStateTerms: Vocabulary<SourceRawExport['state']> = {
+  held: { label: 'Raw export held', meaning: 'POII holds the exact bytes of this conversation as they sat in the export, every branch included. The readable copy was made from them.' },
+  not_held: {
+    label: 'Raw export not held',
+    meaning: 'POII holds the readable copy only: the conversation was brought in before raw exports were kept and its upload is gone, or it was sent to POII already read, without its file.',
+  },
+  not_applicable: { label: 'No raw export', meaning: 'Not a conversation brought in from a ChatGPT or Claude export, so there is no raw export.' },
+};
+
+/** The kinds of value the Structure view names (JSON's own six, lib/raw-views.ts). */
+export const jsonKindTerms: Vocabulary<JsonKind> = {
+  object: { label: 'Fields', meaning: 'A group of named values (a JSON object).' },
+  array: { label: 'List', meaning: 'Values in order (a JSON array).' },
+  string: { label: 'Text', meaning: 'A piece of text (a JSON string).' },
+  number: { label: 'Number', meaning: 'A number, as the export writes it.' },
+  boolean: { label: 'True or false', meaning: 'A yes-or-no value (JSON true or false).' },
+  null: { label: 'Empty', meaning: 'No value (JSON null).' },
 };
 
 /** Import library (ADR-0015 §4): how an item relates to what POII already holds. */
@@ -764,6 +797,9 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'The current picture: still open', field: 'open questions', terms: questionStateTerms },
   { heading: 'Do your AI tools know?', field: 'state (known by)', terms: knownByStateTerms },
   { heading: 'Marks in the reading view', field: 'review state, or replaced', terms: markStateTerms },
+  { heading: 'Ways to read a conversation', field: 'view (Reader address)', terms: readerViewTerms },
+  { heading: 'Raw export of a conversation', field: 'rawExport.state', terms: rawExportStateTerms },
+  { heading: 'Structure: kinds of value', field: 'JSON value kind', terms: jsonKindTerms },
   { heading: 'Import library: compared with POII', field: 'existingState', terms: importStateTerms },
   { heading: 'Import library: your choice', field: 'decision', terms: importDecisionTerms },
   { heading: 'Import library: imported', field: 'importStatus', terms: importItemStatusTerms },
