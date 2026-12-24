@@ -82,7 +82,8 @@ test('1.3.5: the fields that ask about the person say what they ask, so a browse
 test('2.1.4: the only single-character keys are the reading view\'s, and they can be turned off', () => {
   // SelectToMark reads the arrow keys, Home, End, Tab and Escape, on the text only: none is a character key.
   // page-timing only listens (INP). ReaderKeys: J, K, [, ] and ?, with a switch to turn them off. AskMessageField:
-  // Ctrl+Enter (Cmd+Enter) sends the message, as Send does: it needs a modifier, so it is not a character key.
+  // Enter sends the message, as Send does, and Shift+Enter starts a new line (owner decision 35): Enter is not a
+  // character key, and it acts only in the field that has focus.
   // AppNav: Ctrl K (Cmd K) moves to "Search or jump to" in the menu: it needs a modifier too, and it is switched off
   // with the reading view's keys all the same (ADR-0023 §4).
   assert.deepEqual(where(/['"]keydown['"]|onKeyDown|['"]keypress['"]|onKeyPress|['"]keyup['"]|onKeyUp/), [
@@ -126,13 +127,16 @@ test("2.5.1, 2.5.7 and 1.4.13: the menu opens by a button and closes by a button
 
 test('3.2.1 and 3.2.2: no change of context on focus or on input; only on a press the person makes', () => {
   // ReaderKeys: a key the person pressed follows a link the page shows. ExportUploader: after the person pressed
-  // "Start" and the files arrived, the library opens. AskMessageField: Ctrl+Enter (Cmd+Enter), a press the person
-  // makes, sends the form as the Send button does.
+  // "Start" and the files arrived, the library opens. AskMessageField: Enter, a press the person makes in the field,
+  // sends the form as the Send button does (the line under the box says so); never while an input method is
+  // composing, so the Enter that ends a word there sends nothing.
   assert.deepEqual(where(/location\.assign|location\.replace|location\.href\s*=|router\.(push|replace)|requestSubmit|\.submit\(\)/), [
     'components/ExportUploader.tsx',
     'components/ReaderKeys.tsx',
     'components/ai/AskMessageField.tsx',
   ]);
+  const field = sources.find(src => src.file === 'components/ai/AskMessageField.tsx')!.text;
+  assert.match(field, /if \(!enterSends\(\{ key, shiftKey, altKey, isComposing, keyCode \}\)\) return;/, 'the field sends only on the press enterSends allows');
   assert.deepEqual(where(/http-equiv/i), []);
 });
 

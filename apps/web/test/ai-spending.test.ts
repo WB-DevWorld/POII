@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AiCapView, AiReplyCost } from '@poii/contracts';
 import {
-  AI_TIERS, capChangeProblem, capSourceWords, capWarning, changedWords, comparedWords, consentSpendWords, costBasisWords, formatRate, formatUsd, parseCapForm,
-  pricesAsOf, replyCostLines, retryAfterOf, tierLabel, totalWords,
+  AI_TIERS, capChangeProblem, capSourceWords, capWarning, changedWords, comparedWords, consentSpendWords, costBasisWords, formatRate, formatUsd, organiseCostWords,
+  parseCapForm, pricesAsOf, replyCostLines, retryAfterOf, tierLabel, totalWords,
 } from '../src/lib/ai-spending';
 
 /** AI_CAP_MAX_USD of the contracts (the web's unit tests import only types from there). */
@@ -168,4 +168,22 @@ test('ADR-0019 §7: under an approval the reply also says what the approval spen
   );
   assert.equal(consentSpendWords({ ceilingUsd: 0.01, spentUsd: 0.01, estimatedUsd: 0, remainingUsd: 0 }), '$0.0100 spent; $0.00 left of its limit of $0.0100');
   assert.deepEqual(replyCostLines(cost, 'anthropic').map(l => l.id), ['call', 'total', 'day', 'month'], 'asking every time: no approval line');
+});
+
+test('ADR-0021 §8: the cost of organising per 100 conversations, what it rests on, and the calls for deleted conversations named apart', () => {
+  const none = { sources: 0, requests: 0, costUsd: 0, estimatedUsd: 0, per100Usd: null, deletedSources: { requests: 0, costUsd: 0 } };
+  assert.deepEqual(organiseCostWords(none), { per100: 'Not known yet', basis: 'No conversation was sent for organising in this period.', apart: null });
+  const two = { sources: 2, requests: 3, costUsd: 0.0036, estimatedUsd: 0.001, per100Usd: 0.18, deletedSources: { requests: 0, costUsd: 0 } };
+  assert.deepEqual(organiseCostWords(two), {
+    per100: '$0.1800',
+    basis: '2 conversations organised over 3 AI calls, $0.0036 in all, of which $0.0010 is an estimate.',
+    apart: null,
+  });
+  const one = { ...two, sources: 1, requests: 1, estimatedUsd: 0, per100Usd: 1.25, deletedSources: { requests: 1, costUsd: 0.0012 } };
+  const words = organiseCostWords(one);
+  assert.equal(words.per100, '$1.25');
+  assert.equal(words.basis, '1 conversation organised over 1 AI call, $0.0036 in all.');
+  assert.equal(words.apart, 'Not in the figure: 1 AI call for conversations deleted since, $0.0012.');
+  // Only deleted conversations in the period: no figure, and the calls still named.
+  assert.equal(organiseCostWords({ ...none, deletedSources: { requests: 2, costUsd: 0.002 } }).apart, 'Not in the figure: 2 AI calls for conversations deleted since, $0.0020.');
 });

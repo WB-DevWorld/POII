@@ -6,7 +6,7 @@
 // auth_session. POII only reads auth_user.actor_id to map the signed-in user to its person actor.
 // ADR-0016 slice 1: one sign-in user per person. The owner's user has the synthetic owner email; an invited person's
 // user gets a synthetic member address. "Exactly one owner" is now workspace_member_one_owner (schema/people.ts).
-import { boolean, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { actor } from './index.js';
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
@@ -110,6 +110,29 @@ export const accessLobbySession = pgTable('accesslobby_session', {
   sid: text('sid'),
   idToken: text('id_token').notNull(),
   createdAt: at('created_at').notNull().defaultNow(),
+  // ADR-0012 Amendment 1 (migration 0023, expand only). Every *_ciphertext column is AES-256-GCM sealed with
+  // POII_ACCESSLOBBY_ENCRYPTION_KEY, bound to the session id and the column name. A row without a receipt
+  // predates the amendment: its session ends at its next request.
+  /** AccessLobby's durable person ID from the sign-in's `GET /v1/me`. */
+  personId: text('person_id'),
+  /** The peer-session receipt (a secret capability; never leaves the server). */
+  receiptCiphertext: text('receipt_ciphertext'),
+  receiptExpiresAt: at('receipt_expires_at'),
+  checkAfterSeconds: integer('check_after_seconds'),
+  offlineGraceSeconds: integer('offline_grace_seconds'),
+  /** Start of the last status check that answered `active: true` (the sign-in counts as one). */
+  lastGoodCheckAt: at('last_good_check_at'),
+  nextCheckAt: at('next_check_at'),
+  /** A request holds the status check until this time: one check at a time per session. */
+  checkClaimedUntil: at('check_claimed_until'),
+  accessTokenCiphertext: text('access_token_ciphertext'),
+  accessTokenExpiresAt: at('access_token_expires_at'),
+  /** Server-side renewal (Amendment 1, item 3): the single-use refresh token and its committed one-use claim. */
+  refreshTokenCiphertext: text('refresh_token_ciphertext'),
+  refreshClaimedAt: at('refresh_claimed_at'),
+  /** The original AccessLobby sign-in, and the absolute deadline fixed from it (never moved). */
+  signedInAt: at('signed_in_at'),
+  deadlineAt: at('deadline_at'),
 }, table => [index('accesslobby_session_sid_idx').on(table.issuer, table.sid)]);
 
 export type IdentityLinkRow = typeof identityLink.$inferSelect;

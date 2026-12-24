@@ -8,6 +8,14 @@ import {
 
 export const Id = z.uuid();
 export const IsoTime = z.iso.datetime({ offset: true });
+/**
+ * Ids in a query string, comma separated: at most 200, each once (project API rules: one call for a page's rows, never
+ * one call per row). `?ids=a,b,c`; an empty value is no list.
+ */
+export const IdList = z.preprocess(
+  v => (typeof v === 'string' ? [...new Set(v.split(',').map(x => x.trim()).filter(Boolean))] : v),
+  z.array(Id).min(1).max(200),
+);
 
 export const ApiError = z.object({
   error: z.string(),
@@ -167,6 +175,8 @@ export const UpdateSourceRequest = z.object({
 });
 export const DeleteSourceRequest = z.object({ reason: z.string().max(2000).optional() });
 export const ListSourcesQuery = z.object({
+  /** Only these sources (at most 200), in the list's order; `archived` still applies (use `all` to get them whatever their state). */
+  ids: IdList.optional(),
   archived: z.enum(['true', 'false', 'all']).default('false'),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -548,6 +558,12 @@ export const RECOGNITION_MAX_SOURCES = 100;
 export const ChangesQuery = z.object({
   since: IsoTime,
   limit: z.coerce.number().int().min(1).max(200).default(100),
+  /**
+   * `1`: only the changes the caller made (`record_version.changed_by_actor_id` is the caller's actor: for a person,
+   * the person; for a token or a connected assistant, its own actor, never the person behind it), each with `filedIn`.
+   * For Home's "Where you stopped" (ADR-0023 §9 item 2). `0`, the default: everyone's changes, answered as before.
+   */
+  mine: z.enum(['0', '1']).default('0'),
 });
 /** One change to a record since a moment, newest first. `record` is the record as it is now. */
 export const ChangeView = z.object({
@@ -557,6 +573,11 @@ export const ChangeView = z.object({
   changedByDisplayName: z.string(),
   note: z.string().nullable(),
   record: RecordSummary,
+  /**
+   * Only with `mine=1`: where the sources the record quotes are filed, worked out as `CurrentDecision.filedIn` (home
+   * projects first; archived projects left out); empty when they are filed nowhere. Absent without `mine=1`.
+   */
+  filedIn: z.array(RecordPlace).optional(),
 });
 export type ChangeView = z.infer<typeof ChangeView>;
 
@@ -1802,11 +1823,19 @@ export const AccessLobbyStatus = z.object({
     lastSignInAt: IsoTime.nullable(),
   }).nullable(),
   sessionVia: z.enum(['accesslobby', 'password']).nullable(),
+  /**
+   * ADR-0012 Amendment 1, item 4: AccessLobby's own page where a person verifies their email (`<AccessLobby web>/verify-email`,
+   * no parameters), or null when POII_ACCESSLOBBY_WEB_URL is not set.
+   */
+  verifyEmailUrl: z.url().nullable(),
 });
 export type AccessLobbyStatus = z.infer<typeof AccessLobbyStatus>;
 
-/** `POST /v1/auth/accesslobby/sign-in`; `next` is a same-site path to return to. `/link` takes `{}`. */
-export const AccessLobbySignInRequest = z.object({ next: z.string().max(512).optional() });
+/**
+ * `POST /v1/auth/accesslobby/sign-in`; `next` is a same-site path to return to. `fresh` asks AccessLobby for a new login
+ * (`prompt=login`), after AccessLobby said the previous sign-in had ended (peer guide §9). `/link` takes `{}`.
+ */
+export const AccessLobbySignInRequest = z.object({ next: z.string().max(512).optional(), fresh: z.boolean().optional() });
 export type AccessLobbySignInRequest = z.infer<typeof AccessLobbySignInRequest>;
 
 /** Reply of `/sign-in` and `/link`: AccessLobby's authorization URL and the browser binding (keep it in an HttpOnly cookie). */
@@ -1834,8 +1863,12 @@ export type AccessLobbyCallbackResponse = z.infer<typeof AccessLobbyCallbackResp
 export const AccessLobbyUnlinkRequest = z.object({ password: z.string().min(1).max(128) });
 export type AccessLobbyUnlinkRequest = z.infer<typeof AccessLobbyUnlinkRequest>;
 
-/** `POST /v1/auth/accesslobby/sign-out-all`: every POII session ended; null when AccessLobby could not be reached. */
-export const AccessLobbySignOutAllResponse = z.object({ endSessionUrl: z.url().nullable() });
+/**
+ * `POST /v1/auth/accesslobby/sign-out-all`: every POII session ended. `endSessionUrl` is null when AccessLobby could not be
+ * reached. `accessLobbyEnded` says whether AccessLobby confirmed ending this browser's sign-in (`POST /v1/session/end` or
+ * `/v1/peer-sessions/end`, ADR-0012 Amendment 1, item 6); false for a password session.
+ */
+export const AccessLobbySignOutAllResponse = z.object({ endSessionUrl: z.url().nullable(), accessLobbyEnded: z.boolean() });
 export type AccessLobbySignOutAllResponse = z.infer<typeof AccessLobbySignOutAllResponse>;
 
 /** `POST /v1/auth/accesslobby/backchannel-logout` (form or JSON): 200 `{}` or 400 INVALID_LOGOUT_TOKEN. */
@@ -1945,6 +1978,13 @@ export const ImportBatchView = z.object({
   error: z.string().nullable(),
   createdAt: IsoTime,
   readAt: IsoTime.nullable(),
+  /**
+   * When an item of the batch was last marked bring in, skip or later: the newest `decided_at` of its items, whoever
+   * marked it (the person who opened the batch, or someone who oversees the work). Marking an item undecided again
+   * clears its time, so only items that still hold a decision count; null while none does. For Home's "Where you
+   * stopped" (ADR-0023 §9 item 2). Absent from APIs older than it.
+   */
+  lastDecidedAt: IsoTime.nullable().optional(),
 });
 export type ImportBatchView = z.infer<typeof ImportBatchView>;
 
@@ -2103,6 +2143,59 @@ export const SourceFiling = z.object({
   folders: z.array(z.object({ id: Id, name: z.string(), projectId: Id, path: z.array(z.string()) })),
 });
 export type SourceFiling = z.infer<typeof SourceFiling>;
+/** `GET /v1/filings?sourceIds=`: where each of several sources is filed, one `SourceFiling` each, in the order asked; unknown ids left out. */
+export const ListFilingsQuery = z.object({ sourceIds: IdList });
+
+/**
+ * `GET /v1/folders`: every folder of the workspace in one call, for pages that show or name the folders of several
+ * projects (Files and folders, Rules, All suggestions, Search's "Jump to"), in place of one
+ * `GET /v1/projects/:id/folders` per project. Folders of projects in use only by default; `archived=true` adds those
+ * of archived projects. Paged: at most `limit` (1 to 1,000, default 1,000) by project, then name.
+ */
+export const ListFoldersQuery = z.object({
+  archived: z.enum(['true', 'false']).default('false'),
+  limit: z.coerce.number().int().min(1).max(1000).default(1000),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export const FolderListResponse = z.object({
+  items: z.array(FolderView),
+  /** How many folders there are in all under the same filter; more than `offset + items.length` means another page. */
+  total: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  offset: z.number().int().nonnegative(),
+});
+export type FolderListResponse = z.infer<typeof FolderListResponse>;
+
+/** What a passage row of the search page shows of its source, beyond the hit itself. */
+export const SearchPageSource = z.object({
+  id: Id,
+  aiAllowed: z.boolean(),
+  createdAt: IsoTime,
+  /** When the newest revision (the one searched) came in; null when the source has none. */
+  revisionCreatedAt: IsoTime.nullable(),
+});
+export type SearchPageSource = z.infer<typeof SearchPageSource>;
+/** What a record row of the search page shows of the record, beyond the hit itself. */
+export const SearchPageRecord = RecordSummary.pick({
+  id: true, statedByDisplayName: true, recordedAt: true, aiAllowed: true, supersededByReviewState: true,
+}).extend({
+  /** The passage it rests on: the first evidence marked primary, else the first; null when it quotes nothing. */
+  primaryEvidence: EvidenceView.nullable(),
+});
+export type SearchPageRecord = z.infer<typeof SearchPageRecord>;
+/**
+ * `GET /v1/search/page`: the search page in one answer (project API rules, 14 Dec 2026). `search` is exactly what
+ * `GET /v1/search` answers; `sources` and `records` say what each row shows beyond its hit, one entry per hit;
+ * `filings` says where each source is filed, for the passage hits and for the sources the record hits quote. Read with
+ * batched queries, whatever the number of hits.
+ */
+export const SearchPageResponse = z.object({
+  search: SearchResponse,
+  sources: z.array(SearchPageSource),
+  records: z.array(SearchPageRecord),
+  filings: z.array(SourceFiling),
+});
+export type SearchPageResponse = z.infer<typeof SearchPageResponse>;
 
 /** Saved views that fill themselves. */
 export const BrowseView = z.enum(['decided_now', 'waiting', 'replaced', 'never_sent', 'unfiled']);
@@ -2211,11 +2304,37 @@ export type OpenedItem = z.infer<typeof OpenedItem>;
 export const VisitRequest = z.strictObject({ opened: OpenedItem.optional() });
 export type VisitRequest = z.infer<typeof VisitRequest>;
 
-/** `GET /v1/me/recent` query: how many items to answer with, at most RECENT_ITEMS_KEPT (the default). Nothing else. */
+/**
+ * `GET /v1/me/recent` query: how many items to answer with, at most RECENT_ITEMS_KEPT (the default), and whether to
+ * work out how far the person got in each (`extent=true`, for Home's "Where you stopped"; the menu's Recent does not
+ * ask, so the call on every page reads no text). Nothing else.
+ */
 export const RecentQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(RECENT_ITEMS_KEPT).default(RECENT_ITEMS_KEPT),
+  extent: z.enum(['true', 'false']).default('false'),
 });
 export type RecentQuery = z.infer<typeof RecentQuery>;
+/** What a person counts in an item they opened: the Reader's pages, a text's passages, a conversation's messages, a chat's questions. */
+export const RecentExtentUnit = z.enum(['page', 'passage', 'message', 'turn']);
+export type RecentExtentUnit = z.infer<typeof RecentExtentUnit>;
+/**
+ * How far through an item the person got (owner decision 24, 2026-12-15: Home says it in a sentence, such as "Message
+ * 40 of 212"). Worked out when the list is read, from the item as it is now; nothing more is kept. A source's position
+ * (the open mark, else the passage, else the Reader's page) falls in one of its messages when the Reader shows it as a
+ * conversation, else in one of its passages (ADR-0015 §6: a paragraph, heading or note, at most 2,000 characters); a
+ * Reader page is that page; a chat is at its newest question. Two numbers and a unit, never any of the item's text.
+ */
+export const RecentExtent = z.object({
+  unit: RecentExtentUnit,
+  /** Where the person was, counted from 1: the page, the passage or message holding the position, the chat's newest question. */
+  at: z.number().int().min(1),
+  /**
+   * How many the item holds in all, `at` among them; null for a page: the Reader cuts a text into pages by size as it
+   * shows it (with its marks and styling), so only the Reader counts them.
+   */
+  of: z.number().int().min(1).nullable(),
+}).refine(e => e.of === null || e.at <= e.of, { message: 'at is past the end', path: ['at'] });
+export type RecentExtent = z.infer<typeof RecentExtent>;
 /** One item a person opened, as it is now. */
 export const RecentItem = z.object({
   kind: OpenedKind,
@@ -2233,6 +2352,12 @@ export const RecentItem = z.object({
   aiAllowed: z.boolean(),
   /** A source or chat that was archived, and since when; null when in use, and always for a record. */
   archivedAt: IsoTime.nullable(),
+  /**
+   * Only with `extent=true`: how far the person got. Null for a record, for a source opened at the top (no position),
+   * for a position that no longer falls in the text (a mark since moved to another version, a text not cut into
+   * passages yet) and for a chat with no question yet.
+   */
+  extent: RecentExtent.nullable().optional(),
 });
 export type RecentItem = z.infer<typeof RecentItem>;
 /**
@@ -2291,6 +2416,11 @@ export const ListLabelsQuery = z.object({
   q: z.string().max(200).optional(),
   archived: z.enum(['true', 'false']).default('false'),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  /**
+   * Only these labels (at most 200), as `GET /v1/labels/:id` gives each: archived and merged ones included, whatever
+   * `archived` says, so a page can name labels a rule or a record still points at in one call.
+   */
+  ids: IdList.optional(),
 });
 export const CreateLabelRequest = z.object({
   kind: LabelKind,
@@ -2349,7 +2479,26 @@ export const ListAssignmentsQuery = z.object({
   recordId: Id.optional(),
   state: AssignmentState.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  /**
+   * `targets`: each assignment also says what it is on (`on`), read with batched queries, so a label's page needs no
+   * call per source, passage or record (project API rules, 14 Dec 2026).
+   */
+  include: z.enum(['targets']).optional(),
 });
+/**
+ * What an assignment is on, given with `GET /v1/assignments?include=targets`: the source's title (for a source or a
+ * passage), the passage's own words as a short excerpt (at most 160 characters, spaces folded, cut at a word), and for
+ * a record its summary with the passage it rests on (the first evidence marked primary, else the first). A part is
+ * null when what it names is gone, or past the number looked up (100 passages' revisions, 100 records).
+ */
+export const AssignmentTargetView = z.object({
+  sourceTitle: z.string().nullable(),
+  excerpt: z.string().nullable(),
+  record: RecordSummary.extend({ primaryEvidence: EvidenceView.nullable() }).nullable(),
+});
+export type AssignmentTargetView = z.infer<typeof AssignmentTargetView>;
+export const AssignmentWithTarget = AssignmentView.extend({ on: AssignmentTargetView });
+export type AssignmentWithTarget = z.infer<typeof AssignmentWithTarget>;
 
 export const RuleCondition = z.object({
   /** Conversations from this export project (as their source's origin records it). */
@@ -2594,6 +2743,49 @@ export const OrganiseRunStarted = z.object({
 export type OrganiseRunStarted = z.infer<typeof OrganiseRunStarted>;
 
 /**
+ * `POST /v1/ai/organise/estimate` (`ai_execute`, AI on), the same body as starting a run: what that run would fix and
+ * reserve now, without starting anything (no job, no approval, no preview, nothing sent). A run's approval form shows it
+ * (ADR-0021 §8, §10): the list and what is left out, the requests and their upper estimate, the vocabulary's counts (the
+ * same for every source of the workspace: sent, left out by the limits, withheld as never send), and the ceiling and end
+ * the run's own approval would get by default (the estimate rounded up to the cent, 24 hours), or those of the consent
+ * named. The same refusals as starting the run.
+ */
+export const OrganiseRunEstimate = OrganiseRunStarted.omit({ jobId: true, consentId: true, runApproval: true }).extend({
+  vocabulary: AiOrganisePreview.shape.vocabulary,
+});
+export type OrganiseRunEstimate = z.infer<typeof OrganiseRunEstimate>;
+
+/** What organising cost over a period, from the ledger (ADR-0021 §8). */
+export const AiOrganiseCost = z.object({
+  /** The sources sent for organising, each counted once, among those still held. */
+  sources: z.number().int().nonnegative(),
+  /** Their organising calls. */
+  requests: z.number().int().nonnegative(),
+  /** What those calls cost: settled from reported usage, else (in progress, or no usage reported) their upper estimate. */
+  costUsd: z.number().nonnegative(),
+  /** The part of `costUsd` that is an estimate. */
+  estimatedUsd: z.number().nonnegative(),
+  /** `costUsd` per 100 sources organised; null without one. */
+  per100Usd: z.number().nonnegative().nullable(),
+  /** Calls for sources deleted since: they cannot be counted per source, so they are left out of the figures above. */
+  deletedSources: z.object({ requests: z.number().int().nonnegative(), costUsd: z.number().nonnegative() }),
+});
+export type AiOrganiseCost = z.infer<typeof AiOrganiseCost>;
+
+/**
+ * `GET /v1/ai/organise/cost` (`read`; answers with AI off too): ADR-0015's AI cost target, the cost of organising per 100
+ * conversations organised, from the ledger (`ai_usage` with the task `organise`), counted per source sent, for the last
+ * 30 days (from `last30Days.from` until `asOf`) and since the start. An earlier answer used again costs nothing and adds
+ * no ledger row, so it is not counted.
+ */
+export const AiOrganiseCostResponse = z.object({
+  asOf: IsoTime,
+  last30Days: AiOrganiseCost.extend({ from: IsoTime }),
+  sinceStart: AiOrganiseCost,
+});
+export type AiOrganiseCostResponse = z.infer<typeof AiOrganiseCostResponse>;
+
+/**
  * ADR-0021 §9, a source in a run: `sent`; `reused` (every request used an earlier answer and cost nothing); `nothing_new`;
  * `never_send` (marked never send to AI since the run started: skipped, never sent); `failed` (a provider error, or a
  * malformed or truncated answer, for at least one request: that request created nothing and its passages stay new);
@@ -2699,6 +2891,15 @@ export const CreateLinkRequest = z.object({
 }).refine(l => l.fromSourceId !== l.toSourceId, { message: 'A source does not link to itself', path: ['toSourceId'] });
 export const DecideLinkRequest = z.object({ state: z.enum(['confirmed', 'rejected']) });
 export const ListLinksQuery = z.object({ state: z.enum(['suggested', 'confirmed', 'rejected']).optional() });
+/**
+ * `GET /v1/links?sourceIds=`: the links of several sources in one call (a project's Connections), each link once,
+ * newest first, both ways, as `GET /v1/sources/:id/links` gives them for each. At most 200 sources; unknown ids are
+ * left out. In AI context, never-send sources are left out and so are links to them, counted in X-POII-Withheld.
+ */
+export const ListLinksForSourcesQuery = z.object({
+  sourceIds: IdList,
+  state: z.enum(['suggested', 'confirmed', 'rejected']).optional(),
+});
 
 // ADR-0016 slice 1: people, roles and invitations ----------------------------------------------------
 // The owner invites one more person by a one-time link (7 days, used once, revocable; only its SHA-256 is stored) as an
@@ -3455,14 +3656,25 @@ export const ChatView = z.object({
   turnCount: z.number().int().nonnegative().max(CHAT_MAX_TURNS),
   createdAt: IsoTime,
   updatedAt: IsoTime,
+  /**
+   * Only in `GET /v1/chats?order=last_used`: when the chat was last used, the newest moment one of its turns was asked
+   * or answered (when it has no turn, when it was started). Unlike `updatedAt`, renaming the chat, choosing its model or
+   * a change of its never-send flag (which a rule or another person can make) does not move it. Absent otherwise.
+   */
+  lastUsedAt: IsoTime.optional(),
 });
 export type ChatView = z.infer<typeof ChatView>;
-/** `GET /v1/chats` (`read`): `mine=1` for the caller's own chats. */
+/**
+ * `GET /v1/chats` (`read`): `mine=1` for the caller's own chats. `order`: `started` (the default), newest started first,
+ * as before; `last_used`, last used first (`lastUsedAt`), so a chat started long ago and continued today comes first
+ * (Home's "Where you stopped", ADR-0023 §9 item 2).
+ */
 export const ListChatsQuery = z.object({
   mine: z.enum(['0', '1']).default('0'),
   archived: z.enum(['true', 'false', 'all']).default('false'),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
+  order: z.enum(['started', 'last_used']).default('started'),
 });
 export type ListChatsQuery = z.infer<typeof ListChatsQuery>;
 /** `GET /v1/chats/:id` (`read`): its turns newest first, in pages; `before` asks for the turns before that one. */

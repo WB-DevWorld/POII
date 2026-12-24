@@ -283,6 +283,13 @@ test('an action in the reading view goes back to the reading view only, keeping 
     `/sources/${source}/read?mark=${evidence}&notice=confirmed#mark-${evidence}`,
   );
   assert.equal(readingReturn(form({ readSource: source }), 'marked', evidence), `/sources/${source}/read?mark=${evidence}&notice=marked#mark-${evidence}`);
+  // A form in the panel's "Details" goes back to it; only that part, by its name.
+  assert.equal(readingReturn(form({ readSource: source, readPanel: 'details' }), 'updated'), `/sources/${source}/read?panel=details&notice=updated#reader-panel`);
+  assert.equal(
+    readingReturn(form({ readSource: source, readRevision: revision, readPanel: 'details' }), 'updated'),
+    `/sources/${source}/read?revision=${revision}&panel=details&notice=updated#reader-panel`,
+  );
+  assert.equal(readingReturn(form({ readSource: source, readPanel: 'marks#x' }), 'x'), `/sources/${source}/read?notice=x`);
   // Anything that is not an id or a known filter is dropped; without a source there is no way back.
   assert.equal(
     readingReturn(form({ readSource: source, readRevision: '../x', readReview: 'https://elsewhere.example', readShow: 'everything' }), 'x'),

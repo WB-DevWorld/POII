@@ -1,6 +1,10 @@
 /* A record's page, top part (sketch 4, "A decision, told as a story"): the story, and beside it from 1200 px where
    it stands and what can be done. Narrower, the panel follows the story. Window media queries, never containment
    (a fixed sheet inside the page must stay on the screen). */
+:global(.page):has(.storyRow) {
+  max-width: var(--page-broad);
+}
+
 .storyRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -112,7 +112,9 @@ export class ImportLibraryService implements OnModuleInit {
   }
 
   private async batchView(row: BatchRow): Promise<ImportBatchView> {
-    const tally = (await this.db.orm.select({
+    const { lastDecidedAt, ...tally } = (await this.db.orm.select({
+      // The newest time an item that still holds a decision was marked (undecided clears decided_at).
+      lastDecidedAt: sql<Date | null>`max(${importItem.decidedAt})`.mapWith(importItem.decidedAt),
       total: count(),
       undecided: sql<number>`count(*) filter (where ${importItem.decision} = 'undecided')`,
       bringIn: sql<number>`count(*) filter (where ${importItem.decision} = 'bring_in')`,
@@ -148,6 +150,7 @@ export class ImportLibraryService implements OnModuleInit {
       error: row.error,
       createdAt: iso(row.createdAt),
       readAt: iso(row.readAt),
+      lastDecidedAt: iso(lastDecidedAt),
     };
   }
 

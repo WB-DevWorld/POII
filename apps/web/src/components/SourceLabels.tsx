@@ -1,5 +1,6 @@
-import type { ActorView, AssignmentView, LabelView, MeResponse, SourceDetail, SourceFiling, SuggestionsResponse } from '@poii/contracts';
+import type { ActorView, AssignmentView, LabelView, SourceDetail, SourceFiling, SuggestionsResponse } from '@poii/contracts';
 import { addSourceLabelAction, removeAssignmentAction } from '@/app/labels/actions';
+import { meTry } from '@/lib/me';
 import { apiTry, query } from '@/lib/api';
 import { filesHref, pathText } from '@/lib/files';
 import { LABEL_LIMIT, choiceValue, excerpt, passageHref } from '@/lib/labelling';
@@ -78,11 +79,12 @@ function FiledNow({ filing }: { filing: SourceFiling | null }) {
   );
 }
 
-export async function SourceLabels({ source, actors }: { source: SourceDetail; actors?: ActorView[] }) {
+/** `folded`: inside a fold of the Reader's details, whose summary names it; the heading is then for assistive tech only. */
+export async function SourceLabels({ source, actors, folded = false }: { source: SourceDetail; actors?: ActorView[]; folded?: boolean }) {
   const [assignmentsResult, labelsResult, meResult, suggestionsResult, actorsResult] = await Promise.all([
     apiTry<AssignmentView[]>(`/v1/assignments${query({ sourceId: source.id, limit: 500 })}`),
     apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT })}`),
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ source: source.id, limit: SOURCE_SUGGESTIONS })),
     actors ? null : apiTry<ActorView[]>('/v1/actors'),
   ]);
@@ -121,7 +123,7 @@ export async function SourceLabels({ source, actors }: { source: SourceDetail; a
 
   return (
     <section id="labels" className={s.panel} aria-labelledby="source-labels-title" data-testid="source-labels">
-      <h2 id="source-labels-title" className={s.title}>
+      <h2 id="source-labels-title" className={folded ? 'visually-hidden' : s.title}>
         Labels
       </h2>
       <p className={s.hint}>Topics, tags and mentions on this source and on its passages. A label never changes the source.</p>

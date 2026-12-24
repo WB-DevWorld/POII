@@ -16,6 +16,7 @@ import { acceptProjectsAction, decideAction, importAction } from '../actions';
 import s from '../library.module.css';
 import { uploadSummary } from '../naming';
 import { nameOfUpload } from '../upload-name';
+import { Crumbs } from '@/components/Crumbs';
 
 export const metadata: Metadata = { title: 'Import library' };
 
@@ -90,9 +91,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
 
   return (
     <section className={s.library} data-testid="batch">
-      <p className="crumbs">
-        <a href="/imports">Import</a> <span aria-hidden="true">›</span> <a href="/imports/library">Import library</a>
-      </p>
+      <Crumbs trail={[{ href: '/imports', label: 'Import' }, { href: '/imports/library', label: 'Import library' }]} />
       <h1>{name}</h1>
       <p className={s.lede} data-testid="page-purpose">
         Everything POII found in this upload, for you to read and choose what to bring in; nothing becomes part of POII until you

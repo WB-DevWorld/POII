@@ -39,13 +39,14 @@ function IdentifierWord({ kind, inSentence = false }: { kind: string; inSentence
   );
 }
 
-export async function Recognition({ sourceId, revisionId }: { sourceId: string; revisionId?: string }) {
+/** `folded`: inside a fold of the Reader's details, whose summary names it; the heading is then for assistive tech only. */
+export async function Recognition({ sourceId, revisionId, folded = false }: { sourceId: string; revisionId?: string; folded?: boolean }) {
   const result = await apiTry<RecognitionView>(
     `/v1/sources/${encodeURIComponent(sourceId)}/recognition${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`,
   );
   return (
     <section id="recognition" className={s.section} aria-labelledby="recognition-heading" data-testid="recognition">
-      <h2 id="recognition-heading">Already in POII</h2>
+      <h2 id="recognition-heading" className={folded ? 'visually-hidden' : undefined}>Already in POII</h2>
       {result.ok ? (
         <Found view={result.data} />
       ) : (

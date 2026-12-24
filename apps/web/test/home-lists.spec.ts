@@ -16,7 +16,8 @@ import { expect, test } from './security-guard';
 // The order of Home and the rows of files: home.spec.ts. The first visit and an empty workspace: start-picture.spec.ts.
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-const DAY_WORDS = /\d{1,2} [A-Z][a-z]{2} \d{4}/.source;
+/** When, short, as Home says it (lib/format shortWhen): "today 15:02 UTC", "yesterday", "Tue 8 Dec", "30 Nov", "30 Dec 2025". */
+const DAY_WORDS = /(today \d\d:\d\d UTC|yesterday|[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}|\d{1,2} [A-Z][a-z]{2}( \d{4})?)/.source;
 let made = 0;
 
 async function call(request: APIRequestContext, method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, headers?: Record<string, string>) {
@@ -198,7 +199,9 @@ test.describe('since your last visit', () => {
     const news = changed.getByTestId('home-export-news').filter({ hasText: exportName });
     await expect(news).toHaveCount(1);
     await expect(news.locator('> span').first()).toHaveText(exportName);
-    await expect(news.getByRole('link', { name: exportName })).toHaveAttribute('href', `/imports/library/${batch.id}`);
+    // Its words are plain; the row opens the export by its link at the right.
+    await expect(news.getByRole('link')).toHaveCount(1);
+    await expect(news.getByRole('link', { name: 'Open the export' })).toHaveAttribute('href', `/imports/library/${batch.id}`);
     await expect(news.locator('> span').nth(1)).toHaveText(new RegExp(`^2 conversations to go through · read ${DAY_WORDS}$`));
     await expect(news.locator('[data-code="ready"]')).toHaveText(importBatchStatusTerms.ready.label);
 

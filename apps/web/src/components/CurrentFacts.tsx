@@ -2,7 +2,7 @@ import type { RecordCurrentFacts } from '@poii/contracts';
 import { AnchorBadge } from '@/components/Badges';
 import { formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
-import { spanHref } from '@/lib/offsets';
+import { readerPassageHref } from '@/lib/offsets';
 import { shortQuote } from '@/lib/short-quote';
 import s from './CurrentFacts.module.css';
 
@@ -63,7 +63,7 @@ export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFa
               </p>
             )}
             <p>
-              <a href={spanHref(evidence.sourceId, evidence.revisionId ?? evidence.locator.revisionId, evidence.locator.startChar, evidence.locator.endChar)}>
+              <a href={readerPassageHref(evidence.sourceId, evidence.revisionId ?? evidence.locator.revisionId, evidence.locator.startChar, evidence.locator.endChar)}>
                 Main evidence: {evidence.sourceTitle ?? 'source'}, {lineRange(evidence.locator.startLine, evidence.locator.endLine)}
               </a>{' '}
               <AnchorBadge result={evidence.anchorResult} />
