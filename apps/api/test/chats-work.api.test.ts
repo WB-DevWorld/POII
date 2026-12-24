@@ -9,7 +9,7 @@
 // - an attachment is recognised by its content, not its name (§14 test 10): text becomes an ordinary upload source
 //   stated by the person, an exact copy is that source, a PDF or binary file is refused and leaves no source behind, a
 //   never-send paragraph or copy is refused, the limits hold, and every refusal is audited by its code only;
-// - until PR 4, such a chat is answered only without AI; tokens change nothing of it; the audit log holds no title or text.
+// - with AI off, such a chat is answered only without AI; tokens change nothing of it; the audit log holds no title or text.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -384,11 +384,12 @@ describe('Ask POII "Work with a model" without AI: scope, keys, attachments, own
     assert.deepEqual([theirs.status, theirs.body.error], [404, 'not_found']);
   });
 
-  test('until its turn is built, a chat of this mode answers only without AI; tokens change nothing of it', async () => {
+  test('with AI off, a chat of this mode answers only without AI; tokens change nothing of it', async () => {
+    // ADR-0024 §15 PR 4: the turn is built, so with AI off the chat says so, as a chat of the first mode does.
     const preview = await c.post(`/v1/chats/${fx.model}/turns/3/preview`, {});
-    assert.deepEqual([preview.status, preview.body.error, preview.body.details], [400, 'not_for_task', { task: 'work', withoutAi: true }]);
+    assert.deepEqual([preview.status, preview.body.error, preview.body.details], [503, 'ai_disabled', { withoutAi: true }]);
     const send = await c.post(`/v1/chats/${fx.model}/turns/3/send`, { consentId: newId() });
-    assert.deepEqual([send.status, send.body.error], [400, 'not_for_task']);
+    assert.deepEqual([send.status, send.body.error], [503, 'ai_disabled']);
     const found = await c.post(`/v1/chats/${fx.model}/turns/3/send`, { withoutAi: true });
     assert.deepEqual([found.status, found.body.state], [200, 'answered_without_ai'], 'Find only, no AI');
 

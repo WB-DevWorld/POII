@@ -171,6 +171,9 @@ export async function sentView(exec: Exec, workspaceId: string, previewId: strin
   let chatRequest: AiChatRequest | null = null;
   let unavailableReason: AiSentUnavailableReason | null = null;
   try {
+    // ADR-0024 §15: what a turn of "Work with a model" sent, round by round, is shown from PR 6 on; until then it is not
+    // rebuilt here (never as a document task's prompt).
+    if ((usage.task ?? preview?.task) === 'work') throw new Unavailable('not_held');
     if (isChat) chatRequest = await rebuildChat(exec, workspaceId, preview, usage.promptSha256);
     else shown = await rebuild(exec, workspaceId, preview, usage.promptSha256);
   } catch (error) {

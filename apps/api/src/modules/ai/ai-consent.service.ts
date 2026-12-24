@@ -11,7 +11,7 @@
 // Grants and withdrawals take the provider's lock, which every send takes to read its consent again (execution.ts).
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, type AiConsentDetail, type AiConsentGrantRequest, type AiConsentsResponse,
+  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, CHAT_WORK_CONSENT_CEILING_USD, type AiConsentDetail, type AiConsentGrantRequest, type AiConsentsResponse,
   type AiConsentUse, type AiConsentView,
 } from '@poii/contracts';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -22,6 +22,7 @@ import {
   consentState, consentTasks, consentTotalsOf, needsRenewal, perRequestMaxMicro, type ConsentRow, type ConsentTask,
 } from '../../ai/consent.js';
 import { aiNotAllowed } from '../../ai/disclosure.js';
+import { scopeVersion } from '../../ai/work-reads.js';
 import { ASK_MAY_WRITE_CACHE } from '../../ai/execution.js';
 import { ONE_SHOT_WRITES_CACHE } from '../../ai/factory.js';
 import { microToUsd, PRICE_VERSION, priceOf, usdToMicro } from '../../ai/pricing.js';
@@ -134,22 +135,38 @@ export class AiConsentService {
 
     const now = new Date();
     const provider = input.provider;
-    const tasks = this.scopeTasks(provider, input.tasks, now);
-    const ceilingUsd = input.ceilingUsd === undefined ? AI_CONSENT_DEFAULT_CEILING_USD[mode] : input.ceilingUsd;
-    const ceilingMicro = ceilingUsd === null ? null : usdToMicro(ceilingUsd);
-    const expiresAt = this.expiry(mode, input.expiresAt, now);
     const subjectKind = input.subject.kind;
     const subjectId = input.subject.kind === 'workspace' ? null : input.subject.id;
     const checkSubject = (exec: Exec, lock: boolean) => (input.subject.kind === 'chat'
       ? this.allowedChat(exec, ctx, input.subject.id, lock)
-      : subjectId ? this.allowedSource(exec, ctx, subjectId, lock) : Promise.resolve());
-    await checkSubject(this.db.orm, false);
+      : subjectId ? this.allowedSource(exec, ctx, subjectId, lock).then(() => null) : Promise.resolve(null));
+    const chatFirst = await checkSubject(this.db.orm, false);
+    // ADR-0020 §7 and ADR-0024 §3: a chat's consent names the task of the chat's mode.
+    if (chatFirst) this.assertChatTasks(chatFirst.mode, input.tasks);
+    const tasks = this.scopeTasks(provider, input.tasks, now);
+    const ceilingUsd = input.ceilingUsd === undefined
+      ? (chatFirst?.mode === 'model' && mode === 'once' ? CHAT_WORK_CONSENT_CEILING_USD : AI_CONSENT_DEFAULT_CEILING_USD[mode])
+      : input.ceilingUsd;
+    const ceilingMicro = ceilingUsd === null ? null : usdToMicro(ceilingUsd);
+    const expiresAt = this.expiry(mode, input.expiresAt, now);
 
     const id = newId();
     const row = await this.db.orm.transaction(async tx => {
       await lockProvider(tx, provider);
       // Read again with a share lock: a change to never send to AI waits for this grant, then ends it (sources.service.ts).
-      await checkSubject(tx, true);
+      const chatNow = await checkSubject(tx, true);
+      // ADR-0024 §3: a `once` consent for a chat that works with a model names the chat's newest scope version and its turn
+      // limit, read under the chat's share lock: a turn that may read more, or cost more, asks again (`scope`).
+      let scope: { scopeVersionNo: number; scopeSha256: string } | null = null;
+      if (chatNow?.mode === 'model') {
+        this.assertChatTasks(chatNow.mode, input.tasks);
+        const newest = await scopeVersion(tx, input.subject.kind === 'chat' ? input.subject.id : '', null);
+        if (!newest || chatNow.turnLimitMicroUsd === null) {
+          throw conflict('chat_scope_gone', 'This chat has no scope to read in yet; choose what it may read in "Look in" first');
+        }
+        scope = { scopeVersionNo: newest.versionNo, scopeSha256: newest.scopeSha256 };
+        for (const t of tasks) if (t.task === 'work') t.turnLimitMicroUsd = chatNow.turnLimitMicroUsd;
+      }
       const open = await tx.select().from(aiConsent).where(and(
         eq(aiConsent.workspaceId, ctx.workspace.id), eq(aiConsent.grantedByActorId, ctx.actor.id), eq(aiConsent.provider, provider),
         eq(aiConsent.subjectKind, subjectKind), subjectId ? eq(aiConsent.subjectId, subjectId) : isNull(aiConsent.subjectId),
@@ -177,10 +194,10 @@ export class AiConsentService {
       }
       const inserted = (await tx.insert(aiConsent).values({
         id, workspaceId: ctx.workspace.id, grantedByActorId: ctx.actor.id, mode, subjectKind, subjectId, provider, tasks,
-        priceVersion: PRICE_VERSION, ceilingMicroUsd: ceilingMicro, createdAt: now, expiresAt, replacesConsentId: replaces,
+        priceVersion: PRICE_VERSION, ceilingMicroUsd: ceilingMicro, createdAt: now, expiresAt, replacesConsentId: replaces, ...(scope ?? {}),
       }).returning())[0]!;
       await audit(tx, ctx, 'ai.consent_granted', 'ai_consent', id, {
-        mode, subject: { kind: subjectKind, id: subjectId }, provider, tasks, priceVersion: PRICE_VERSION,
+        mode, subject: { kind: subjectKind, id: subjectId }, provider, tasks, priceVersion: PRICE_VERSION, ...(scope ?? {}),
         ceilingUsd: ceilingMicro === null ? null : microToUsd(ceilingMicro), expiresAt: expiresAt.toISOString(), replacesConsentId: replaces,
       });
       return inserted;
@@ -237,8 +254,12 @@ export class AiConsentService {
    * a chat, §8). Read with a share lock in the grant's transaction: marking the chat never send to AI locks its chat row
    * and ends its consents (sources.service.ts), so it waits for this grant and then ends it.
    */
-  private async allowedChat(exec: Exec, ctx: RequestContext, chatId: string, lock: boolean): Promise<void> {
-    const query = exec.select({ createdBy: chat.createdByActorId, aiAllowedRequested: chat.aiAllowedRequested }).from(chat)
+  private async allowedChat(
+    exec: Exec, ctx: RequestContext, chatId: string, lock: boolean,
+  ): Promise<{ mode: string; turnLimitMicroUsd: number | null }> {
+    const query = exec.select({
+      createdBy: chat.createdByActorId, aiAllowedRequested: chat.aiAllowedRequested, mode: chat.mode, turnLimitMicroUsd: chat.turnLimitMicroUsd,
+    }).from(chat)
       .innerJoin(source, and(eq(source.id, chat.sourceId), eq(source.kind, 'chat'), eq(source.workspaceId, chat.workspaceId)))
       .where(and(eq(chat.sourceId, chatId), eq(chat.workspaceId, ctx.workspace.id)));
     const row = (await (lock ? query.for('share', { of: chat }) : query))[0];
@@ -246,6 +267,16 @@ export class AiConsentService {
     if (row.createdBy !== ctx.actor.id) throw new AppError(403, 'chat_not_yours', 'Only the person who started this chat sends its turns, and approves them');
     if (!row.aiAllowedRequested) {
       throw aiNotAllowed('This chat is marked never send to AI; no approval can cover it', { sourceId: chatId, chat: 'never_send' });
+    }
+    return { mode: row.mode, turnLimitMicroUsd: row.turnLimitMicroUsd };
+  }
+
+  /** ADR-0020 §7 and ADR-0024 §3: a consent on a chat names `ask` for "From my records" and `work` for "Work with a model". */
+  private assertChatTasks(mode: string, tasks: GrantInput['tasks']): void {
+    const own = mode === 'model' ? 'work' : 'ask';
+    const other = tasks.find(t => t.task !== own);
+    if (other) {
+      throw badRequest('not_for_task', `An approval for this chat names the task ${own} only`, { task: other.task, chatMode: mode });
     }
   }
 
@@ -301,6 +332,8 @@ export class AiConsentService {
       const models = this.settings.ai[provider].models as Record<AiTier, string>;
       // Each task at its own model and its own largest request (ADR-0021: organising's carry a vocabulary too).
       const maxima = consentTasks(row).map(task => {
+        // ADR-0024 §4: the most one turn of "Work with a model" costs is its turn limit (the chat's, or the default).
+        if (task.task === 'work') return task.turnLimitMicroUsd ?? usdToMicro(this.settings.ai.work.turnLimitUsd);
         const price = priceOf(provider, task.model, now);
         // ADR-0020 §7: an Ask POII request may write to the provider's cache, so it is priced at the write price.
         return price
@@ -320,7 +353,9 @@ export class AiConsentService {
           title: row.subjectId ? titles.get(row.subjectId) ?? null : null,
         },
         provider,
-        tasks: consentTasks(row),
+        tasks: consentTasks(row).map(({ turnLimitMicroUsd, ...task }) => ({
+          ...task, task: task.task as AiConsentView['tasks'][number]['task'], ...(turnLimitMicroUsd === undefined ? {} : { turnLimitUsd: microToUsd(turnLimitMicroUsd) }),
+        })),
         priceVersion: row.priceVersion,
         ceilingUsd: row.ceilingMicroUsd === null ? null : microToUsd(row.ceilingMicroUsd),
         spentUsd: microToUsd(spent),
