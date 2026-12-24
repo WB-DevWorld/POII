@@ -6,12 +6,18 @@
 // stored for replay) and sending under a preview or a consent (202 with the job, or 200 when POII answered by itself);
 // with AI off both answer 503 ai_disabled. Proposals (step 6): "Propose as candidate" saves an AI-drafted proposal as a
 // candidate (201, or 200 with the same candidate when it was proposed before); nothing here confirms anything.
-import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
+//
+// ADR-0024 "Work with a model", without AI (§15 PR 2): `POST /v1/chats` with `mode` `model` (its scope, turn limit and
+// own instructions), `PUT /v1/chats/:id/scope`, `PUT /v1/chats/:id/instructions` and `POST /v1/chats/:id/attachments`.
+// Their replies carry ids, versions, keys and hashes, never a title or text. Nothing here sends anything.
+import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, CreateChatRequest, ListChatsQuery, ProposeChatProposalRequest,
-  SendChatTurnRequest, UpdateChatRequest, WITHHELD_HEADER,
-  type ChatCreatedResponse, type ChatDetail, type ChatProposalSavedResponse, type ChatTurnPreviewResponse, type ChatTurnSavedResponse,
-  type ChatTurnSentResponse, type ChatTurnView, type ChatUpdatedResponse, type ChatView,
+  AddChatAttachmentRequest, AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, CreateModelChatRequest,
+  CreateRecordsChatRequest, ListChatsQuery, ProposeChatProposalRequest, SendChatTurnRequest, SetChatInstructionsRequest, SetChatScopeRequest,
+  UpdateChatRequest, WITHHELD_HEADER,
+  type ChatAttachmentSavedResponse, type ChatCreatedResponse, type ChatDetail, type ChatInstructionsSavedResponse, type ChatProposalSavedResponse,
+  type ChatScopeSavedResponse, type ChatTurnPreviewResponse, type ChatTurnSavedResponse, type ChatTurnSentResponse, type ChatTurnView,
+  type ChatUpdatedResponse, type ChatView,
 } from '@poii/contracts';
 import { z } from 'zod';
 import { MAX_PROPOSALS } from '../../ai/ask-answer.js';
@@ -24,6 +30,8 @@ import { ChatsService } from './chats.service.js';
 
 const parseTurnNo = (value: string): number => z.coerce.number().int().min(1).max(CHAT_MAX_TURNS).parse(value);
 const parseProposalNo = (value: string): number => z.coerce.number().int().min(1).max(MAX_PROPOSALS).parse(value);
+/** ADR-0024: a body naming `mode` `model` is a chat of "Work with a model"; any other is read as before ("From my records"). */
+const startsModelChat = (body: unknown): boolean => !!body && typeof body === 'object' && (body as { mode?: unknown }).mode === 'model';
 
 @Controller('v1/chats')
 export class ChatsController {
@@ -44,7 +52,8 @@ export class ChatsController {
   @Post()
   async create(@Ctx() ctx: RequestContext, @Body() body: unknown, @Res({ passthrough: true }) res: PoiiResponse): Promise<ChatCreatedResponse> {
     requireCapability(ctx.actor, 'propose');
-    const reply = await this.chats.create(ctx, parse(CreateChatRequest, body));
+    const input = startsModelChat(body) ? parse(CreateModelChatRequest, body) : parse(CreateRecordsChatRequest, body);
+    const reply = await this.chats.create(ctx, input);
     res.status(201);
     return reply;
   }
@@ -61,6 +70,31 @@ export class ChatsController {
   update(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<ChatUpdatedResponse> {
     requireCapability(ctx.actor, 'propose');
     return this.chats.update(ctx, parseId(id), parse(UpdateChatRequest, body));
+  }
+
+  /** ADR-0024 §3: a new version of what the model may ask POII to read (200; `changed` false when it is the same). */
+  @Put(':id/scope')
+  setScope(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<ChatScopeSavedResponse> {
+    requireCapability(ctx.actor, 'propose');
+    return this.chats.setScope(ctx, parseId(id), parse(SetChatScopeRequest, body));
+  }
+
+  /** ADR-0024 §10: a new version of "Your own instructions"; an empty text clears them (200). */
+  @Put(':id/instructions')
+  setInstructions(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<ChatInstructionsSavedResponse> {
+    requireCapability(ctx.actor, 'propose');
+    return this.chats.setInstructions(ctx, parseId(id), parse(SetChatInstructionsRequest, body));
+  }
+
+  /** ADR-0024 §6: 201 with the source a completed upload became and its key, or 200 when it was attached to this turn before. */
+  @Post(':id/attachments')
+  async addAttachment(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<ChatAttachmentSavedResponse> {
+    requireCapability(ctx.actor, 'propose');
+    const { reply, status } = await this.chats.addAttachment(ctx, parseId(id), parse(AddChatAttachmentRequest, body));
+    res.status(status);
+    return reply;
   }
 
   /** 201: the message saved as a new revision of the chat. Sends nothing. */
