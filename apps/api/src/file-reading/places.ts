@@ -7,6 +7,7 @@
 // place. The rules are those of apps/api/src/domain/place.ts on the place branch, which this may give way to.
 import type { Part } from './extractor.js';
 import { OFFICE_MEDIA_TYPES } from './office-info.js';
+import { cellAt, rangeOf } from './sheet-table.js';
 
 export type Place =
   | { kind: 'page'; from: number; to: number }
@@ -43,6 +44,8 @@ export function placeOf(layer: TextLayerWithMap, start: number, end: number): Pl
       return numberedPlace(layer.parts, span, ['slide', 'notes']);
     case OFFICE_MEDIA_TYPES.docx:
       return paragraphPlace(layer.text, layer.parts, span);
+    case OFFICE_MEDIA_TYPES.xlsx:
+      return sheetPlace(layer.text, layer.parts, span);
     default:
       return null;
   }
@@ -96,4 +99,19 @@ function paragraphPlace(text: string, parts: readonly Part[], [s, e]: [number, n
   let heading: Part | null = null;
   for (const part of parts) if (part.kind === 'heading' && part.start <= s) heading = part;
   return heading?.name ? { ...place, heading: heading.name } : place;
+}
+
+/**
+ * "Sheet Prices, B2:D9": the cells under the span's first and last characters are the corners of its range. A span
+ * that runs from one sheet into another has no place and is refused (ADR-0025 §3).
+ */
+function sheetPlace(text: string, parts: readonly Part[], [s, e]: [number, number]): Place | null | typeof INVALID_SPAN {
+  const first = partAt(parts, ['sheet'], s);
+  const last = partAt(parts, ['sheet'], e - 1);
+  if (!first || !last) return first || last ? INVALID_SPAN : null;
+  if (first !== last) return INVALID_SPAN;
+  const a = cellAt(text, first, s);
+  const b = cellAt(text, first, e - 1);
+  if (!a || !b || first.name === null) return null;
+  return { kind: 'sheet', sheet: first.name, range: rangeOf(a, b) };
 }
