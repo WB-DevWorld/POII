@@ -1817,6 +1817,11 @@ export const AiSentView = z.object({
   recordIds: z.array(Id),
   instructionsVersion: z.number().int().positive().nullable(),
   maxOutputTokens: z.number().int().positive().nullable(),
+  /**
+   * ADR-0024 §11 (§15 PR 6), for a turn of "Work with a model" (task `work`) only: every round of the turn, the list of
+   * its reads, and the full text of every request, all or nothing. Absent for every other task.
+   */
+  work: z.lazy(() => AiSentWork).nullable().optional(),
 });
 export type AiSentView = z.infer<typeof AiSentView>;
 // end #13 AI ------------------------------------------------------------------------------------------
@@ -4308,13 +4313,14 @@ export type ChatItemKind = z.infer<typeof ChatItemKind>;
  * `attachment_too_large` (400: more than CHAT_ATTACHMENT_MAX_BYTES), `attachment_limit` (409: the message or the chat
  * holds as many attachments as it may), `instructions_never_send` (409: "Your own instructions" contain a passage of a
  * source marked never send to AI; nothing was saved) and `turn_limit_too_low` (409: the turn limit cannot pay for one
- * round of the request as it stands).
+ * round of the request as it stands). §15 PR 6: `chat_round_not_waiting` (409: no round of the turn waits for the
+ * person's check under "Ask every time": it was checked already, or the turn moved on).
  */
 export const ChatErrorCode = z.enum([
   'source_is_chat', 'chat_turn_in_flight', 'chat_turn_limit', 'chat_scope_gone', 'chat_not_yours',
   'chat_archived', 'chat_turn_answered', 'chat_turn_not_latest', 'chat_proposal_evidence', 'send_in_progress',
   'chat_mode_fixed', 'chat_scope_too_large', 'attachment_not_text', 'attachment_never_send', 'attachment_too_large',
-  'attachment_limit', 'instructions_never_send', 'turn_limit_too_low',
+  'attachment_limit', 'instructions_never_send', 'turn_limit_too_low', 'chat_round_not_waiting',
 ]);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
 
@@ -4329,8 +4335,8 @@ const PriceVersion = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 // basis and "What was sent" for this mode come with the PRs that build them (PRs 5 and 6), and so do
 // `GET /v1/chats/:id/turns/:n/reads` and `POST /v1/chats/:id/turns/:n/rounds/:r`. From PR 4 a turn of this mode is sent
 // with AI: its preview is ChatWorkPreviewResponse, and its job runs the rounds (ADR-0024 §2, §4): the turn ends
-// `answered`, `stopped` at a limit (ChatTurnStopCode), `to_check` under "Ask every time" (the person's choice comes with
-// PR 6), or `failed`.
+// `answered`, `stopped` at a limit (ChatTurnStopCode), `to_check` under "Ask every time" (the person's choice:
+// ChatRoundChoiceRequest, PR 6), or `failed`.
 
 /** ADR-0024 §3 (default, owner to confirm): the most files a `named` scope names, attachments not counted. */
 export const CHAT_SCOPE_MAX_FILES = 20;
@@ -4704,6 +4710,157 @@ export const ChatWorkAttachmentView = z.object({
 export type ChatWorkAttachmentView = z.infer<typeof ChatWorkAttachmentView>;
 
 /**
+ * ADR-0024 §11 (§15 PR 6), the list of reads: one read of a turn, in the order asked (round, then place in the reply;
+ * round 0 is a file the person attached to the message). What was asked: the kind (null when the request named none of
+ * the five) and its target, a key POII issued in this chat with what it names; `title` is null where naming it would
+ * reveal something marked never send to AI (an earlier chat's title also while the first message it is cut from matches
+ * never-send material), or once it is gone (`available` false). Null `target`: the top of the scope (a list) or all of it
+ * (a search), or a key POII never issued. The outcome: sent whole, in part (`startChar` to `endChar` of `totalChars`; for
+ * an earlier chat, its turns `fromTurnNo` to `toTurnNo`, the later ones left for another read), refused with its reason,
+ * or null while the person has not chosen under "Ask every time". `chars` is
+ * the size of the text as sent and `textSha256Prefix` the first 12 characters of its sha256. `sentInRound` is the round
+ * whose request carried it; null while no request has (the next round was not sent). Never the text of a read, never
+ * the words the model asked to search for.
+ */
+export const ChatReadView = z.object({
+  roundNo: z.number().int().min(0).max(20),
+  orderNo: z.number().int().min(1),
+  kind: ChatReadKind.nullable(),
+  target: z.object({
+    kind: z.enum(['file', 'folder', 'project', 'chat']),
+    key: ChatKeyText,
+    title: z.string().nullable(),
+    available: z.boolean(),
+  }).nullable(),
+  outcome: ChatReadOutcome.nullable(),
+  reason: ChatReadRefusal.nullable(),
+  readKey: z.string().regex(/^R[1-9][0-9]{0,3}$/).nullable(),
+  startChar: z.number().int().nonnegative().nullable(),
+  endChar: z.number().int().positive().nullable(),
+  totalChars: z.number().int().nonnegative().nullable(),
+  /** An earlier chat read and sent (ADR-0024 §7): the first and the last of its turns sent; null for every other read. */
+  fromTurnNo: TurnNo.nullable(),
+  toTurnNo: TurnNo.nullable(),
+  chars: z.number().int().nonnegative().nullable(),
+  textSha256Prefix: z.string().regex(/^[0-9a-f]{12}$/).nullable(),
+  sentInRound: z.number().int().min(1).max(20).nullable(),
+});
+export type ChatReadView = z.infer<typeof ChatReadView>;
+
+/** ADR-0024 §4: why a round ended: its reply asked to read, answered, still asked to read at the round limit, or failed. */
+export const ChatRoundEnd = z.enum(['reads', 'answer', 'limit', 'failed']);
+export type ChatRoundEnd = z.infer<typeof ChatRoundEnd>;
+/**
+ * ADR-0024 §11 (§15 PR 6): one round of a turn (one provider call): the sha256 of its request, stored before it was sent;
+ * how it ended (null while it runs) and the sha256 of the reply as received; the ledger's figures for it: tokens in, read
+ * from and written to the cache, out, its cost and the cost's basis; and its own upper bound, checked against the turn
+ * limit before it was sent.
+ */
+export const ChatRoundView = z.object({
+  roundNo: z.number().int().min(1).max(20),
+  requestSha256: Sha256Hex,
+  sentAt: IsoTime,
+  endedAs: ChatRoundEnd.nullable(),
+  endedAt: IsoTime.nullable(),
+  replySha256: Sha256Hex.nullable(),
+  inputTokens: z.number().int().nonnegative().nullable(),
+  cacheReadTokens: z.number().int().nonnegative().nullable(),
+  cacheWriteTokens: z.number().int().nonnegative().nullable(),
+  outputTokens: z.number().int().nonnegative().nullable(),
+  costUsd: z.number().nonnegative().nullable(),
+  basis: z.enum(['reported', 'estimate', 'not_billed']).nullable(),
+  boundUsd: z.number().nonnegative(),
+});
+export type ChatRoundView = z.infer<typeof ChatRoundView>;
+/** ADR-0024 §11: a turn's rounds and its reads, for the newest sending of the turn (`ChatTurnView.work`, the reads route). */
+export const ChatTurnWorkView = z.object({
+  rounds: z.array(ChatRoundView),
+  reads: z.array(ChatReadView),
+});
+export type ChatTurnWorkView = z.infer<typeof ChatTurnWorkView>;
+/** `GET /v1/chats/:id/turns/:n/reads` (`read`): the rounds and the reads of a turn of "Work with a model". */
+export const ChatTurnReadsView = ChatTurnWorkView.extend({
+  chatId: Id,
+  turnNo: TurnNo,
+  /** The preview of the newest sending; null before the turn was sent with AI. */
+  previewId: Id.nullable(),
+});
+export type ChatTurnReadsView = z.infer<typeof ChatTurnReadsView>;
+
+/**
+ * ADR-0024 §3, "Ask every time" in a turn of several rounds (open question 4: every round is checked): what one choice
+ * sends. The next request is exactly the round's request, then the model's reply as received (shown by its hash and the
+ * number of its items: its reasoning is never shown), then `results` one per read request in the order asked, then
+ * POII's `note`. `requestSha256` is the sha256 of that whole request (canonical form version 2); the choice names it.
+ */
+export const ChatRoundChoiceView = z.object({
+  requestSha256: Sha256Hex,
+  results: z.array(z.object({ callId: z.string(), text: z.string() })),
+  note: z.string().nullable(),
+  requestChars: z.number().int().nonnegative(),
+  /** The next round's upper estimate (ADR-0018 §4). */
+  estimatedCostUsd: z.number().nonnegative(),
+});
+export type ChatRoundChoiceView = z.infer<typeof ChatRoundChoiceView>;
+/**
+ * `GET /v1/chats/:id/turns/:n/rounds/:r` (`ai_execute`, the person who started the chat, while the turn waits for the
+ * check of round `r`): what the model asks to read, as "Send these" would send it (with titles, sizes and outcomes),
+ * and the exact next request for each choice. Nothing is read for the model and nothing is sent until the person chooses
+ * (`POST` the same address). 409 `chat_round_not_waiting` when no round of the turn waits for this check.
+ */
+export const ChatRoundCheckView = z.object({
+  chatId: Id,
+  turnNo: TurnNo,
+  roundNo: z.number().int().min(1).max(20),
+  previewId: Id,
+  /** The round's own request, as sent: "What was sent" shows it whole. */
+  requestSha256: Sha256Hex,
+  reply: z.object({ replySha256: Sha256Hex, itemCount: z.number().int().nonnegative() }),
+  /** What the model asks for, in order, as "Send these" would send it. */
+  asked: z.array(ChatReadView),
+  send: ChatRoundChoiceView,
+  without: ChatRoundChoiceView,
+  /** What the turn has cost so far, and its limit (ADR-0024 §4); the rest is reserved again when the person chooses. */
+  spentUsd: z.number().nonnegative(),
+  turnLimitUsd: z.number().positive(),
+  limits: ChatWorkLimits,
+  /** Rounds still allowed after this one. */
+  roundsLeft: z.number().int().nonnegative(),
+});
+export type ChatRoundCheckView = z.infer<typeof ChatRoundCheckView>;
+/**
+ * `POST /v1/chats/:id/turns/:n/rounds/:r` (`ai_execute`, the person who started the chat): the person's choice under
+ * "Ask every time". `send`: the reads are served (each checked again) and sent; `without`: each request gets "(Not read:
+ * the person chose not to send this.)". `requestSha256` names the next request the person saw (`ChatRoundCheckView`);
+ * when it would now differ, nothing is done (409 `preview_stale`: check again). 202 with the job that sends it
+ * (`ChatTurnSentResponse`, `waiting`). Tokens and the connector cannot choose (403).
+ */
+export const ChatRoundChoiceRequest = z.strictObject({ choice: z.enum(['send', 'without']), requestSha256: Sha256Hex });
+export type ChatRoundChoiceRequest = z.infer<typeof ChatRoundChoiceRequest>;
+
+/**
+ * "What was sent" for a turn of "Work with a model" (`AiSentView.work`, ADR-0024 §11). The first request whole (the
+ * definitions, the instructions, every message: a reply only by its hash and the number of its items), then per round
+ * what its request added to the one before it (the reply and its results, `added`; null for the first round): each
+ * round's request is the one before it, byte for byte, with these messages after it. Texts are shown only when every
+ * round rebuilds to the sha256 stored for it before it was sent, all or nothing: otherwise `tools`, `instructions`,
+ * `messages` and every `added` are null and `AiSentView.unavailableReason` says why. The rounds' figures and the list
+ * of reads stay (no text, no never-send title).
+ */
+export const AiSentWork = z.object({
+  turnNo: TurnNo,
+  turnLimitUsd: z.number().positive().nullable(),
+  envelopeSha256: Sha256Hex.nullable(),
+  canonicalVersion: z.number().int().positive().nullable(),
+  tools: z.array(z.object({ name: z.string(), description: z.string(), parameters: z.record(z.string(), z.unknown()) })).nullable(),
+  instructions: z.string().nullable(),
+  messages: z.array(ChatWorkMessage).nullable(),
+  rounds: z.array(ChatRoundView.extend({ added: z.array(ChatWorkMessage).nullable() })),
+  reads: z.array(ChatReadView),
+});
+export type AiSentWork = z.infer<typeof AiSentWork>;
+
+/**
  * `POST /v1/chats/:id/turns/:n/preview` for a chat that works with a model (ADR-0024 §3, "Check before it is sent"): the
  * exact first request (the read requests' definitions, the instructions, every message), the first round's estimate, the
  * turn limit reserved whole when it is sent, and the limits. `historyPlainTo` is the last earlier turn it sends in the
@@ -4864,6 +5021,12 @@ export const ChatTurnView = z.object({
   jobId: Id.nullable(),
   /** The cost of this turn's call with the chat's running total (`total.kind` `chat`); null without a call. */
   cost: AiReplyCost.nullable(),
+  /**
+   * ADR-0024 §11, a turn of "Work with a model" sent with AI: the rounds and the reads of its newest sending, in order
+   * (the turn's `items` are then what its requests sent: the files read or attached, `R…`, and the search items, `M…`).
+   * Null for every other turn.
+   */
+  work: ChatTurnWorkView.nullable(),
 });
 export type ChatTurnView = z.infer<typeof ChatTurnView>;
 

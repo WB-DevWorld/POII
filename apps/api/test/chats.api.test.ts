@@ -366,9 +366,14 @@ describe('Ask POII chats without AI (integration, fresh database)', { skip: skip
     const bearer = { authorization: `Bearer ${CreatedTokenResponse.parse(minted.body).secret}` };
     const byToken = await call('post', '/v1/chats', { message: 'Hello?', scope: { kind: 'workspace' } }, bearer);
     assert.equal(byToken.status, 403);
-    for (const [path, body] of [[`/v1/chats/${fx.chatZ}/turns`, { message: 'Hi' }], [`/v1/chats/${fx.chatZ}/turns/1/send`, { withoutAi: true }]] as const) {
+    for (const [path, body] of [
+      [`/v1/chats/${fx.chatZ}/turns`, { message: 'Hi' }], [`/v1/chats/${fx.chatZ}/turns/1/send`, { withoutAi: true }],
+      // ADR-0024 §3: the person's check of a round under "Ask every time" (§15 PR 6).
+      [`/v1/chats/${fx.chatZ}/turns/1/rounds/1`, { choice: 'send', requestSha256: '0'.repeat(64) }],
+    ] as const) {
       assert.equal((await call('post', path, body, bearer)).status, 403, path);
     }
+    assert.equal((await call('get', `/v1/chats/${fx.chatZ}/turns/1/rounds/1`, undefined, bearer)).status, 403, 'a token sees no round check');
     assert.equal((await call('get', '/v1/chats', undefined, bearer)).status, 200, 'a token reads chats like any source');
 
     const other = (await c.post('/v1/actors', { kind: 'person', displayName: 'Another person' })).body.id as string;
