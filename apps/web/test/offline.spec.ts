@@ -1,4 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
+import type { RecordDetail } from '@poii/contracts';
 import { READING_CACHE, STATE_KEY } from '../src/lib/offline-store';
 import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
@@ -263,9 +264,13 @@ test("a guest opening a share link gets no service worker and nothing in the bro
 
 // ----- offline reading (ADR-0015 §10, step 5) ------------------------------------------------------------------------
 
-test('a source and a record read online open offline from the device: script-free copies, styled, that say what they are; /offline lists them', async ({ page, context, baseURL }) => {
+test('a source and a record read online open offline from the device: script-free copies, styled, that say what they are; /offline lists them', async ({ page, context, baseURL, request }) => {
   test.setTimeout(120_000);
   const seed = await screenSeed();
+  // The record's copy cites a text source's passage by its lines, exactly as it always has (ADR-0025 §3 changes only files).
+  const decision = (await (await request.get(`${api}/v1/records/${seed.decisionId}`)).json()) as RecordDetail;
+  const citedLines = decision.evidence.filter(e => e.available).map(({ locator: { startLine: a, endLine: b } }) => (a === b ? `line ${a}` : `lines ${a}–${b}`));
+  expect(citedLines.length, 'the decision quotes a text source').toBeGreaterThan(0);
   const problems: string[] = [];
   page.on('pageerror', error => problems.push(error.message));
   await page.goto('/home');
@@ -320,6 +325,7 @@ test('a source and a record read online open offline from the device: script-fre
   await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `record:${seed.decisionId}`);
   await expect(page.getByTestId('record-title')).toContainText('Weekly delivery on Tuesdays');
   await expect(page.getByTestId('offline-evidence')).toContainText('We keep the weekly delivery on Tuesdays.');
+  await expect(page.getByTestId('offline-evidence-where')).toHaveText(citedLines);
   // ADR-0023 §6: a quoted passage leads with its words, and a line of the history with when it happened.
   expect(await page.getByTestId('offline-evidence').locator('li').first().evaluate(li => li.firstElementChild?.tagName)).toBe('BLOCKQUOTE');
   await expect(page.getByTestId('offline-history').locator('thead th').first()).toHaveText('When');
