@@ -7,8 +7,8 @@
 // reads or confirms anything; an answer is never a record. Only types come from @poii/contracts: the pages hand in the
 // limits, so this file loads no schema.
 import type {
-  AiProvider, AiTier, ChatChatsScope, ChatFilesScope, ChatMode, ChatModelScope, ChatReadView, ChatRoundView, ChatStatementView, ChatTurnStopCode,
-  ChatTurnWorkView, ChatWorkView, FolderView, ProjectView,
+  AiProvider, AiTier, ChatAttachmentView, ChatChatsScope, ChatFilesScope, ChatMode, ChatModelScope, ChatReadView, ChatRoundView, ChatStatementView,
+  ChatTurnStopCode, ChatTurnWorkView, ChatWorkView, FolderView, ProjectView,
 } from '@poii/contracts';
 import { ASK_HOWS, isId, parseMessage, parseModel, type AskHow } from './ai-ask';
 import { chatChatsScopeTerms, chatFilesScopeTerms, chatReadOutcomeTerms, chatReadRefusalTerms, chatRoundEndTerms, chatTurnStopTerms, labelOf } from './labels';
@@ -23,7 +23,7 @@ export type WorkLimits = {
   scopeMaxFiles: number;
   /** CHAT_SCOPE_MAX_CHATS: earlier chats a scope names. */
   scopeMaxChats: number;
-  /** CHAT_ATTACHMENTS_PER_MESSAGE and CHAT_ATTACHMENT_MAX_BYTES. */
+  /** CHAT_ATTACHMENTS_PER_MESSAGE and CHAT_ATTACHMENT_MAX_BYTES (a text file; a PDF or an office file may be larger). */
   attachmentsPerMessage: number;
   attachmentMaxBytes: number;
   /** CHAT_INSTRUCTIONS_MAX_CHARS. */
@@ -179,20 +179,37 @@ export function parseTurnLimit(text: string, maxUsd: number): Parsed<number | nu
 export type Attached = { name: string; size: number; type: string };
 
 /**
- * The files of the "Attach" field (`attach`) that were chosen: a form posts an empty part when none was. More than the
- * limit per message, or one larger than the limit, is refused here, before anything is saved; whether a file is text,
- * and whether it holds a passage of a never-send source, the API decides by its content.
+ * The most the message box sends in one go, every file together: the form's limit (next.config.ts, the server action's
+ * body), as for a file brought into Files without JavaScript (ADR-0025 §9).
  */
-export function attachedFiles<T extends Attached>(fd: { getAll(name: string): unknown[] }, limits: Pick<WorkLimits, 'attachmentsPerMessage' | 'attachmentMaxBytes'>): Parsed<T[]> {
+export const ATTACH_FORM_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * The files of the "Attach" field (`attach`) that were chosen: a form posts an empty part when none was. More than the
+ * limit per message, or more than the form sends together, is refused here, before anything is saved. What kind a file
+ * is, whether it is too large for its kind (a text file of more than CHAT_ATTACHMENT_MAX_BYTES, a file larger than Files
+ * keeps) and whether it holds a passage of a never-send source, the API decides by its content.
+ */
+export function attachedFiles<T extends Attached>(fd: { getAll(name: string): unknown[] }, limits: Pick<WorkLimits, 'attachmentsPerMessage'>): Parsed<T[]> {
   const files = fd.getAll('attach').filter((v): v is T => typeof v === 'object' && v !== null && 'size' in v && 'name' in v && (v as T).size > 0);
   if (files.length > limits.attachmentsPerMessage) {
     return { ok: false, message: `Attach at most ${limits.attachmentsPerMessage} files to one message; ${files.length} are chosen.` };
   }
-  const big = files.find(f => f.size > limits.attachmentMaxBytes);
-  if (big) {
-    return { ok: false, message: `${big.name} is larger than ${Math.round(limits.attachmentMaxBytes / (1024 * 1024))} MB, the most one attachment may be. Nothing was attached and nothing was sent.` };
+  if (files.reduce((n, f) => n + f.size, 0) > ATTACH_FORM_MAX_BYTES) {
+    const mb = Math.round(ATTACH_FORM_MAX_BYTES / (1024 * 1024));
+    return { ok: false, message: `${files.length === 1 ? `${files[0]!.name} is` : 'The files are together'} larger than ${mb} MB, the most the message box sends. Nothing was attached and nothing was sent.` };
   }
   return { ok: true, value: files };
+}
+
+/**
+ * ADR-0024 §6 with ADR-0025: what the chat says under an attached file that is not text, by how much of it POII read.
+ * Null for text and for a file read whole.
+ */
+export function attachmentReadingWords(reading: ChatAttachmentView['reading']): string | null {
+  if (reading?.state === 'not_read') return 'POII kept this file but could not read it, so the model cannot read it either. Nothing of it was sent.';
+  if (reading?.state === 'read_in_part') return 'Read in part: the pages, slides or sheets with no text are left out, and POII tells the model which.';
+  return null;
 }
 
 // ----- the scope in words ------------------------------------------------------------------------------------------

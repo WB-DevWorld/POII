@@ -8,6 +8,7 @@
 // Nothing here sends or reads anything: the API checks the scope, never-send and the limits again when the model asks.
 import s from '@/app/ask/ask.module.css';
 import { MODE_LINES, type LookInGroup } from '@/lib/ai-work';
+import { FILE_ACCEPT } from '@/lib/file-parts';
 import { chatChatsScopeTerms, chatFilesScopeTerms, chatModeTerms, codeTitle, labelOf } from '@/lib/labels';
 
 type Props = {
@@ -17,8 +18,11 @@ type Props = {
   lookIn: { groups: LookInGroup[]; selected: string; named: ReadonlyArray<{ id: string; title: string }>; editable?: boolean } | null;
   /** The earlier chats: the person's own, and what is chosen now; null where they are not chosen. */
   chats: { own: ReadonlyArray<{ id: string; title: string }>; kind: 'none' | 'named' | 'mine'; named: readonly string[]; max: number } | null;
-  /** "Attach", with its limits in words; null where nothing may be attached. */
-  attach: { perMessage: number; maxMb: number } | null;
+  /**
+   * "Attach", with its limits in words: files per message, the most a text file holds, the most the form sends together;
+   * null where nothing may be attached.
+   */
+  attach: { perMessage: number; maxMb: number; formMb: number } | null;
   /** "Your own instructions", with the text set now; null where they are not offered. */
   instructions: { value: string; max: number } | null;
   /** The most one question may cost; null where it is not set here. */
@@ -107,10 +111,12 @@ export function AskWorkFields({ idPrefix, lookIn, chats, attach, instructions, t
       {attach ? (
         <div className={s.attach}>
           <label htmlFor={id('attach')}>Attach</label>
-          <input type="file" id={id('attach')} name="attach" multiple aria-describedby={id('attach-hint')} data-testid="ask-attach" />
+          <input type="file" id={id('attach')} name="attach" multiple accept={FILE_ACCEPT} aria-describedby={id('attach-hint')} data-testid="ask-attach" />
           <p className="hint" id={id('attach-hint')}>
-            Up to {attach.perMessage} text files, each at most {attach.maxMb} MB; POII cannot read other kinds of file yet. An attached file is sent with
-            this message, and becomes a file in Files and folders, stated by you, that everyone who may read this workspace can read.
+            Up to {attach.perMessage} files, at most {attach.formMb} MB together: text (each at most {attach.maxMb} MB), PDFs, Word, PowerPoint and
+            Excel files, and pictures. POII reads a PDF or an office file before the message is sent, and only its text is ever sent, never the file
+            itself. An attached file is sent with this message, and becomes a file in Files and folders, stated by you, that everyone who may read
+            this workspace can read.
           </p>
         </div>
       ) : null}

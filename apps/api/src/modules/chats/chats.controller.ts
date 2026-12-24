@@ -19,7 +19,8 @@ import {
   AddChatAttachmentRequest, AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, ChatRoundChoiceRequest, ChatTurnQuery, CreateModelChatRequest,
   CreateRecordsChatRequest, ListChatsQuery, ProposeChatProposalRequest, SendChatTurnRequest, SetChatInstructionsRequest, SetChatScopeRequest,
   UpdateChatRequest, WITHHELD_HEADER,
-  type ChatAttachmentSavedResponse, type ChatCreatedResponse, type ChatDetail, type ChatInstructionsSavedResponse, type ChatProposalSavedResponse,
+  type ChatAttachmentAcceptedResponse, type ChatAttachmentSavedResponse, type ChatCreatedResponse, type ChatDetail,
+  type ChatInstructionsSavedResponse, type ChatProposalSavedResponse,
   type ChatRoundCheckView, type ChatScopeSavedResponse, type ChatTurnPreviewResponse, type ChatTurnReadsView, type ChatTurnSavedResponse,
   type ChatTurnSentResponse, type ChatTurnView,
   type ChatUpdatedResponse, type ChatView, type ChatWorkPreviewResponse,
@@ -93,11 +94,14 @@ export class ChatsController {
     return this.chats.setInstructions(ctx, parseId(id), parse(SetChatInstructionsRequest, body));
   }
 
-  /** ADR-0024 §6: 201 with the source a completed upload became and its key, or 200 when it was attached to this turn before. */
+  /**
+   * ADR-0024 §6: 201 with the source a completed text upload became and its key, or 200 when it was attached to this turn
+   * before; 202 with the job that reads a PDF, an office file or a picture before it is attached.
+   */
   @Post(':id/attachments')
   async addAttachment(
     @Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) res: PoiiResponse,
-  ): Promise<ChatAttachmentSavedResponse> {
+  ): Promise<ChatAttachmentSavedResponse | ChatAttachmentAcceptedResponse> {
     requireCapability(ctx.actor, 'propose');
     const { reply, status } = await this.chats.addAttachment(ctx, parseId(id), parse(AddChatAttachmentRequest, body));
     res.status(status);

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ChatReadView, ChatRoundView, ChatWorkView, FolderView } from '@poii/contracts';
 import {
-  attachedFiles, chatsScopeWords, currentStepWords, filesScopeWords, folderPaths, GO_ON_WORDS, lookInGroups, lookInValue, modelReads, modeOf, modeParam,
+  ATTACH_FORM_MAX_BYTES, attachedFiles, attachmentReadingWords, chatsScopeWords, currentStepWords, filesScopeWords, folderPaths, GO_ON_WORDS,
+  lookInGroups, lookInValue, modelReads, modeOf, modeParam,
   parseChatsScope, parseInstructions, parseLookIn, parseScope, parseTurnLimit, parseWorkStart, readOutcomeWords, readsWords, readTargetWords,
   roundCheckHref, scopeLine, stepLines, stoppedWords, turnAttachments, workCoverageWords, WORK_FIELD_NAMES, type WorkLimits,
 } from '../src/lib/ai-work';
@@ -129,14 +130,28 @@ test('the most one question may cost: whole cents, more than zero, up to the lim
   assert.equal(parseTurnLimit('one', 100).ok, false);
 });
 
-test('attachments: the empty part of a file field that chose nothing is dropped; count and size are checked before anything is uploaded', () => {
+test('attachments: the empty part of a file field that chose nothing is dropped; count and the form\'s size are checked before anything is uploaded', () => {
   const file = (name: string, size: number) => ({ name, size, type: 'text/plain' });
   const fd = (files: unknown[]) => ({ getAll: (name: string) => (name === 'attach' ? files : []) });
   assert.deepEqual(attachedFiles(fd([file('', 0)]), LIMITS), { ok: true, value: [] });
   assert.equal(attachedFiles(fd([file('a.txt', 10), 'text']), LIMITS).ok, true);
   assert.equal((attachedFiles(fd([file('a.txt', 10), 'text']), LIMITS) as { value: unknown[] }).value.length, 1, 'only files');
   assert.equal(attachedFiles(fd(Array.from({ length: 6 }, (_, i) => file(`${i}.txt`, 1))), LIMITS).ok, false, 'at most five a message');
-  assert.equal(attachedFiles(fd([file('big.txt', LIMITS.attachmentMaxBytes + 1)]), LIMITS).ok, false, 'at most 5 MB each');
+  // A PDF or an office file may be larger than a text file: the API decides by its kind. The form sends 64 MB at most.
+  assert.equal(attachedFiles(fd([file('report.pdf', LIMITS.attachmentMaxBytes + 1)]), LIMITS).ok, true, 'larger than a text file may be');
+  const one = attachedFiles(fd([file('scan.pdf', ATTACH_FORM_MAX_BYTES + 1)]), LIMITS);
+  assert.ok(!one.ok && /scan\.pdf is larger than 64 MB/.test(one.message) && /Nothing was attached/.test(one.message));
+  const together = attachedFiles(fd([file('a.pdf', ATTACH_FORM_MAX_BYTES / 2), file('b.pdf', ATTACH_FORM_MAX_BYTES / 2 + 1)]), LIMITS);
+  assert.ok(!together.ok && /The files are together larger than 64 MB/.test(together.message));
+  assert.equal(attachedFiles(fd([file('a.pdf', ATTACH_FORM_MAX_BYTES / 2), file('b.pdf', ATTACH_FORM_MAX_BYTES / 2)]), LIMITS).ok, true, 'exactly 64 MB');
+});
+
+test('an attached file that is not text says how much of it POII read; text and a file read whole say nothing', () => {
+  assert.equal(attachmentReadingWords(undefined), null);
+  assert.equal(attachmentReadingWords(null), null);
+  assert.equal(attachmentReadingWords({ state: 'read', reason: null }), null);
+  assert.match(attachmentReadingWords({ state: 'not_read', reason: 'damaged' })!, /could not read it, so the model cannot read it either\. Nothing of it was sent\./);
+  assert.match(attachmentReadingWords({ state: 'read_in_part', reason: null })!, /^Read in part/);
 });
 
 test('a new chat of this mode: its own way of answering, model and approval fields, the scope and the rest', () => {
