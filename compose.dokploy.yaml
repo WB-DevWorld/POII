@@ -126,6 +126,34 @@ services:
       POII_AI_DAILY_CAP_USD_OPENAI: ${POII_AI_DAILY_CAP_USD_OPENAI:-2}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # ADR-0027: features built beyond release one, each off until an environment sets it to true; release one is
+      # accepted with all of them off. Unset or false is off, any other value than true or false stops the API's start.
+      # Only the API receives them. Checking records again (POII_REVIEWS_ENABLED), group proposals and votes
+      # (POII_VOTES_ENABLED) and the view of how records relate (POII_RELATED_RECORDS_ENABLED) need nothing else.
+      POII_REVIEWS_ENABLED: ${POII_REVIEWS_ENABLED:-false}
+      POII_VOTES_ENABLED: ${POII_VOTES_ENABLED:-false}
+      POII_RELATED_RECORDS_ENABLED: ${POII_RELATED_RECORDS_ENABLED:-false}
+      # Team sign-in, administration and the audit log (ADR-0016 amendment). POII_TEAM_SIGNIN_ENABLED needs AccessLobby
+      # sign-in on already, and each person admitted to POII at AccessLobby.
+      POII_AUDIT_LOG_ENABLED: ${POII_AUDIT_LOG_ENABLED:-false}
+      POII_TEAM_ADMIN_ENABLED: ${POII_TEAM_ADMIN_ENABLED:-false}
+      POII_TEAM_SIGNIN_ENABLED: ${POII_TEAM_SIGNIN_ENABLED:-false}
+      # Meetings from transcript files, and past chats sent in by a propose token. Transcribing audio stays off unless the
+      # provider is set to openai; it then uses OPENAI_API_KEY and the OpenAI caps above. Empty model and minutes keep the
+      # API's defaults.
+      POII_MEETINGS_ENABLED: ${POII_MEETINGS_ENABLED:-false}
+      POII_PAST_CHATS_ENABLED: ${POII_PAST_CHATS_ENABLED:-false}
+      POII_AI_TRANSCRIPTION_PROVIDER: ${POII_AI_TRANSCRIPTION_PROVIDER:-off}
+      POII_AI_TRANSCRIPTION_MODEL: ${POII_AI_TRANSCRIPTION_MODEL:-}
+      POII_AI_TRANSCRIPTION_MAX_MINUTES: ${POII_AI_TRANSCRIPTION_MAX_MINUTES:-}
+      # Search by meaning: the model runs inside the API (no key, nothing sent out). Raise POII_API_MEMORY_LIMIT to 1536m
+      # before switching it on.
+      POII_MEANING_SEARCH_ENABLED: ${POII_MEANING_SEARCH_ENABLED:-false}
+      # Work apps (Slack, GitHub, Jira, Google Drive, email): each app is connected on its settings page with its own key,
+      # stored encrypted with this key (32 random bytes in base64, `openssl rand -base64 32`). Missing or wrong key: the
+      # feature stays off and /health/version says why; the API still starts.
+      POII_WORK_APPS_ENABLED: ${POII_WORK_APPS_ENABLED:-false}
+      POII_WORK_APPS_ENCRYPTION_KEY: ${POII_WORK_APPS_ENCRYPTION_KEY:-}
       # ADR-0015 §8: the bearer token the monitoring agent sends to GET /metrics, which it scrapes as
       # http://poii-api-internal:3001/metrics (docs/runbooks/monitoring.md). Unset: the route answers 404. Never on web.
       POII_METRICS_TOKEN: ${POII_METRICS_TOKEN:-}
