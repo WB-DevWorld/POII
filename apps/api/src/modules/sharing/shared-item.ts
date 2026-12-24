@@ -136,10 +136,17 @@ export function sharedApproval(a: ApprovalView): SharedApproval {
   return { approvedByDisplayName: a.approvedByDisplayName, authority: a.authority, approvedAt: a.approvedAt, note: a.note };
 }
 
+/**
+ * One quoted passage as a guest reads it. ADR-0025 §3, §7: a passage of a file names its place, as its locator does (a
+ * deleted source's evidence keeps it, as in context packs); a text source's evidence is unchanged. Callers leave out a
+ * never-send source's evidence, and its place with it, unless the link includes never-send material.
+ */
 export function sharedEvidence(e: EvidenceView): SharedEvidence {
   return {
     sourceTitle: e.available ? e.sourceTitle : null, revisionNo: e.revisionNo, role: e.role, anchorResult: e.anchorResult,
-    available: e.available, startLine: e.locator.startLine, endLine: e.locator.endLine, excerpt: e.locator.excerpt,
+    available: e.available, startLine: e.locator.startLine, endLine: e.locator.endLine,
+    ...(e.locator.place ? { place: e.locator.place } : {}),
+    excerpt: e.locator.excerpt,
   };
 }
 
@@ -218,9 +225,13 @@ export async function buildSharedItem(
       for (const id of ids) {
         const summary = summaries.get(id);
         if (!summary) continue;
+        // ADR-0025 §3, §7: a mark's passage in a file names its place, as its locator does; a text source's is unchanged.
         const spans = evidence.filter(e => e.recordId === id).map(e => {
           const locator = e.locator as unknown as Locator;
-          return { startChar: locator.startChar, endChar: locator.endChar, anchorResult: e.anchorResult, role: e.role };
+          return {
+            startChar: locator.startChar, endChar: locator.endChar, ...(locator.place ? { place: locator.place } : {}),
+            anchorResult: e.anchorResult, role: e.role,
+          };
         }).sort((a, b) => a.startChar - b.startChar || a.endChar - b.endChar);
         const latest = (approvals.get(id) ?? []).at(-1);
         marks.push({

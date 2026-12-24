@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import {
   FileBroughtIn, FilePartView, FileReadAgain, FilesReadAgain, ImportItemPreview, ImportItemView, Locator, MAX_READ_AGAIN_LISTED,
   OrganisePendingQuery, OrganiseRunRequest, Place, READ_AGAIN_JOB, READ_ALL_AGAIN_JOB, ReadAgainOutcome, ReadingPart, RecordKind, SearchHit,
-  SourceSpanView, StatementMode, filePartKinds, filePartStates, fileReadReasons, fileReadStates, placeKinds, statedRoles,
+  SharedEvidence, SharedMark, SourceSpanView, StatementMode, filePartKinds, filePartStates, fileReadReasons, fileReadStates, placeKinds,
+  statedRoles,
 } from '../src/index.js';
 
 test('vocabulary keeps attribution separate from approval', () => {
@@ -144,6 +145,27 @@ test('ADR-0025 §9: search hits and spans name the place of a file; a text sourc
   };
   assert.equal('place' in SourceSpanView.parse(span), false);
   assert.deepEqual(SourceSpanView.parse({ ...span, place: { kind: 'slide', from: 7, to: 7, notes: true } }).place, { kind: 'slide', from: 7, to: 7, notes: true });
+});
+
+test('ADR-0025 §7: a shared passage of a file names its place; a text source’s names none', () => {
+  const evidence = {
+    sourceTitle: 'Report', revisionNo: 1, role: 'primary', anchorResult: 'exact', available: true, startLine: 3, endLine: 3, excerpt: 'Crane',
+  };
+  assert.equal('place' in SharedEvidence.parse(evidence), false, 'a text source’s evidence is unchanged');
+  assert.deepEqual(SharedEvidence.parse({ ...evidence, place: { kind: 'page', from: 4, to: 5 } }).place, { kind: 'page', from: 4, to: 5 });
+  assert.equal(SharedEvidence.safeParse({ ...evidence, place: { kind: 'sheet', sheet: 'Prices', range: 'B2:' } }).success, false);
+  const mark = {
+    record: {
+      kind: 'decision', title: 'Crane', reviewState: 'confirmed', lifecycleStatus: 'unknown', statedRole: 'owner', statementMode: 'quoted',
+      statedByDisplayName: 'Owner', recordedAt: '2026-12-13T10:00:00.000Z', effectiveAt: null, effectiveAtStatus: 'unknown', observedAt: null,
+      observedAtStatus: 'not_applicable', body: '',
+    },
+    approval: null,
+    spans: [{ startChar: 0, endChar: 5, anchorResult: 'exact', role: 'primary' }],
+  };
+  assert.equal('place' in SharedMark.parse(mark).spans[0]!, false);
+  const placed = SharedMark.parse({ ...mark, spans: [{ ...mark.spans[0], place: { kind: 'slide', from: 7, to: 7, notes: true } }] });
+  assert.deepEqual(placed.spans[0]!.place, { kind: 'slide', from: 7, to: 7, notes: true });
 });
 
 test('ADR-0025 §9: an import library item may be a file, with how much of it was read; its preview may carry the map', () => {
