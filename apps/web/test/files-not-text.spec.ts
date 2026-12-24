@@ -388,6 +388,9 @@ test('the offline copy and a share link read a PDF under its page headings and c
     await expect(shared.getByTestId('shared-what')).toHaveText('PDF');
     await expect(shared.getByTestId('shared-text')).toHaveAttribute('aria-label', 'Text read from the file');
     await underItsPages(shared.getByTestId('shared-text'), 'the shared page');
+    // Under the text, the mark's own words and where they are.
+    await expect(shared.getByTestId('shared-mark').getByRole('blockquote')).toHaveText(words);
+    await expect(shared.getByTestId('shared-mark-place')).toHaveText('page 5');
     // Its text and places only: nothing of the original, and nothing of how it was read.
     await expect(shared.getByTestId('file-download')).toHaveCount(0);
     await expect(shared.getByTestId('file-state')).toHaveCount(0);
