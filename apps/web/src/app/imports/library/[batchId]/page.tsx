@@ -113,7 +113,8 @@ export default async function BatchPage({ params, searchParams }: { params: Para
       {b.status === 'failed' ? (
         <p className="notice danger" role="status" data-testid="batch-failed">
           POII could not read this upload{b.error ? `: ${b.error}` : '.'} Nothing was imported, and the file is kept as it arrived. Check
-          that it is a ChatGPT or Claude export, or Markdown and text files, then <a href="/imports/library/new">bring it in again</a>.
+          that it is a ChatGPT or Claude export, or documents (PDF, Word, Excel, PowerPoint, Markdown or text files), then{' '}
+          <a href="/imports/library/new">bring it in again</a>.
         </p>
       ) : null}
 
