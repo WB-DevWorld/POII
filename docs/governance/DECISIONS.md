@@ -57,7 +57,11 @@ They shape the code and stand only in a pull request or a guide.
 ## Making a new one
 
 1. Take the next free number. Look at open pull requests too.
-2. Half a page: context, decision, consequences. Say what it changes in earlier records.
+2. Half a page: context, decision, consequences. Say what it changes in earlier records. For records made from 2026-12-25 on, two more lines:
+   - **Options considered:** each other way that was really weighed, and in a few words why not. "None" is an honest answer.
+   - **What would reopen this:** the fact, figure or event that should make us look again, so nobody argues it afresh without news and nobody misses the news. "Nothing foreseen" is an honest answer.
+
+   Earlier records stay as they are: nobody should fill these in from memory years later.
 3. The owner reviews it, because `docs/adr/` is gated.
 4. Add its row here in the same pull request.
 5. When it is built, or replaced, correct its status line and its row. Never delete a record.
