@@ -6,7 +6,7 @@ import { formatTime } from '@/lib/format';
 import { labelOf, shareKindTerms } from '@/lib/labels';
 import { currentMe } from '@/lib/me';
 import { isLinkFor, shareProblemMessage, shareTarget, type ShareTarget } from '@/lib/share-links';
-import { LinkTable } from './LinkTable';
+import { LinkRows } from './LinkRows';
 import { ShareForm } from './ShareForm';
 
 // Shared links (ADR-0016 slice 2), the owner's: a read-only link opens one item to anyone who has it, without an
@@ -89,10 +89,18 @@ const ABOUT = (
 
 export default async function SharingPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
-  const me = await currentMe();
-  if (me && !me.allowed?.includes('share')) return <NotAllowed />;
   const kind = first(sp.kind);
   const target = kind ? shareTarget(kind, first(sp.target), first(sp.project)) : null;
+  // Who is asking and the links, at once (owner's page budget: two rounds). The API refuses the links to someone who
+  // may not share, so reading them before the answer on who is asking shows nothing more.
+  const [me, listed, chosen] = await Promise.all([
+    currentMe(),
+    kind && !target ? null : apiTry<ShareLinkView[]>(
+      target ? `/v1/share-links${query({ kind: target.kind, targetId: target.kind === 'picture' ? undefined : target.targetId })}` : '/v1/share-links',
+    ),
+    target ? loadItem(target) : null,
+  ]);
+  if (me && !me.allowed?.includes('share')) return <NotAllowed />;
 
   if (kind && !target) {
     return (
@@ -107,7 +115,7 @@ export default async function SharingPage({ searchParams }: { searchParams: Sear
   }
 
   if (!target) {
-    const links = await apiTry<ShareLinkView[]>('/v1/share-links');
+    const links = listed!;
     if (!links.ok && links.problem.code === 'role_not_allowed') return <NotAllowed />;
     const open = links.ok ? links.data.filter(l => l.state === 'active') : [];
     const closed = links.ok ? links.data.filter(l => l.state !== 'active') : [];
@@ -122,12 +130,12 @@ export default async function SharingPage({ searchParams }: { searchParams: Sear
           <>
             <div className="card" data-testid="share-links-open">
               <h2 id="links-open">Links that open</h2>
-              {open.length ? <LinkTable links={open} labelledBy="links-open" item /> : <p className="hint">None. Nothing is shared by link now.</p>}
+              {open.length ? <LinkRows links={open} labelledBy="links-open" item /> : <p className="hint">None. Nothing is shared by link now.</p>}
             </div>
             {closed.length ? (
               <details className="card" data-testid="share-links-closed">
                 <summary id="links-closed">Links that no longer open ({closed.length})</summary>
-                <LinkTable links={closed} labelledBy="links-closed" item />
+                <LinkRows links={closed} labelledBy="links-closed" item />
               </details>
             ) : null}
           </>
@@ -136,10 +144,8 @@ export default async function SharingPage({ searchParams }: { searchParams: Sear
     );
   }
 
-  const [item, links] = await Promise.all([
-    loadItem(target),
-    apiTry<ShareLinkView[]>(`/v1/share-links${query({ kind: target.kind, targetId: target.kind === 'picture' ? undefined : target.targetId })}`),
-  ]);
+  const item = chosen!;
+  const links = listed!;
   if (!links.ok && links.problem.code === 'role_not_allowed') return <NotAllowed />;
   const mine = links.ok ? links.data.filter(l => isLinkFor(l, target)) : [];
   const openIds = links.ok ? mine.filter(l => l.state === 'active').map(l => l.id) : null;
@@ -176,7 +182,7 @@ export default async function SharingPage({ searchParams }: { searchParams: Sear
         {!links.ok ? (
           <ProblemNotice problem={links.problem} title="The links could not be loaded." />
         ) : mine.length ? (
-          <LinkTable links={mine} labelledBy="links-item" item={false} />
+          <LinkRows links={mine} labelledBy="links-item" item={false} />
         ) : (
           <p className="hint">{item.ok && !item.data.refusal ? 'None yet. Make the first one above.' : 'None yet.'}</p>
         )}

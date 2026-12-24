@@ -72,7 +72,7 @@ test('a search with more matches than the rank limit says the list was cut where
 
   // "Add a link" on a source: the sources found by their text, under the same sentence; nothing found past the limit
   // says so too; narrower words take it away.
-  const linkFind = (on: string, q: string) => `${clean!.webUrl}/sources/${on}?linkq=${encodeURIComponent(q)}#add-link`;
+  const linkFind = (on: string, q: string) => `${clean!.webUrl}/sources/${on}/read?panel=details&linkq=${encodeURIComponent(q)}#add-link`;
   await page.goto(linkFind(other.id, 'tallowmere'));
   const add = page.getByTestId('add-link');
   await expect(add.getByTestId('search-truncated')).toHaveText(FOUND);

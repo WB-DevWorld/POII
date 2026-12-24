@@ -2,9 +2,9 @@
 // title POII may show), how much of it was sent or why not, its size and the start of its sha256, and the step whose
 // request carried it. A list, not a table, so it reads on a phone; long titles wrap. Never the text of a read, and never
 // a title that would reveal something marked never send to AI (the API leaves it out). On the round check of "Ask every
-// time" (`ifSent`) nothing has been sent yet: each read says what "Send these" would send. Steps count from the first round
-// of the question's newest sending (`firstRoundNo`), as the steps above the list do. A file read or attached whole or in
-// part also says where in the file the characters sent lie (ADR-0025 §3): "pages 1 to 3", "sheet Prices, A1:D9".
+// time" (`ifSent`) nothing has been sent yet: each read says what "Send these" would send. A file read or attached whole
+// or in part also says where in the file the characters sent lie (ADR-0025 §3): "pages 1 to 3", "sheet Prices, A1:D9".
+// Steps count from the first round of the question's newest sending (`firstRoundNo`), as the steps above the list do.
 import type { ChatReadView } from '@poii/contracts';
 import s from '@/app/ask/ask.module.css';
 import { readOutcomeWords, readTargetWords, stepNo } from '@/lib/ai-work';

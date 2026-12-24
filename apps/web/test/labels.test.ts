@@ -26,15 +26,6 @@ import {
   authorityTerms,
   memberRoleTerms,
   browseViewTerms,
-  captureAiChoiceTerms,
-  captureChatStateTerms,
-  captureConnectionStateTerms,
-  captureFidelityTerms,
-  captureNeverSendReasonTerms,
-  captureRefusedReasonTerms,
-  captureSavesTerms,
-  captureToolTerms,
-  captureWayTerms,
   chatChatsScopeTerms,
   chatCitationLabelTerms,
   chatCoverageTerms,
@@ -273,16 +264,6 @@ const packSourceReasons = (() => {
   return [...new Set(found)];
 })();
 
-// Saving chats from connected tools (ADR-0026 §11): zod enums in api.ts too.
-const captureTools = enumCodes('CaptureTool');
-const captureWays = enumCodes('CaptureWay');
-const captureFidelities = enumCodes('CaptureFidelity');
-const captureChatStates = enumCodes('CaptureChatState');
-const captureRefusedReasons = enumCodes('CaptureRefusedReason');
-const captureConnectionStates = enumCodes('CaptureConnectionState');
-const captureNeverSendReasons = enumCodes('CaptureNeverSendReason');
-const captureSaves = enumCodes('CaptureSaves');
-
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
   [recordKinds, recordKindTerms, 'kind'],
@@ -359,14 +340,6 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [filePartStates, filePartStateTerms, 'file part state'],
   [fileLeftOutKinds, fileLeftOutTerms, 'file left out'],
   [placeKinds, placeKindTerms, 'place kind'],
-  [captureTools, captureToolTerms, 'saved chat tool'],
-  [captureWays, captureWayTerms, 'saved chat way'],
-  [captureFidelities, captureFidelityTerms, 'saved chat fidelity'],
-  [captureChatStates, captureChatStateTerms, 'saved chat state'],
-  [captureRefusedReasons, captureRefusedReasonTerms, 'saved chat refused reason'],
-  [captureConnectionStates, captureConnectionStateTerms, 'saved chat connection state'],
-  [captureNeverSendReasons, captureNeverSendReasonTerms, 'saved chat never-send reason'],
-  [captureSaves, captureSavesTerms, 'saved chat saves'],
 ];
 
 test('ADR-0025 §1: the labels of a file\'s states are the ones its table gives', () => {
@@ -457,39 +430,6 @@ test('the contract readers find the Ask POII codes, and its labels are the ones 
   // The screens are built (ADR-0020 step 7): Ask POII can be the opening screen, and an approval can be for one chat.
   assert.equal(openingScreenTerms.ask.label, 'Ask POII');
   for (const term of [openingScreenTerms.ask, aiConsentSubjectTerms.chat]) assert.doesNotMatch(term.meaning, /not built/i);
-});
-
-test('the contract readers find the saved-chat codes, and their labels are the ones ADR-0026 §11 gives', () => {
-  assert.deepEqual(captureTools, ['claude_code', 'claude', 'chatgpt']);
-  assert.deepEqual(captureWays, ['hook', 'connector']);
-  assert.deepEqual(captureFidelities, ['exact', 'retold']);
-  assert.deepEqual(captureChatStates, ['saving', 'ended', 'stopped', 'limit', 'deleted']);
-  assert.deepEqual(captureRefusedReasons, ['changed', 'too_large', 'deleted', 'alone', 'limit']);
-  assert.deepEqual(captureConnectionStates, ['waiting', 'saving', 'stopped']);
-  assert.deepEqual(captureNeverSendReasons, ['connection', 'tool', 'passage']);
-  assert.deepEqual(captureSaves, ['prompts', 'answers']);
-  const label = (terms: Record<string, Term>) => Object.fromEntries(Object.entries(terms).map(([code, t]) => [code, t.label]));
-  assert.deepEqual(label(captureFidelityTerms), { exact: 'Saved word for word', retold: 'Retold by the assistant' });
-  assert.deepEqual(label(captureToolTerms), { claude_code: 'Claude Code', claude: 'Claude', chatgpt: 'ChatGPT' });
-  assert.deepEqual(label(captureWayTerms), { hook: 'Saved by POII’s hook', connector: 'Saved through the connector' });
-  assert.deepEqual(label(captureChatStateTerms), {
-    saving: 'Saving', ended: 'Finished', stopped: 'Saving stopped', limit: 'Stopped at POII’s limit', deleted: 'Deleted in POII',
-  });
-  assert.deepEqual(label(captureRefusedReasonTerms), {
-    changed: 'Not saved: changed after it was saved', too_large: 'Not saved: larger than POII’s limit', deleted: 'Not saved: the chat was deleted',
-    alone: 'Not saved: an answer without its prompt', limit: 'Not saved: the chat reached POII’s limit',
-  });
-  assert.equal(captureConnectionStateTerms.waiting.label, 'Waiting for the first message');
-  assert.match(captureNeverSendReasonTerms.passage.meaning, /contains a passage from a source marked never send to AI/);
-});
-
-test('ADR-0026 §6: a connection’s choice for new chats has the two choices’ words, and the connection reason quotes the first', () => {
-  assert.deepEqual(Object.keys(captureAiChoiceTerms).sort(), ['false', 'true']);
-  assert.equal(labelOf(captureAiChoiceTerms, 'false'), 'Keep chats from this tool away from AI');
-  assert.equal(labelOf(captureAiChoiceTerms, 'true'), 'Chats from this tool may be sent to AI');
-  assert.ok(captureNeverSendReasonTerms.connection.meaning.includes(`"${captureAiChoiceTerms.false.label}"`));
-  assert.match(codeTitle(captureAiChoiceTerms, 'false') ?? '', /\(code: false\)$/);
-  assert.ok(glossary.some(group => group.terms === captureAiChoiceTerms), 'the glossary lists the choice');
 });
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {

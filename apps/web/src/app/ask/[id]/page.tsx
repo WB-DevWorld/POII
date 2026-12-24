@@ -29,9 +29,9 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACH_FILE_JOB, CHAT_ATTACHMENT_MAX_BYTES,
-  CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView, type AiSentView,
-  type AiStatusResponse, type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision, type JobView,
-  type ReadingMark, type ReadingView, type SourceView,
+  CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentView, type AiSentView,
+  type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision, type JobView,
+  type ReadingMark, type ReadingView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskCheckField } from '@/components/ai/AskCheckField';
@@ -50,8 +50,10 @@ import {
   mayChooseTier, modelValue, numberedPlaces, offersTopModel, readingParam, replacedConsent, scopeHref, shortModelName, startingHow, turnAnchor,
   turnParam, type HowContext,
 } from '@/lib/ai-ask';
+import { frameCall } from '@/lib/frame';
 import { ATTACH_FORM_MAX_BYTES, GO_ON_WORDS, scopeLine, turnAttachments, WORK_DEFAULT_TIER } from '@/lib/ai-work';
 import { meTry } from '@/lib/me';
+import { aiSetup } from '@/lib/ai-setup';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
@@ -98,11 +100,17 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </section>
     );
   }
-  const [detail, reading, me, person] = await Promise.all([
+  // The page's own reads at once with what asking with AI needs, and with how the readings the address names (`reading`,
+  // after a send that waited for attached files) ended: one list of the newest such jobs, however many it names.
+  const readingAsked = readingParam(first(sp.reading));
+  const [detail, reading, me, person, frame, setup, readingJobs] = await Promise.all([
     apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: CHAT_PAGE_TURNS })}`),
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
     meTry(),
     offlinePerson(),
+    frameCall(),
+    aiSetup(),
+    readingAsked.length ? apiTry<JobView[]>(`/v1/jobs${query({ kind: CHAT_ATTACH_FILE_JOB, limit: 50 })}`) : null,
   ]);
 
   if (!detail.ok) {
@@ -170,11 +178,19 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const focusPassage = focus && focus.href && !focus.recordId && focus.sourceId && focus.revisionId ? focus : undefined;
   const focusIsChat = !!focusPassage && view !== null && focusPassage.sourceId === chat.id && focusPassage.revisionId === view.revision.id;
 
-  const [status, consents, usage, scopeSource, current, sent, focusRead, checkPreview] = await Promise.all([
-    ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
-    ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
-    ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
-    scopeSourceId ? apiTry<SourceView>(`/v1/sources/${encodeURIComponent(scopeSourceId)}`) : null,
+  // ADR-0024 §6 with ADR-0025 (the owner's decision of 2026-12-14): files of the newest question still being read, and
+  // how the readings the address names (`reading`, after a send that waited) ended when they attached nothing.
+  const attaching = mine ? work?.attaching ?? [] : [];
+  const readingIds = mine ? readingAsked : [];
+  const endedIds = new Set(readingIds.filter(jobId => !attaching.some(a => a.jobId === jobId)));
+
+  const status = ai ? setup.status : null;
+  const consents = ai ? setup.consents : null;
+  const [usage, scopeSource, current, sent, focusRead, checkPreview] = await Promise.all([
+    // The spending left comes with the menu's own call when it is there (lib/frame).
+    ai ? (frame?.ok && frame.data.aiUsage ? ({ ok: true, data: frame.data.aiUsage } as const) : apiTry<AiUsageResponse>('/v1/ai/usage')) : null,
+    // The source a source chat is about is named in the chat itself (owner's page budget).
+    scopeSourceId ? ({ ok: true, data: chat.scopeSource } as const) : null,
     asksReplaced ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
     readsSent ? apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(shownTurn!.previewId!)}`) : null,
     focusPassage && !focusIsChat
@@ -218,7 +234,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const checked = startingHow(context, first(sp.how));
   const replaced = consents?.ok && provider ? replacedConsent(mineConsents, chat.id, provider) : null;
   const material = chat.scope.kind === 'source'
-    ? `${labelOf(chatScopeTerms, 'source')}: ${scopeSource?.ok ? scopeSource.data.title : 'no longer held'}`
+    ? `${labelOf(chatScopeTerms, 'source')}: ${scopeSource?.data ? scopeSource.data.title : 'no longer held'}`
     : labelOf(chatScopeTerms, 'workspace');
   // In a chat of this mode, "Ask once" approves on "Check before it is sent" (ADR-0024 §3), not in the message box.
   const approval: ApprovalFacts | null = provider && modelInfo && !isWork
@@ -316,14 +332,9 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   // in or to see again: an approval to give, a send that failed, or a way the address asked for.
   const howOpen = checked === 'approve' || !!failed || !!first(sp.how);
 
-  // ADR-0024 §6 with ADR-0025 (the owner's decision of 2026-12-14): files of the newest question still being read, and
-  // how the readings the address names (`reading`, after a send that waited) ended when they attached nothing.
-  const attaching = mine ? work?.attaching ?? [] : [];
-  const readingIds = mine ? readingParam(first(sp.reading)) : [];
-  const readingEnded = (await Promise.all(readingIds.filter(id => !attaching.some(a => a.jobId === id))
-    .map(id => apiTry<JobView>(`/v1/jobs/${encodeURIComponent(id)}`))))
-    .flatMap(r => (r.ok && r.data.kind === CHAT_ATTACH_FILE_JOB && (r.data.status === 'failed' || r.data.status === 'cancelled')
-      ? [{ jobId: r.data.id, code: attachmentFailureCode(r.data.error?.code) }] : []));
+  const readingEnded = (readingJobs?.ok ? readingJobs.data : [])
+    .filter(job => endedIds.has(job.id) && (job.status === 'failed' || job.status === 'cancelled'))
+    .map(job => ({ jobId: job.id, code: attachmentFailureCode(job.error?.code) }));
   const readingFor = (turn: ChatTurnView) => {
     if (!mine || turn !== newest) return null;
     const pending = attaching.filter(a => a.turnNo === turn.turnNo).map(a => a.jobId);
@@ -355,7 +366,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
           <span data-code="model" title={codeTitle(chatModeTerms, 'model')}>{labelOf(chatModeTerms, 'model')}</span>
         ) : (
         <span data-code={chat.scope.kind}>
-          {chat.scope.kind === 'source' && scopeSourceId && scopeSource?.ok ? (
+          {chat.scope.kind === 'source' && scopeSourceId && scopeSource?.data ? (
             <>
               {labelOf(chatScopeTerms, 'source')}: <a href={`/sources/${encodeURIComponent(scopeSourceId)}/read`}>{scopeSource.data.title}</a>
             </>

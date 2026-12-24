@@ -17,7 +17,7 @@ import { expect } from '@playwright/test';
 const webDir = join(__dirname, '..');
 const apiDir = join(webDir, '..', 'api');
 
-export type CleanInstall = { webUrl: string; apiUrl: string; stop: () => Promise<void> };
+export type CleanInstall = { webUrl: string; apiUrl: string; stop: () => Promise<void>; /** With `countCalls`: the counting proxy. */ budgetUrl: string | null };
 
 export type CleanInstallOptions = {
   /** AI on, answered by the mocked provider with the test keys (see above). */
@@ -26,6 +26,8 @@ export type CleanInstallOptions = {
   env?: (urls: { webUrl: string; apiUrl: string }) => Record<string, string>;
   /** Test-only modules of this folder loaded into the API before it starts (`node --import`), by file name. */
   preload?: string[];
+  /** The web server reaches the API through the page budget check's counting proxy (budget-proxy.mjs). */
+  countCalls?: boolean;
 };
 
 /** The test key the mocked provider answers (mock-ai-provider.mjs): never a real one. */
@@ -122,13 +124,21 @@ export async function startCleanInstall(databaseUrl: string, label: string, opti
     const api = start([...preload, join(apiDir, 'dist', 'main.js')], { ...env, PORT: String(apiPort), GIT_SHA: `smoke-${label}` });
     children.push(api.child);
     await waitUntilUp(`${apiUrl}/health/ready`, api.tail);
+    let budgetUrl: string | null = null;
+    if (options.countCalls) {
+      const proxyPort = await freePort();
+      budgetUrl = `http://127.0.0.1:${proxyPort}`;
+      const proxy = start([join(__dirname, 'budget-proxy.mjs')], { ...env, BUDGET_PROXY_PORT: String(proxyPort), SMOKE_API_PORT: String(apiPort) });
+      children.push(proxy.child);
+      await waitUntilUp(`${budgetUrl}/__budget/ready`, proxy.tail);
+    }
     const web = start(
       [require.resolve('next/dist/bin/next'), 'start', '--hostname', '127.0.0.1', '--port', String(webPort)],
-      { ...env, PORT: String(webPort), HOSTNAME: '127.0.0.1', API_INTERNAL_URL: apiUrl, WEB_BASE_URL: webUrl },
+      { ...env, PORT: String(webPort), HOSTNAME: '127.0.0.1', API_INTERNAL_URL: budgetUrl ?? apiUrl, WEB_BASE_URL: webUrl },
     );
     children.push(web.child);
     await waitUntilUp(webUrl, web.tail);
-    return { webUrl, apiUrl, stop };
+    return { webUrl, apiUrl, stop, budgetUrl };
   } catch (error) {
     await stop().catch(() => undefined);
     throw error;

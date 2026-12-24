@@ -137,9 +137,7 @@ export class KnownByService {
     const live = await exec.select({ name: ownerToken.name, lastUsedAt: ownerToken.lastUsedAt })
       .from(ownerToken)
       .innerJoin(actor, eq(actor.id, ownerToken.actorId))
-      // ADR-0026: a capture token reads nothing, so no tool reads POII through one.
-      .where(and(eq(ownerToken.workspaceId, ws), isNull(ownerToken.revokedAt), isNull(actor.revokedAt), gt(ownerToken.expiresAt, now),
-        isNull(ownerToken.captureConnectionId)))
+      .where(and(eq(ownerToken.workspaceId, ws), isNull(ownerToken.revokedAt), isNull(actor.revokedAt), gt(ownerToken.expiresAt, now)))
       .orderBy(sql`${ownerToken.lastUsedAt} DESC NULLS LAST`, ownerToken.name);
 
     return {

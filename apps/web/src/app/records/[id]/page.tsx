@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { ActorView, CurrentDecision, RecordDetail, RecordKnownBy, RecordSummary } from '@poii/contracts';
+import type { ActorView, RecordDetail, RecordKnownBy, RecordPageResponse, RecordSummary } from '@poii/contracts';
 import { lifecycleStatuses } from '@poii/contracts';
 import {
   confirmRecordAction,
@@ -19,7 +19,7 @@ import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
 import { meTry } from '@/lib/me';
-import { apiTry } from '@/lib/api';
+import { apiTry, query, type Result } from '@/lib/api';
 import { sharingHref } from '@/lib/share-links';
 import { actorName, conflictSourceList, conflictsFor, formatDay, formatTime, inputFromIso } from '@/lib/format';
 import { citationWhere, placeWords } from '@/lib/file-parts';
@@ -40,7 +40,6 @@ import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, recordNotKept } from '@/lib/offline-store';
-import { replaceChoices, replacedBy } from '@/lib/replacing';
 import { readerPassageHref } from '@/lib/offsets';
 import s from './record.module.css';
 
@@ -69,12 +68,15 @@ function shortId(id: string) {
 export default async function RecordPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const { id } = await params;
   const sp = await searchParams;
-  const [result, me, actors, person] = await Promise.all([
-    apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(id)}`),
+  // Everything the page shows in one call (GET /v1/records/:id/page, owner's page budget), beside who is asking.
+  const replaceQuery = (first(sp.replace) ?? '').trim().slice(0, 200);
+  const [pageResult, me, person] = await Promise.all([
+    apiTry<RecordPageResponse>(`/v1/records/${encodeURIComponent(id)}/page${query({ replace: replaceQuery || undefined })}`),
     meTry(),
-    apiTry<ActorView[]>('/v1/actors'),
     offlinePerson(),
   ]);
+  const result: Result<RecordDetail> = pageResult.ok ? { ok: true, data: pageResult.data.record } : pageResult;
+  const actors: Result<ActorView[]> = pageResult.ok ? { ok: true, data: pageResult.data.actors } : pageResult;
 
   if (!result.ok) {
     return (
@@ -101,12 +103,9 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   // "Does it replace an earlier decision?" (components/ReplaceChoice.tsx): asked of a decision that names none while
   // others count as decided, before the plain Confirm; after a plain Confirm, `?replace=` (the notice's "Choose which").
   const namesNone = record.kind === 'decision' && !record.supersedesRecordId && record.reviewState !== 'rejected';
-  const [around, knownBy, current] = await Promise.all([
-    storySource ? apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(storySource)}/records`) : null,
-    // "Do your AI tools know?" (sketch 4): only a confirmed record goes to AI tools at all.
-    record.reviewState === 'confirmed' ? apiTry<RecordKnownBy>(`/v1/records/${encodeURIComponent(record.id)}/known-by`) : null,
-    record.kind === 'decision' && record.reviewState !== 'rejected' ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
-  ]);
+  const page = (pageResult as { ok: true; data: RecordPageResponse }).data;
+  const around: Result<RecordSummary[]> | null = page.around ? { ok: true, data: page.around } : null;
+  const knownBy: Result<RecordKnownBy> | null = page.knownBy && !('problem' in page.knownBy) ? { ok: true, data: page.knownBy } : null;
   const known = knownBy?.ok ? knownBy.data : null;
   const canConfirm = me.ok ? me.data.capabilities.canConfirm : true;
   const canDelete = me.ok ? me.data.capabilities.canDelete : true;
@@ -135,12 +134,12 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const sidePanel = canPropose && record.reviewState !== 'rejected' && (record.kind === 'decision' || record.kind === 'requirement');
   // One press changes only the stage and keeps the observed time as it is; competing observed times need "Edit".
   const quickStageOk = record.observedAtStatus !== 'conflicting';
-  const currentList = current?.ok ? current.data : [];
-  const thisCurrent = currentList.find(d => d.record.id === record.id);
+  // Of the decisions in force only what this page uses, worked out by the API (GET /v1/records/:id/page).
+  const thisCurrent = page.decisions?.selected ?? undefined;
   // Replaced by a decision whose approval names this one: the record itself has no successor to show.
-  const replacedNow = isConfirmed && !record.supersededBy.some(r => r.reviewState === 'confirmed') ? replacedBy(currentList).get(record.id) : undefined;
-  const replaceQuery = (first(sp.replace) ?? '').trim().slice(0, 200);
-  const offer = namesNone ? replaceChoices(currentList, record.id, replaceQuery) : null;
+  const replacing = page.decisions?.replacedBy;
+  const replacedNow = isConfirmed && !record.supersededBy.some(r => r.reviewState === 'confirmed') && replacing ? { record: replacing.by } : undefined;
+  const offer = namesNone ? page.decisions?.replaceChoices ?? null : null;
   const askReplace = !!offer && offer.total > 0 && isCandidate && canConfirm;
   const askEarlier =
     !!offer && offer.total > 0 && first(sp.replace) !== undefined && !!thisCurrent && !thisCurrent.replaced.length &&
@@ -421,7 +420,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           <ul className="compact">
             {citedSources.map(([sourceId, title]) => (
               <li key={sourceId}>
-                <a href={`/sources/${sourceId}?addTo=${record.id}#add-evidence`}>{title}</a>
+                <a href={`/sources/${sourceId}/read?addTo=${record.id}#add-evidence`}>{title}</a>
               </li>
             ))}
             <li>

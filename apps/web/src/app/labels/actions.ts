@@ -11,7 +11,8 @@ import { LabelKind, MentionType, type AssignmentView, type LabelView } from '@po
 import type { ActionState } from '@/lib/action-state';
 import { ApiError, apiJson, toProblem } from '@/lib/api';
 import { idOrUndefined } from '@/lib/files';
-import { LABEL_LIMIT, labelsHref, matchLabel, parseSynonyms, returnPath } from '@/lib/labelling';
+import { readerFoldHref } from '@/lib/folds';
+import { labelChoicesPath, labelsHref, matchLabel, parseSynonyms, returnPath, typedName } from '@/lib/labelling';
 import { MAX_PASSAGE, readingReturn } from '@/lib/reading';
 
 class InputProblem extends Error {}
@@ -194,7 +195,8 @@ async function chosenLabel(fd: FormData): Promise<{ labelId: string; created: bo
       return { labelId: existing, created: false };
     }
   }
-  const labels = await apiJson<LabelView[]>(`/v1/labels?limit=${LABEL_LIMIT}`);
+  // Every label with that name or synonym, whatever the pick-list offered (it shows only the most used).
+  const labels = await apiJson<LabelView[]>(labelChoicesPath(typedName(typed)));
   const match = matchLabel(labels, typed);
   if (!match.ok) {
     throw new InputProblem(
@@ -218,7 +220,7 @@ export async function addSourceLabelAction(_state: ActionState, fd: FormData): P
   } catch (error) {
     return failure(error);
   }
-  goTo(`/sources/${sourceId}?notice=${created ? 'tag-created-added' : 'label-added'}#labels`);
+  goTo(readerFoldHref(sourceId, 'labels', { notice: created ? 'tag-created-added' : 'label-added' }));
 }
 
 /** A character offset in a revision's text, as the reading view put it in the form. */
@@ -271,5 +273,6 @@ export async function removeAssignmentAction(_state: ActionState, fd: FormData):
   } catch (error) {
     return failure(error);
   }
-  goTo(`${back}?notice=label-removed${back.startsWith('/sources/') ? '#labels' : ''}`);
+  const source = /^\/sources\/([0-9a-f-]{36})$/.exec(back)?.[1];
+  goTo(source ? readerFoldHref(source, 'labels', { notice: 'label-removed' }) : `${back}?notice=label-removed`);
 }

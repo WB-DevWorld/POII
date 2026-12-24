@@ -1,24 +1,27 @@
+// globals.css first, before any component: its rules then come first in the build's CSS order, so a page's own CSS
+// modules always come after it, whatever a page imports (test/css-order.spec.ts).
+import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import { cookies, headers } from 'next/headers';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
-import type { HealthReady } from '@poii/contracts';
+import type { FrameResponse } from '@poii/contracts';
 import { BrandMark, Icon } from '@/components/Icon';
 import { Nav } from '@/components/Nav';
 import { ErrorCounts } from '@/components/ErrorCounts';
 import { PageTiming } from '@/components/PageTiming';
+import { ThemeSwitch } from '@/components/ThemeSwitch';
 import { TopTitle } from '@/components/TopTitle';
-import { apiTry, type Result } from '@/lib/api';
+import { type Result } from '@/lib/api';
 import { currentMe } from '@/lib/me';
 import { newChatNav, offered, searchNav, showsMenu } from '@/lib/navigation';
 import { isOfflinePage } from '@/lib/offline';
 import { offlinePerson } from '@/lib/offline-person';
 import { PATH_HEADER } from '@/lib/session';
 import { colorSchemeOf, THEME_COOKIE, themeAttribute, themeChoice, themeColors, type ThemeChoice } from '@/lib/theme';
-import { recordVisit } from '@/lib/visit';
+import { frameCall } from '@/lib/frame';
 import { OfflineFrame } from './offline/OfflineFrame';
 import { ServiceWorkerRegistration } from './offline/ServiceWorkerRegistration';
-import './globals.css';
 // POII's own font files, for every page (fonts.ts says what is preloaded and why). Imported for what it builds.
 import './fonts';
 
@@ -70,10 +73,10 @@ function pathOf(path: string | null): string {
   return path?.split(/[?#]/, 1)[0] || '/';
 }
 
-/** What the header's AI pill says, from the API's readiness answer. */
-function aiPill(ready: Result<HealthReady>): { on: boolean; title: string } {
-  const on = ready.ok && ready.data.aiEnabled === true;
-  const title = !ready.ok
+/** Whether AI is on, said at the foot of the menu, from the frame call's answer (lib/frame: `me.aiEnabled`). */
+function aiState(frame: Result<FrameResponse>): { on: boolean; title: string } {
+  const on = frame.ok && frame.data.me.aiEnabled === true;
+  const title = !frame.ok
     ? 'API not reachable; AI state unknown, treated as off'
     : on
       ? 'AI-assisted extraction is configured. AI output stays a candidate until a person confirms it.'
@@ -90,22 +93,32 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   if (isOfflinePage(path)) return <OfflineFrame>{children}</OfflineFrame>;
   // A page without the menu (lib/navigation showsMenu: signing in, an invitation, a shared page) is for someone who is
   // not in POII yet, or a guest with a share link. Its header keeps only the POII mark: no Search, which would only
-  // lead to signing in, and no AI pill, which would tell a stranger whether AI is set up here. Nor does the frame ask
+  // lead to signing in, and no word on AI, which would tell a stranger whether AI is set up here. Nor does the frame ask
   // the API anything for it: no AI state, no menu, and no visit (a guest has none, and the owner opening one of their
   // own links is not a visit to POII).
-  const withMenu = showsMenu(pathOf(path));
-  // Each page with the menu is part of the person's visit, so Start can say what changed since the last one (lib/visit).
-  const [ready, , me] = withMenu ? await Promise.all([apiTry<HealthReady>('/health/ready'), recordVisit(), currentMe()]) : [null, null, null];
-  const pill = ready ? aiPill(ready) : null;
+  const pathname = pathOf(path);
+  const withMenu = showsMenu(pathname);
+  // Without the menu, nothing would hold the theme switch, so a small one sits at the foot of the page (owner decision
+  // 19): signing in, an invitation, a shared page, and "page not found" or an error at such an address. It names no one
+  // and asks the API nothing; a choice goes back to the page, the sign-in page with its next (lib/theme
+  // themeReturnPath). The Settings page draws one too; globals.css is imported first above, so a page importing
+  // ThemeSwitch no longer reorders the style sheets (the Reader's "Marks" link once showed on a desktop that way).
+  // The offline page has its own frame, above.
+  const themeAtFoot = !withMenu;
+  // One call for the whole frame (lib/frame): it records the visit, so Start can say what changed since the last one,
+  // and answers who is asking, whether AI is on and the menu's figures. A page without the menu makes none.
+  const [frame, me] = withMenu ? await Promise.all([frameCall(), currentMe()]) : [null, null];
+  const ai = frame ? aiState(frame) : null;
   // New chat in the phone's top bar, for whoever the menu offers it to (asking needs `propose`).
   const newChat = withMenu && offered(newChatNav, me?.allowed ?? []);
   // The theme: no attribute means "as the device is set" (the stylesheet's media query); a choice made with the
   // theme switch arrives in the first HTML, so the page never shows in the wrong colours first, script or no script.
   const theme = themeAttribute(await chosenTheme());
-  // The application shell (ADR-0023 §2): the same order at every screen size (skip link, the menu, header, page,
-  // footer), laid out by globals.css as a menu button with a drawer, an icon rail or a side menu. With the menu, the
-  // mark is the menu's own; the header is the phone's top bar (the page's title, search, New chat), and from the
-  // tablet's width it is gone. Without the menu, the header shows the mark and the word.
+  // The application shell (ADR-0023 §2): the same order at every screen size (skip link, the menu, header, page),
+  // laid out by globals.css as a menu button with a drawer, an icon rail or a side menu. With the menu, the mark is
+  // the menu's own; the header is the phone's top bar (the page's title, search, New chat), and from the tablet's
+  // width it is gone. Without the menu, the header shows the mark and the word. There is no footer (the New look has
+  // none, owner decision 11): whether AI is on is one quiet line at the foot of the menu.
   return (
     <html lang="en" data-theme={theme}>
       <body>
@@ -114,9 +127,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           {withMenu ? (
             <Nav
               status={
-                pill ? (
-                  <p className={`status-pill${pill.on ? ' on' : ''}`} title={pill.title} data-testid="ai-pill">
-                    {pill.on ? 'AI on' : 'AI off'}
+                ai ? (
+                  <p className="menu-ai" title={ai.title} data-testid="ai-pill">
+                    {ai.on ? 'AI on' : 'AI off'}
                   </p>
                 ) : null
               }
@@ -131,7 +144,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 <span>POII</span>
               </a>
             )}
-            {pill ? (
+            {ai ? (
               <>
                 {/* On a phone the menu's search field is in the closed drawer, so the way to it stands here too. Whether AI
                     is on is said at the foot of the menu, beside what AI cost today (the New look has no bar over the page). */}
@@ -149,10 +162,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             ) : null}
           </header>
           <main className="page" id="main" tabIndex={-1}>{children}</main>
-          <footer className="site-footer">
-            <span>Version {process.env.GIT_SHA?.slice(0, 12) ?? 'dev'}</span>
-            <span>Own the knowledge, rent the intelligence.</span>
-          </footer>
+          {themeAtFoot ? (
+            <div className="page-foot">
+              <ThemeSwitch onPage testId="page-theme" />
+            </div>
+          ) : null}
         </div>
         {/* Who is signed in, for offline reading: the worker keeps one person's copies at a time (lib/offline-person).
             A page without the menu tells it no one, and asks the API nothing for it. */}

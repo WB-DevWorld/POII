@@ -59,9 +59,10 @@ test('without JavaScript, a source, its reading view and the records list show t
   await expectWhole(page, 'the source');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 
-  // Its reading view, reached by the link on the source.
-  await page.getByTestId('read-source').click();
-  await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read$`));
+  // The old address of its details leads to the Reader, its Details open.
+  await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read\\?panel=details$`));
+  await expect(page.getByTestId('reader-details')).toBeVisible();
+  await page.goto(`/sources/${source.id}/read`);
   await expectWhole(page, 'the reading view');
   await expect(page.getByTestId('reader')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
@@ -222,6 +223,47 @@ test('without JavaScript, on a desktop the side menu lists every item and its li
   await expectWhole(page, 'search');
 });
 
+// A page without the menu has a small theme switch at its foot (owner decision 19). A page under a secret link (a
+// shared page, an invitation) sends on only POII's origin (strict-origin, #376), so the switch's form, posted without
+// script, names POII as its origin and the request proxy lets it through, as on any other page.
+test('without JavaScript, a shared page and an invitation show the theme switch, and a choice takes hold there', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  for (const path of [`/s/poii_shr_${'S'.repeat(43)}`, `/invitations/poii_inv_${'S'.repeat(43)}`]) {
+    await page.goto(path);
+    await expectWhole(page, path);
+    const choice = (name: string) => page.getByTestId('page-theme').getByRole('button', { name, exact: true });
+    await expect(choice('Dark'), `${path}: shown without script`).toBeVisible();
+    await choice('Dark').click();
+    await expect(page.locator('html'), `${path}: dark at once`).toHaveAttribute('data-theme', 'dark');
+    expect(new URL(page.url()).pathname, `${path}: the page stays where it was`).toBe(path);
+    await expectWhole(page, `${path}, dark`);
+    await expect(choice('Dark'), `${path}: the choice is shown as made`).toHaveAttribute('aria-pressed', 'true');
+    await choice('Device').click();
+    await expect(page.locator('html'), `${path}: back to the device`).not.toHaveAttribute('data-theme');
+    expect((await context.cookies()).find(c => c.name === 'poii_theme'), `${path}: nothing kept`).toBeUndefined();
+  }
+});
+
+// Sign-in ends with its own small switch (owner decision 19): with JavaScript off it keeps the address and its next.
+test('without JavaScript, the theme switch at the end of the sign-in page works and keeps the address and its next', async ({ page, context }) => {
+  const html = page.locator('html');
+  const choice = (name: string) => page.getByTestId('page-theme').getByRole('button', { name, exact: true });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/signin?next=%2Fglossary');
+  await expectWhole(page, 'Sign in');
+  await choice('Dark').click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expectWhole(page, 'Sign in, dark');
+  await expect(page).toHaveURL(/\/signin\?next=%2Fglossary$/);
+  await expect(page.locator('input[name="next"]')).toHaveValue('/glossary');
+  expect((await context.cookies()).find(c => c.name === 'poii_theme')?.value).toBe('dark');
+  await choice('Device').click();
+  await expect(html).not.toHaveAttribute('data-theme');
+  expect((await context.cookies()).find(c => c.name === 'poii_theme')).toBeUndefined();
+});
+
 // The theme switch (ADR-0023 §3 and §11): a plain form post. With JavaScript off the choice still takes hold at once,
 // because the server reads the device's cookie and writes the theme into the page's first HTML.
 test('without JavaScript, the theme switch changes the colours at once, keeps the page and its query, and is kept on this device', async ({ page, context }) => {
@@ -291,4 +333,32 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await expect(body).toHaveCSS('background-color', DARK_PAGE);
   expect(await themeCookie()).toBeUndefined();
   await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
+});
+
+// Settings (owner decision 18): one page that gathers the owner's setup pages and the theme. Without JavaScript its
+// rows are plain links, each gathered page leads back with a crumb, and its theme switch is a plain form that comes
+// back to Settings. Under local-owner the connector is off, so Assistants is not offered, as in the menu.
+test('Settings without JavaScript: the pages it gathers, a crumb back from each, and the theme switch', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/settings');
+  await expectWhole(page, 'Settings');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings');
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  await expect(nav.getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
+  const links = page.getByTestId('settings-page-link');
+  const hrefs = await links.evaluateAll(as => as.map(a => a.getAttribute('href')));
+  for (const href of ['/settings/people', '/backup', '/tokens']) expect(hrefs, `Settings leads to ${href}`).toContain(href);
+  expect(hrefs, 'the connector is off: no Assistants').not.toContain('/settings/connector');
+  for (const href of ['/settings/people', '/backup', '/tokens']) {
+    await page.goto(href);
+    await expectWhole(page, href);
+    await expect(page.getByTestId('settings-crumb').getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('href', '/settings');
+  }
+  await page.goto('/settings');
+  const dark = page.getByTestId('settings-theme').getByRole('button', { name: 'Dark', exact: true });
+  await expect(dark).toHaveAttribute('aria-pressed', 'false');
+  await dark.click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByTestId('settings-theme').getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

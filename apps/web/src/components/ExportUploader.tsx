@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { useEarlyFiles } from '@/lib/early-files';
 import { sendFile, UploadProblem, type FileLike, type UploadProgress } from '@/lib/uploader';
 import styles from './ExportUploader.module.css';
 
@@ -42,6 +43,7 @@ export function ExportUploader({ accept }: { accept: string }) {
     setRows(chosen.map(f => ({ name: f.name, size: f.size, progress: null, problem: null, done: false })));
     setStatus('');
   };
+  const input = useEarlyFiles(choose);
 
   const update = (i: number, patch: Partial<Row>) => setRows(rs => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
@@ -84,6 +86,7 @@ export function ExportUploader({ accept }: { accept: string }) {
       <input
         id="export-files"
         type="file"
+        ref={input}
         multiple
         accept={accept}
         onChange={e => choose(e.currentTarget.files)}

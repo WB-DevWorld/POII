@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { ActorView, ReadingView, RecordSummary, SourceDetail } from '@poii/contracts';
+import type { ActorView, LinkView, ReadingView, RecognitionView, RecordSummary, SourceDetail } from '@poii/contracts';
 import { addRevisionAction, deleteSourceAction, updateSourceAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -7,11 +7,13 @@ import { AiBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge } fr
 import { FileSendField } from '@/components/FileSendField';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { Recognition } from '@/components/Recognition';
-import { SourceLabels } from '@/components/SourceLabels';
+import { SourceLabels, type SourceLabelsLoaded } from '@/components/SourceLabels';
 import { SourceLinks } from '@/components/SourceLinks';
 import type { Problem, Result } from '@/lib/api';
+import { detailsFoldParam } from '@/lib/folds';
 import { FILE_ONLY_ACCEPT } from '@/lib/file-parts';
 import { whereFrom } from '@/lib/files';
+import type { linkingOf } from '@/lib/links';
 import { formatTime } from '@/lib/format';
 import { sourceKindTerms } from '@/lib/labels';
 import type { DraftSpec } from '@/lib/offline-drafts-forms';
@@ -24,8 +26,8 @@ import d from './ReaderDetails.module.css';
 // replaces an earlier record); the records that quote it, each with "Add another passage from this source"; labels; links to other sources; already in POII; versions (read one, add one, by text
 // or a file); share and archive; delete (what is lost, what stays, a reason, a check box); technical details. The
 // marks that quote it are the panel's "Marks"; a passage added to a record (`?addTo=`) is "This passage". The details
-// page still answers at its address until every link to it is moved here; its anchors (#labels, #suggested, #links,
-// #add-link, #recognition) are inside these folds, so a browser sent to one of them opens the fold that holds it.
+// page's address leads here (lib/folds.ts sourceFold); its anchors (#labels, #suggested, #links, #add-link,
+// #recognition) are inside these folds, and `?fold=` opens the fold a link means, in any browser.
 //
 // ADR-0023 §6: words first; ids, hashes and codes only under "Technical details" (and in `data-code`, ADR-0014 §1).
 // The part is plain HTML rendered on the server, opened by a link (`?panel=details#reader-panel`); each fold is a
@@ -34,7 +36,7 @@ import d from './ReaderDetails.module.css';
 // The labels on the controls are the details page's own, unchanged (choice 22).
 
 export function ReaderDetails({
-  view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft, citing, addPassageHref, facts, technical,
+  view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft, citing, addPassageHref, loaded, facts, technical,
 }: {
   view: Pick<ReadingView, 'source' | 'revision'>;
   /** The source's versions, newest first; null when the list could not be loaded. */
@@ -58,6 +60,8 @@ export function ReaderDetails({
   citing: Result<RecordSummary[]> | null;
   /** The Reader at this version, picking a passage to add to that record (`?addTo=`, "This passage"). */
   addPassageHref: (recordId: string) => string;
+  /** What the Reader's context already holds for the labels, links and "already in POII" folds; each is read there otherwise. */
+  loaded?: { labels?: SourceLabelsLoaded; links?: LinkView[]; linking?: ReturnType<typeof linkingOf>; recognition?: Result<RecognitionView> };
   /** More of what POII holds, after where it came from: for a file that is not text, its original (ADR-0025 §4). */
   facts?: ReactNode;
   /** More rows of "Technical details" (`<div><dt/><dd/></div>`): for a file, its original's SHA-256 and what read it. */
@@ -65,7 +69,8 @@ export function ReaderDetails({
 }) {
   const { source, revision } = view;
   const origin = originEntries(source.origin);
-  const linking = ['linkq', 'linkTo', 'linked'].some(key => searchParams[key] !== undefined);
+  const fold = detailsFoldParam(searchParams.fold);
+  const linking = fold === 'links' || ['linkq', 'linkTo', 'linked'].some(key => searchParams[key] !== undefined);
   const quoted = source.recordCount;
   // A change made here goes back here (lib/reading.ts readingReturn), at the version being read.
   const back = (
@@ -145,7 +150,7 @@ export function ReaderDetails({
         </div>
       </details>
 
-      <details className={d.fold} data-testid="details-write-fold">
+      <details className={d.fold} open={fold === 'write'} data-testid="details-write-fold">
         <summary>Write a record</summary>
         <div className={d.body}>{writeRecord}</div>
       </details>
@@ -184,11 +189,11 @@ export function ReaderDetails({
         </div>
       </details>
 
-      <details className={d.fold} data-testid="details-labels-fold">
+      <details className={d.fold} open={fold === 'labels'} data-testid="details-labels-fold">
         <summary>Labels</summary>
         <div className={d.body}>
           {detail ? (
-            <SourceLabels source={detail} actors={actors} folded />
+            <SourceLabels source={detail} actors={actors} folded loaded={loaded?.labels} />
           ) : (
             <p className={d.lead}>The labels could not be loaded. Reload the page to try again.</p>
           )}
@@ -198,14 +203,14 @@ export function ReaderDetails({
       <details className={d.fold} open={linking} data-testid="details-links-fold">
         <summary>Links to other sources</summary>
         <div className={d.body}>
-          <SourceLinks sourceId={source.id} searchParams={searchParams} folded />
+          <SourceLinks sourceId={source.id} searchParams={searchParams} folded links={loaded?.links} linking={loaded?.linking} />
         </div>
       </details>
 
-      <details className={d.fold} data-testid="details-recognition-fold">
+      <details className={d.fold} open={fold === 'recognition'} data-testid="details-recognition-fold">
         <summary>Already in POII</summary>
         <div className={d.body}>
-          <Recognition sourceId={source.id} revisionId={revision.isCurrent ? undefined : revision.id} folded />
+          <Recognition sourceId={source.id} revisionId={revision.isCurrent ? undefined : revision.id} folded loaded={loaded?.recognition} />
         </div>
       </details>
 

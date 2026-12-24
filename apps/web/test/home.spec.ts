@@ -522,11 +522,11 @@ test.describe('on a phone, the message box is docked at the foot of the window',
     // The box still has its name for a screen reader, though the heading is not drawn.
     await expect(page.getByRole('region', { name: 'Ask POII' })).toBeVisible();
 
-    // The end of the page: the last lines (the status line and the footer) scroll clear of the box.
+    // The end of the page: the last lines (the status line and the end of the page itself) scroll clear of the box.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const boxNow = await rect(box);
     const last = await page.evaluate(() => {
-      const ends = [document.querySelector('[data-testid="api-status"]')!, document.querySelector('[data-testid="start-other-ways"]')!, document.querySelector('footer')!, document.querySelector('main')!];
+      const ends = [document.querySelector('[data-testid="api-status"]')!, document.querySelector('[data-testid="start-other-ways"]')!, document.querySelector('main')!];
       return Math.max(...ends.map(el => el.getBoundingClientRect().bottom));
     });
     expect(last, 'the last lines of the page end above the docked box').toBeLessThanOrEqual(boxNow.top + 0.5);
@@ -535,7 +535,7 @@ test.describe('on a phone, the message box is docked at the foot of the window',
     const under = await page.evaluate(() => {
       const dock = document.querySelector<HTMLElement>('[data-testid="start-ask-poii"]')!;
       const found: string[] = [];
-      for (const el of Array.from(document.querySelectorAll<HTMLElement>('main a[href], main button, main select, main textarea, main input:not([type="hidden"]), footer a[href]'))) {
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>('main a[href], main button, main select, main textarea, main input:not([type="hidden"])'))) {
         if (dock.contains(el) || getComputedStyle(el).display === 'none' || !el.getClientRects().length) continue;
         el.focus();
         if (document.activeElement !== el) continue;

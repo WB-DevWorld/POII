@@ -192,7 +192,12 @@ test.describe('Add a revision', () => {
     const source = (await created.json()) as SourceView;
     const word = `pdfword${runId}d`;
 
-    await page.goto(`/sources/${source.id}`);
+    const openForm = async (on: Page) => {
+      await on.goto(`/sources/${source.id}/read?panel=details`);
+      await on.getByTestId('details-versions-fold').locator('summary').first().click();
+      await on.getByTestId('details-add-version').locator('summary').click();
+    };
+    await openForm(page);
     const form = page.getByRole('form', { name: 'Add revision' });
     await form.getByLabel('Note').fill('Scanned copy from the office');
     await form.locator('#rev-file').setInputFiles({ name: 'depot-plan.pdf', mimeType: 'application/pdf', buffer: pdf(word) });
@@ -202,10 +207,10 @@ test.describe('Add a revision', () => {
     await expect(problem).toContainText('"depot-plan.pdf" is a PDF, and this source is text, so a new version of it must be text too. Nothing was saved.');
     await expect(problem).toContainText('Bring the file in as a source of its own under "Add a source", or copy its text and paste it here.');
     await expect(form.getByLabel('Note')).toHaveValue('Scanned copy from the office');
-    await expect(page).toHaveURL(new RegExp(`/sources/${source.id}$`));
+    await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read\\?panel=details$`));
 
     await withoutScripts(browser, baseURL, async plain => {
-      await plain.goto(`/sources/${source.id}`);
+      await openForm(plain);
       const plainForm = plain.getByRole('form', { name: 'Add revision' });
       await plainForm.locator('#rev-file').setInputFiles({ name: 'depot-plan.txt', mimeType: 'text/plain', buffer: pdf(word) });
       await plainForm.getByRole('button', { name: 'Add revision', exact: true }).click();
@@ -221,7 +226,7 @@ test.describe('Add a revision', () => {
     const second = `Depot plan ${runId}\nThe depot opens at 06:30.\n`;
     await form.locator('#rev-file').setInputFiles({ name: 'depot-plan.md', mimeType: 'text/markdown', buffer: Buffer.from(second) });
     await form.getByRole('button', { name: 'Add revision', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/sources/${source.id}\\?notice=revision$`), AFTER_SEND);
+    await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read\\?panel=details&notice=revision#reader-panel$`), AFTER_SEND);
     const revised = await sourceDetail(request, source.id);
     expect(revised.revisions).toHaveLength(2);
     expect(revised.currentRevision.contentText).toBe(second);

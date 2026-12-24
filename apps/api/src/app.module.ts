@@ -20,6 +20,14 @@ import { AgentInstructionsController } from './modules/exports/agent-instruction
 import { AgentInstructionsService } from './modules/exports/agent-instructions.service.js'; // #19
 import { KnownByController } from './modules/exports/known-by.controller.js'; // ADR-0015 §3, "Do your AI tools know?"
 import { KnownByService } from './modules/exports/known-by.service.js';
+import { FrameController } from './modules/frame/frame.controller.js'; // owner's page budget, 21 Dec 2026
+import { HomeController } from './modules/home/home.controller.js'; // owner's page budget: Home in one call
+import { FilesPageController } from './modules/organise/files-page.controller.js'; // owner's page budget: Files and folders in one call
+import { ReaderController } from './modules/sources/reader.controller.js'; // owner's page budget: the Reader's context in one call
+import { LabelPageController } from './modules/labels/label-page.controller.js'; // owner's page budget: a label's page in one call
+import { ProjectPageController } from './modules/organise/project-page.controller.js'; // owner's page budget: a project's page in one call
+import { RecordPageController } from './modules/records/record-page.controller.js'; // owner's page budget: a record's page in one call
+import { PicturePageController } from './modules/views/picture-page.controller.js'; // owner's page budget: the current picture in one call
 import { IdentityController } from './modules/identity/identity.controller.js';
 import { IdentityService } from './modules/identity/identity.service.js';
 import { RecordsController } from './modules/records/records.controller.js';
@@ -30,10 +38,10 @@ import { SearchService } from './modules/search/search.service.js';
 import { SourcesController } from './modules/sources/sources.controller.js';
 import { SourcesService } from './modules/sources/sources.service.js';
 import { OriginalsService } from './modules/sources/originals.service.js'; // ADR-0023 §8
+import { RevisionFromOriginalService } from './modules/sources/revision-from-original.service.js'; // ADR-0023 §8
 import { FilesController } from './modules/sources/files.controller.js'; // ADR-0025 files that are not text
 import { FilesService } from './modules/sources/files.service.js';
 import { ReadAgainService } from './modules/sources/read-again.service.js'; // ADR-0025 §5 read again
-import { RevisionFromOriginalService } from './modules/sources/revision-from-original.service.js'; // ADR-0023 §8
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 import { RecognitionService } from './modules/sources/recognition.service.js';
 import { LinksController } from './modules/sources/links.controller.js'; // ADR-0015 §6 level 7
@@ -108,11 +116,6 @@ import { ShareLinksService } from './modules/sharing/share-links.service.js';
 // ADR-0015 §13 connector: only while POII_CONNECTOR_ENABLED=true; otherwise none of its routes exists (404).
 import { ConnectorController, ConnectorMcpController, ConnectorWellKnownController } from './modules/connector/connector.controller.js';
 import { ConnectorService } from './modules/connector/connector.service.js';
-// ADR-0026 saving chats from connected tools: only while POII_CAPTURE_ENABLED=true; otherwise none of its routes exists (404).
-import { CAPTURE_MESSAGES_PATH, captureBodyLimit } from './modules/connector/capture-body.js';
-import { CaptureController } from './modules/connector/capture.controller.js';
-import { CaptureService } from './modules/connector/capture.service.js';
-import { CaptureSettler } from './modules/connector/capture-settler.js';
 import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
 import { ChatsService } from './modules/chats/chats.service.js';
 
@@ -139,7 +142,6 @@ export function createPorts(settings: Settings, db: Db): Ports {
 
 export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl), ports: Ports = createPorts(settings, db)) {
   const connector = settings.connector !== null; // ADR-0015 §13
-  const capture = settings.capture !== null; // ADR-0026
   @Module({
     controllers: [
       HealthController, IdentityController, SourcesController, RecordsController, ViewsController, QuestionsController, ChangesController, SearchController,
@@ -163,8 +165,8 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       PeopleController, InvitationsController, // ADR-0016 slice 1
       ShareLinksController, SharedController, // ADR-0016 slice 2
       ChatsController, // ADR-0020 Ask POII
+      FrameController, HomeController, FilesPageController, ReaderController, LabelPageController, ProjectPageController, RecordPageController, PicturePageController, // the frame, Home, Files and folders, the Reader, a label's, a project's and a record's page and the picture in one call each
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
-      ...(capture ? [CaptureController] : []), // ADR-0026
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -202,7 +204,6 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ShareLinksService, // ADR-0016 slice 2
       ChatsService, // ADR-0020 Ask POII
       ...(connector ? [ConnectorService] : []), // ADR-0015 §13
-      ...(capture ? [CaptureService, CaptureSettler] : []), // ADR-0026
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],
@@ -228,8 +229,6 @@ export function configureHttpApp(app: INestApplication, ports: Ports): void {
   // #14 auth and tokens
   const signin = signInAdapter(ports);
   if (signin) http.use(AUTH_BASE_PATH, ...signin.httpHandlers());
-  // ADR-0026 §9: the capture route reads at most 2 MB, refused before parsing (413 capture_request_too_large).
-  http.use(CAPTURE_MESSAGES_PATH, captureBodyLimit());
   http.useBodyParser('json', { limit: JSON_BODY_LIMIT });
   // ADR-0017: upload parts arrive as raw bytes (at most POII_UPLOAD_CHUNK_BYTES, 32 MiB at the very most).
   http.useBodyParser('raw', { type: 'application/octet-stream', limit: UPLOAD_PART_BODY_LIMIT });

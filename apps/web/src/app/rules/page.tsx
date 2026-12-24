@@ -1,15 +1,15 @@
 import type { Metadata } from 'next';
-import type { FolderView, ImportBatchView, LabelView, ProjectView, RuleView } from '@poii/contracts';
+import type { FolderView, ImportBatchView, LabelView, RuleView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { meTry } from '@/lib/me';
-import { foldersByProject } from '@/lib/folders';
+import { foldersAndProjects } from '@/lib/folders';
 import { apiTry, query } from '@/lib/api';
 import { folderChoices, idOrUndefined, pathText } from '@/lib/files';
 import { formatDay } from '@/lib/format';
 import {
-  LABEL_LIMIT, actionParts, andList, appliedItems, conditionParts, exportProjectText, knownExportProjects, topicChoices, type Part, type RuleNames,
+  LABEL_CHOICES, actionParts, labelChoicesPath, andList, appliedItems, conditionParts, exportProjectText, knownExportProjects, topicChoices, type Part, type RuleNames,
 } from '@/lib/labelling';
 import { codeTitle, labelKindTerms, labelOf, ruleActionTerms, ruleConditionTerms, sourceKindTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
@@ -47,26 +47,33 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
   const sp = await searchParams;
   const undoId = idOrUndefined(first(sp.undo));
   const removeId = idOrUndefined(first(sp.remove));
+  // "Find a label" for the new rule: the list offers the most used; words narrow it to the labels they name.
+  const labelq = (first(sp.labelq) ?? '').trim().slice(0, 200);
 
-  const [rulesResult, projectsResult, foldersResult, labelsResult, meResult, batchesResult] = await Promise.all([
+  const [rulesResult, places, labelsResult, meResult, batchesResult] = await Promise.all([
     apiTry<RuleView[]>('/v1/rules'),
-    apiTry<ProjectView[]>('/v1/projects'),
-    // Every folder of the projects in use, in one call (project API rules: no call per project).
-    foldersByProject(),
-    apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT })}`),
+    // Every folder of the projects in use and the projects, in one call (project API rules: no call per project).
+    foldersAndProjects(),
+    // With the labels the rules add (archived or merged ones too), so they are named without a second call.
+    apiTry<LabelView[]>(labelChoicesPath(labelq || undefined, 'ancestors,rules')),
     meTry(),
     apiTry<ImportBatchView[]>('/v1/import-batches'),
   ]);
   const rules = rulesResult.ok ? rulesResult.data : [];
+  const projectsResult = places.projects;
+  const foldersResult = places.folders;
   const projects = projectsResult.ok ? projectsResult.data : [];
-  const labels = labelsResult.ok ? labelsResult.data : [];
+  const allLabels = labelsResult.ok ? labelsResult.data : [];
+  // What a new rule can add: not the archived or merged labels that come along because a rule names them.
+  const labels = allLabels.filter(l => !l.archivedAt && !l.mergedIntoLabelId);
   const canConfirm = meResult.ok ? meResult.data.capabilities.canConfirm : true;
   const allFolders = foldersResult.ok ? foldersResult.data : new Map<string, FolderView[]>();
   const foldersOf = new Map<string, FolderView[]>(projects.map(p => [p.id, allFolders.get(p.id) ?? []]));
   // Rules may name a label that is archived or merged now, or a project that is archived: look those up by id.
-  const missingLabels = [...new Set(rules.map(r => r.action.labelId).filter((v): v is string => !!v && !labels.some(l => l.id === v)))];
-  const extraLabels = (await Promise.all(missingLabels.map(lid => apiTry<LabelView>(`/v1/labels/${lid}`)))).flatMap(r => (r.ok ? [r.data] : []));
-  const names: RuleNames = { projects, folders: [...foldersOf.values()].flat(), labels: [...labels, ...extraLabels] };
+  const missingLabels = [...new Set(rules.map(r => r.action.labelId).filter((v): v is string => !!v && !allLabels.some(l => l.id === v)))];
+  const extraResult = missingLabels.length ? await apiTry<LabelView[]>(`/v1/labels${query({ ids: missingLabels.slice(0, 200).join(',') })}`) : null;
+  const extraLabels = extraResult?.ok ? extraResult.data : [];
+  const names: RuleNames = { projects, folders: [...foldersOf.values()].flat(), labels: [...allLabels, ...extraLabels] };
   const topics = topicChoices(labels);
 
   return (
@@ -115,6 +122,19 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
           </h2>
           {!projectsResult.ok ? <ProblemNotice problem={projectsResult.problem} title="The projects could not be shown." /> : null}
           {!labelsResult.ok ? <ProblemNotice problem={labelsResult.problem} title="The labels could not be shown." /> : null}
+          {allLabels.length >= LABEL_CHOICES || labelq ? (
+            <form method="get" action="/rules#new-rule" className={s.form} role="search" aria-label="Find a label for the rule" data-testid="rule-label-find">
+              <label htmlFor="rule-labelq">Find a label for the rule</label>
+              <input id="rule-labelq" name="labelq" defaultValue={labelq} maxLength={200} autoComplete="off" aria-describedby="rule-labelq-hint" />
+              <button type="submit" className="secondary">Find</button>
+              <p id="rule-labelq-hint" className={s.hint}>
+                {labelq
+                  ? `The label list below shows those matching “${labelq}”. `
+                  : `The label list below shows the ${LABEL_CHOICES} most used. `}
+                {labelq ? <a href="/rules#new-rule">Show the most used</a> : 'Type words of another label to find it.'}
+              </p>
+            </form>
+          ) : null}
           <ActionForm action={createRuleAction} aria-label="New rule" className={s.form}>
             <label htmlFor="rule-name">Name</label>
             <input id="rule-name" name="name" required maxLength={200} autoComplete="off" placeholder="Invoices to Bills" />

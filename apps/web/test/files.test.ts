@@ -158,5 +158,5 @@ test('the folded sources list (ADR-0023 §5): which sources, and the record a so
   assert.equal(browseQuery({ archived: shownArchived({}) }), '/v1/browse?archived=active&limit=50');
   assert.equal(browseQuery({ archived: 'all' }), '/v1/browse?archived=all&limit=50');
   assert.equal(openHref(R, {}), `/sources/${R}/read`);
-  assert.equal(openHref(R, { addTo: R }), `/sources/${R}?addTo=${R}#add-evidence`);
+  assert.equal(openHref(R, { addTo: R }), `/sources/${R}/read?addTo=${R}#add-evidence`);
 });

@@ -52,8 +52,7 @@ test('a document reads with its marks in place; a mark opens a card that says wh
   });
   await post(request, `/v1/records/${successor.id}/confirm`, {}, 200);
 
-  await page.goto(`/sources/${source.id}`);
-  await page.getByTestId('read-source').click();
+  await page.goto(`/sources/${source.id}/read`);
   await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Reading ${runId}`);
   await expect(page.getByTestId('reader-lead')).toContainText('A document brought in on');

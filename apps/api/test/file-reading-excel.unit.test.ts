@@ -51,6 +51,15 @@ test('Excel: a formula is never worked out; one with no stored value reads "[not
   assert.equal(result.text, `2\t${NOT_CALCULATED}\t9`);
 });
 
+test('Excel: a formula with an empty value, as some programs write one not worked out, reads "[not calculated]" (§1)', async () => {
+  const empty = (ref: string, attrs = '') => `<c r="${ref}"${attrs}><f>A1*2</f><v></v></c>`;
+  const result = await extractXlsx(
+    xlsx({ sheets: [{ name: 'Sums', rows: xrow(1, xc('A1', '2'), empty('B1'), empty('C1', ' t="n"'), empty('D1', ' t="str"'), '<c r="E1"><f>A1*3</f><v/></c>') }] }),
+  );
+  // D1's stored result is text, and empty: an empty field, not a formula left out.
+  assert.equal(result.text, `2\t${NOT_CALCULATED}\t${NOT_CALCULATED}\t\t${NOT_CALCULATED}`);
+});
+
 test('Excel: dates as ISO dates, in the 1900 and the 1904 date systems; anything else as stored', async () => {
   assert.equal(serialDate('1', false), '1900-01-01');
   assert.equal(serialDate('59', false), '1900-02-28');

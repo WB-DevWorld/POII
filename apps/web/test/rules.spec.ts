@@ -54,7 +54,8 @@ test.describe.configure({ mode: 'serial' });
 
 test('a rule files and labels what it matches and every new source; undo asks first and takes out exactly what it did', async ({ page }) => {
   const s = await seed();
-  await page.goto('/rules');
+  // The label list offers the 100 most used; the new tag is found by its name ("Find a label", owner's page budget).
+  await page.goto(`/rules?labelq=${encodeURIComponent(tagName)}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Rules');
 
   const form = page.getByTestId('new-rule');
@@ -156,7 +157,7 @@ test('run again, turn off and on, and delete after a confirmation', async ({ pag
 test('refusals in plain words: a rule with no condition, and a label archived meanwhile', async ({ page }) => {
   const s = await seed();
   const name = `Nothing to match (${runId})`;
-  await page.goto('/rules');
+  await page.goto(`/rules?labelq=${encodeURIComponent(tagName)}`);
   const form = page.getByTestId('new-rule');
   await form.getByLabel('Name', { exact: true }).fill(name);
   await form.getByLabel('Add a label', { exact: true }).selectOption({ label: tagName });

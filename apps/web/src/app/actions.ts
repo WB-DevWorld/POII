@@ -15,7 +15,7 @@ import type {
 } from '@poii/contracts';
 import { lifecycleStatuses, recordKinds, reviewStates, statedRoles, statementModes, timeStatuses } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
-import { apiJson, apiTry, toProblem, type Problem } from '@/lib/api';
+import { apiJson, apiJsonReply, apiTry, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
 import { idOrUndefined } from '@/lib/files';
 import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/format';
@@ -23,6 +23,8 @@ import { addFileRevision, bringInUpload, readingHref, uploadBytes } from '@/lib/
 import { KEPT_KINDS, guessMediaType, readTextUpload, uploadRefusal, uploadRefusalCode } from '@/lib/upload';
 import { recordsListReturn } from '@/lib/notices';
 import { readingReturn } from '@/lib/reading';
+import { retryKey } from '@/lib/retry-key';
+import { SESSION_COOKIE } from '@/lib/session';
 import { SAMPLE_CONVERSATION, SAMPLE_DECISION, SAMPLE_TITLE, sampleSpan } from '@/lib/sample';
 
 class InputProblem extends Error {
@@ -62,6 +64,13 @@ function int(fd: FormData, name: string, label: string): number {
   return Number(raw);
 }
 
+/** One end of the quoted passage, as the selection (or a typed position) put it in the form. */
+function passageEnd(fd: FormData, name: 'startChar' | 'endChar'): number {
+  const raw = trimmed(fd, name);
+  if (!raw) throw new InputProblem('Select the passage in the text, then press “Use current selection”.');
+  if (!/^\d+$/.test(raw)) throw new InputProblem('The position of a passage is a whole number.');
+  return Number(raw);
+}
 /** A file chosen in a form: its text, or, for a kind POII keeps as a file (ADR-0025 §1), its bytes. */
 type ChosenFile =
   | { content: string; bytes?: undefined; fileName: string; mediaType: string }
@@ -178,8 +187,11 @@ export async function createSourceAction(_state: ActionState, fd: FormData): Pro
     if (upload?.bytes) {
       // ADR-0025: a PDF, an office file, a picture: kept unchanged and read by a job, which the next page waits on. The
       // form sent it whole (up to its 64 MB limit); with JavaScript the browser sends it in parts instead.
+      // Added from a project's page: the job files it there once it has brought it in.
       const uploadId = await uploadBytes(upload.bytes, upload.fileName, upload.mediaType);
-      const jobId = await bringInUpload(uploadId, { title: trimmed(fd, 'title') || undefined, aiAllowed: fd.get('neverSendToAi') !== 'on' });
+      const jobId = await bringInUpload(uploadId, {
+        title: trimmed(fd, 'title') || undefined, aiAllowed: fd.get('neverSendToAi') !== 'on', projectId: idOrUndefined(trimmed(fd, 'projectId')),
+      });
       next = readingHref(jobId);
     } else {
       // A textarea cannot carry the clipboard's original line endings (browsers submit CRLF), so pasted text is
@@ -208,7 +220,7 @@ export async function createSourceAction(_state: ActionState, fd: FormData): Pro
       });
       // Added from a project's page: filed in that project, as its home unless the content was already in POII (an
       // existing source keeps the home it has). The source is saved either way; a filing that fails says so. A file
-      // brought in by a job above is not filed here: its source does not exist until the job has read it.
+      // brought in by a job above is filed by the job, the same way, once it has read it.
       const projectId = idOrUndefined(trimmed(fd, 'projectId'));
       let filed: 'no' | 'yes' | 'tightened' | 'failed' = 'no';
       if (projectId) {
@@ -250,16 +262,19 @@ export async function startFileBringInAction(input: {
   neverSendToAi?: boolean;
   sourceId?: string;
   note?: string;
+  /** Added from a project's page: the job files the new source there. */
+  projectId?: string;
 }): Promise<{ ok: true; href: string } | { ok: false; problem: Problem }> {
   try {
     if (!UUID.test(input.uploadId) || (input.sourceId !== undefined && !UUID.test(input.sourceId))) throw new InputProblem('Reload the page and try again.');
+    if (input.projectId !== undefined && !UUID.test(input.projectId)) throw new InputProblem('Reload the page and try again.');
     const title = (input.title ?? '').trim().slice(0, 500);
     const note = (input.note ?? '').trim().slice(0, 2000);
     if (input.sourceId) {
       const jobId = await addFileRevision(input.sourceId, input.uploadId, note || undefined);
       return { ok: true, href: readingHref(jobId, input.sourceId) };
     }
-    const jobId = await bringInUpload(input.uploadId, { title: title || undefined, aiAllowed: !input.neverSendToAi });
+    const jobId = await bringInUpload(input.uploadId, { title: title || undefined, aiAllowed: !input.neverSendToAi, projectId: input.projectId });
     return { ok: true, href: readingHref(jobId) };
   } catch (error) {
     const state = failure(error);
@@ -321,8 +336,8 @@ export async function addRevisionAction(_state: ActionState, fd: FormData): Prom
       const content = upload?.content ?? text(fd, 'content').replace(/\r\n?/g, '\n');
       if (!content.trim()) throw new InputProblem('Paste the new content or choose a file.');
       await apiJson(`/v1/sources/${id}/revisions`, { method: 'POST', body: { content, ...(note ? { note } : {}) } });
-      // From the Reader's "Details" (readPanel): back there, at the new version; else the details page.
-      next = readingReturn(fd, 'revision') ?? `/sources/${id}?notice=revision`;
+      // Back to the Reader's "Details" (readPanel), at the new version.
+      next = readingReturn(fd, 'revision') ?? `/sources/${id}/read?panel=details&notice=revision`;
     }
   } catch (error) {
     return failure(error);
@@ -341,7 +356,7 @@ export async function updateSourceAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect(readingReturn(fd, 'updated') ?? `/sources/${id}?notice=updated`);
+  redirect(readingReturn(fd, 'updated') ?? `/sources/${id}/read?panel=details&notice=updated`);
 }
 
 export async function deleteSourceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -377,9 +392,9 @@ function evidenceFrom(fd: FormData): EvidenceInput[] {
   // A span picked on the source page (or typed in).
   const sourceId = trimmed(fd, 'sourceId');
   if (sourceId && (trimmed(fd, 'startChar') || trimmed(fd, 'endChar'))) {
-    const startChar = int(fd, 'startChar', 'Start offset');
-    const endChar = int(fd, 'endChar', 'End offset');
-    if (endChar <= startChar) throw new InputProblem('Select a span first: the end offset must be after the start offset.');
+    const startChar = passageEnd(fd, 'startChar');
+    const endChar = passageEnd(fd, 'endChar');
+    if (endChar <= startChar) throw new InputProblem('Select a passage first: its end must come after its start.');
     const revisionId = trimmed(fd, 'revisionId');
     evidence.push({
       sourceId,
@@ -389,7 +404,7 @@ function evidenceFrom(fd: FormData): EvidenceInput[] {
       role: trimmed(fd, 'evidenceRole') === 'supporting' ? 'supporting' : 'primary',
     });
   }
-  if (!evidence.length) throw new InputProblem('A record needs at least one cited source span.');
+  if (!evidence.length) throw new InputProblem('Select the passage the record rests on, then press “Use current selection”.');
   return evidence;
 }
 
@@ -411,16 +426,38 @@ async function recordFieldsFrom(fd: FormData): Promise<Omit<CreateRecordRequest,
   };
 }
 
+/**
+ * A new record's Idempotency-Key: a send whose answer was lost, sent again, gets the record the first one made instead
+ * of a second one (lib/retry-key.ts; docs/quality/experience-audit.md, EA-005).
+ */
+/**
+ * Makes a record, sent with a retry key (quality audit EA-005), so a send whose answer was lost and is sent again
+ * gets the record the first made. But if that record was rejected or deleted since, the same passage marked again
+ * the same way is the person's new choice: a replayed answer naming a record that is gone or rejected is sent once
+ * more with a key that names it, and so makes a new record (and so on, a few times at most).
+ */
+async function postRecord(body: object): Promise<RecordDetail> {
+  const { cookies } = await import('next/headers');
+  const session = (await cookies()).get(SESSION_COOKIE)?.value;
+  let key = retryKey('record', session, body);
+  for (let attempt = 0; ; attempt++) {
+    const { body: record, replayed } = await apiJsonReply<RecordDetail>('/v1/records', { method: 'POST', body, idempotencyKey: key });
+    if (!replayed || attempt === 4) return record;
+    const now = await apiTry<RecordDetail>(`/v1/records/${record.id}`);
+    const gone = now.ok ? now.data.reviewState === 'rejected' : now.problem.status === 404;
+    if (!gone) return record;
+    key = retryKey('record', session, { after: record.id, body });
+  }
+}
+
 export async function createRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   let record: RecordDetail;
   try {
     const evidence = evidenceFrom(fd);
     const fields = await recordFieldsFrom(fd);
     const supersedes = trimmed(fd, 'supersedesRecordId');
-    record = await apiJson<RecordDetail>('/v1/records', {
-      method: 'POST',
-      body: { ...fields, evidence, ...(supersedes ? { supersedesRecordId: supersedes } : {}) },
-    });
+    const body = { ...fields, evidence, ...(supersedes ? { supersedesRecordId: supersedes } : {}) };
+    record = await postRecord(body);
   } catch (error) {
     return failure(error);
   }
@@ -438,8 +475,8 @@ export async function markPassageAction(_state: ActionState, fd: FormData): Prom
     const sourceId = trimmed(fd, 'sourceId');
     const revisionId = trimmed(fd, 'revisionId');
     if (!sourceId || !UUID.test(sourceId) || !revisionId || !UUID.test(revisionId)) throw new InputProblem('The passage no longer points at a source; select it again.');
-    const startChar = int(fd, 'startChar', 'Start offset');
-    const endChar = int(fd, 'endChar', 'End offset');
+    const startChar = passageEnd(fd, 'startChar');
+    const endChar = passageEnd(fd, 'endChar');
     if (endChar <= startChar) throw new InputProblem('Select a passage first.');
     const title = trimmed(fd, 'title');
     if (!title) throw new InputProblem('Give it a short title.');
@@ -449,17 +486,15 @@ export async function markPassageAction(_state: ActionState, fd: FormData): Prom
     if (statedRole === 'assistant' && !(actorId && UUID.test(actorId))) throw new InputProblem('Choose who said it.');
     const statementMode = oneOf(trimmed(fd, 'statementMode') || 'quoted', statementModes, 'statement mode');
     if (statementMode === 'ai_extracted') throw new InputProblem('"AI extracted" is reserved for AI output.');
-    record = await apiJson<RecordDetail>('/v1/records', {
-      method: 'POST',
-      body: {
-        kind: oneOf(trimmed(fd, 'kind'), recordKinds, 'kind'),
-        title,
-        statementMode,
-        statedRole,
-        ...(statedRole === 'assistant' ? { statedByActorId: actorId } : {}),
-        evidence: [{ sourceId, revisionId, startChar, endChar, role: 'primary' }],
-      },
-    });
+    const body = {
+      kind: oneOf(trimmed(fd, 'kind'), recordKinds, 'kind'),
+      title,
+      statementMode,
+      statedRole,
+      ...(statedRole === 'assistant' ? { statedByActorId: actorId } : {}),
+      evidence: [{ sourceId, revisionId, startChar, endChar, role: 'primary' }],
+    };
+    record = await postRecord(body);
   } catch (error) {
     return failure(error);
   }
@@ -525,9 +560,9 @@ export async function addEvidenceAction(_state: ActionState, fd: FormData): Prom
           : 'Open the source from the record ("Cite another passage") and try again.',
       );
     }
-    const startChar = int(fd, 'startChar', 'Start offset');
-    const endChar = int(fd, 'endChar', 'End offset');
-    if (endChar <= startChar) throw new InputProblem('Select a passage first: the end offset must be after the start offset.');
+    const startChar = passageEnd(fd, 'startChar');
+    const endChar = passageEnd(fd, 'endChar');
+    if (endChar <= startChar) throw new InputProblem('Select a passage first: its end must come after its start.');
     const revisionId = trimmed(fd, 'revisionId');
     const evidence: EvidenceInput = {
       sourceId,

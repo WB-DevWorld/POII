@@ -1,8 +1,7 @@
 // ADR-0019: AI approvals for people. The API calls them consents; on screen they are "approvals", to send and to spend,
 // never a record's approval (that reads "Confirmed by"). This file decides which approval covers a request, words an
-// approval's scope and spend, offers the choices of the approval forms and reads them, and (ADR-0021 §8) builds
-// "Approve again with organising added" for an approval that does not name organising. Pure and unit-tested
-// (test/ai-consent.test.ts, test/organise-consent.test.ts). Only types come from @poii/contracts, so the client components that use it never load the
+// approval's scope and spend, offers the choices of the approval forms and reads them. Pure and unit-tested
+// (test/ai-consent.test.ts). Only types come from @poii/contracts, so the client components that use it never load the
 // contracts' schemas; the limits (AI_CONSENT_*) are handed in by the pages and actions, which read them from there.
 import type { AiConsentView, AiProvider, AiTask, AiTier } from '@poii/contracts';
 import type { Problem } from './api';
@@ -139,26 +138,12 @@ export function raisedCeiling(spentUsd: number, estimatedCostUsd: number, oldCei
 const isProvider = (value: string): value is AiProvider => value === 'anthropic' || value === 'openai';
 const isTier = (value: string): value is AiTier => (AI_TIERS as string[]).includes(value);
 
-/** The AI tasks, in the order the contracts' `AiTask` lists them (test/organise-consent.test.ts checks it against its source). */
-export const AI_TASKS: readonly AiTask[] = ['find_decisions', 'ask', 'organise', 'work'];
-const isTask = (value: string): value is AiTask => (AI_TASKS as readonly string[]).includes(value);
-
-/** One task an approval names, at one tier; the API fills in the tier's model. */
-export type GrantTask = { task: AiTask; tier: AiTier };
-
-/** Each task and tier once, tasks in the contracts' order, then tiers from Quick to Most capable. */
-function orderedTasks(tasks: Iterable<GrantTask>): GrantTask[] {
-  const seen = new Map<string, GrantTask>();
-  for (const t of tasks) seen.set(`${t.task}:${t.tier}`, { task: t.task, tier: t.tier });
-  return [...seen.values()].sort((a, b) => AI_TASKS.indexOf(a.task) - AI_TASKS.indexOf(b.task) || AI_TIERS.indexOf(a.tier) - AI_TIERS.indexOf(b.tier));
-}
-
 /** The body of `POST /v1/ai/consents` (AiConsentGrantRequest), as this web app sends it. */
 export type GrantBody = {
   mode: ConsentMode;
   subject: { kind: 'source'; id: string } | { kind: 'workspace' };
   provider: AiProvider;
-  tasks: GrantTask[];
+  tasks: Array<{ task: 'find_decisions'; tier: AiTier }>;
   ceilingUsd: number | null;
   expiresAt?: string;
   replacesConsentId?: string;
@@ -171,16 +156,11 @@ const text = (fd: FormData, name: string): string => {
 };
 
 /**
- * Reads an approval form. `once` ("Approve and find decisions", or on the organising page "Approve this source and
- * start organising"): `sourceId`, `provider`, `tier` (the model to use now) and `keep` (models an earlier approval named,
- * kept when approving again), `ceiling`, `expiry` (hours) and `replaces`. `standing` ("Give a standing approval"):
- * `provider`, one `tier` per model it covers, `ceiling`, `expiry` and `currentPassword`, passed on as typed and never
- * trimmed, kept or shown. Every slip is explained here, before the password goes anywhere.
- *
- * ADR-0021 §8: `task` names the task `tier` and `keep` are for (finding decisions unless given). `taskTier`
- * (`<task>:<tier>`, any number) names more: the standing form's organising models, or what an earlier approval named,
- * kept when it is replaced (ADR-0019 §2: a task is covered only when an approval names it, so replacing one must not
- * drop a task it named).
+ * Reads an approval form. `once` ("Approve and find decisions"): `sourceId`, `provider`, `tier` (the model to use now)
+ * and `keep` (models an earlier approval named, kept when approving again), `ceiling`, `expiry` (hours) and
+ * `replaces`. `standing` ("Give a standing approval"): `provider`, one `tier` per model it covers, `ceiling`, `expiry`
+ * and `currentPassword`, passed on as typed and never trimmed, kept or shown. Every slip is explained here, before the
+ * password goes anywhere.
  */
 export function parseGrantForm(
   fd: FormData,
@@ -190,24 +170,16 @@ export function parseGrantForm(
 ): { ok: true; body: GrantBody } | { ok: false; message: string } {
   const provider = text(fd, 'provider');
   if (!isProvider(provider)) return { ok: false, message: 'Choose Anthropic or OpenAI.' };
-  const task = text(fd, 'task') || 'find_decisions';
-  if (!isTask(task)) return { ok: false, message: 'Reload the page and try again.' };
-  const wanted: GrantTask[] = [];
+  const tiers = new Set<AiTier>();
   for (const name of mode === 'once' ? ['tier', 'keep'] : ['tier']) {
     for (const value of fd.getAll(name)) {
       for (const tier of String(value).split(',').map(t => t.trim()).filter(Boolean)) {
         if (!isTier(tier)) return { ok: false, message: 'Choose Quick, Standard or Most capable.' };
-        wanted.push({ task, tier });
+        tiers.add(tier);
       }
     }
   }
-  for (const value of fd.getAll('taskTier')) {
-    const [named, tier, ...rest] = String(value).trim().split(':');
-    if (!named || !isTask(named) || rest.length) return { ok: false, message: 'Reload the page and try again.' };
-    if (!tier || !isTier(tier)) return { ok: false, message: 'Choose Quick, Standard or Most capable.' };
-    wanted.push({ task: named, tier });
-  }
-  if (!wanted.length) return { ok: false, message: 'Choose at least one model the approval covers.' };
+  if (!tiers.size) return { ok: false, message: 'Choose at least one model the approval covers.' };
   const ceiling = parseCeiling(text(fd, 'ceiling'), limits.maxCeilingUsd);
   if (!ceiling.ok) return ceiling;
   const hours = Number(text(fd, 'expiry') || limits.expiryHours[mode].default);
@@ -216,7 +188,7 @@ export function parseGrantForm(
     mode,
     subject: { kind: 'workspace' },
     provider,
-    tasks: orderedTasks(wanted),
+    tasks: AI_TIERS.filter(t => tiers.has(t)).map(tier => ({ task: 'find_decisions', tier })),
     ceilingUsd: ceiling.ceilingUsd,
   };
   const expiresAt = expiresAtFor(mode, hours, limits.expiryHours, now);
@@ -297,120 +269,4 @@ export function withdrawReturnPath(value: string): string {
     || /^\/sources\/[0-9a-f-]{36}\/ai$/.test(value) || /^\/ask\/[0-9a-f-]{36}$/.test(value)
     ? value
     : '/settings/ai';
-}
-
-// ----- approve again with organising added (ADR-0021 §8) -------------------------------------------------------------
-
-/** `path` with one more query parameter, after a `?` or an `&` as the path needs. */
-export const withQuery = (path: string, name: string, value: string): string =>
-  `${path}${path.includes('?') ? '&' : '?'}${encodeURIComponent(name)}=${encodeURIComponent(value)}`;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/**
- * The organising page of one source (`/ai/organise?source=<id>`) or one list (`?from=folder:<id>`, `project:<id>`,
- * `import_batch:<id>` or `view:<code>`), written the one way the page writes it; null for anything else, so a form can
- * only ever send a person back there. A withdrawal from the organising page returns there too (settings/ai/actions.ts).
- */
-export function organiseReturnPath(value: string): string | null {
-  if (!value.startsWith('/ai/organise?')) return null;
-  let url: URL;
-  try {
-    url = new URL(value, 'http://poii.invalid');
-  } catch {
-    return null;
-  }
-  if (url.pathname !== '/ai/organise' || url.hash || [...url.searchParams.keys()].length !== 1) return null;
-  const source = url.searchParams.get('source');
-  if (source !== null) return UUID.test(source) ? `/ai/organise?source=${source}` : null;
-  const from = url.searchParams.get('from') ?? '';
-  const ok = /^(?:folder|project|import_batch):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(from) || /^view:[a-z_]{1,40}$/.test(from);
-  return ok ? `/ai/organise?${new URLSearchParams({ from }).toString()}` : null;
-}
-
-/** True when the approval names `task`, at any tier. */
-export const namesTask = (consent: Pick<AiConsentView, 'tasks'>, task: AiTask): boolean => consent.tasks.some(t => t.task === task);
-
-/**
- * ADR-0021 §8: "a consent must name organise; one given before the task existed does not cover it. The page offers to
- * approve again with organise added." True for an approval `actorId` gave, in force, that could cover organising if it
- * named it (`once` for one source, or `standing` for the workspace) and does not. Never someone else's: nobody gives an
- * approval for someone else (ADR-0019 §4), the owner included. A run's own approval names organising already, and a
- * chat's never covers it.
- */
-export function mayAddOrganising(consent: AiConsentView, actorId: string | null): boolean {
-  if (!actorId || consent.grantedByActorId !== actorId || consent.state !== 'in_force' || namesTask(consent, 'organise')) return false;
-  return (consent.mode === 'once' && consent.subject.kind === 'source' && !!consent.subject.id)
-    || (consent.mode === 'standing' && consent.subject.kind === 'workspace');
-}
-
-/**
- * The approvals a page about organising offers to approve again with organising added: the person's standing ones, and
- * for one source (`sourceId`) their `once` approval of that source. For a list (`sourceId` null) only standing ones: an
- * approval of one source never covers a list.
- */
-export function organiseAgainOffers(consents: AiConsentView[], actorId: string | null, sourceId: string | null): AiConsentView[] {
-  return consents.filter(c => mayAddOrganising(c, actorId) && (c.mode === 'standing' || (!!sourceId && c.subject.id === sourceId)));
-}
-
-/** Where "Approve again with organising added" is: the approval's own page, and the organising page to return to. */
-export function organiseAgainHref(consentId: string, back?: string | null): string {
-  const path = `/settings/ai/approvals/${encodeURIComponent(consentId)}`;
-  const ret = back ? organiseReturnPath(back) : null;
-  return `${ret ? withQuery(path, 'back', ret) : path}#organise-again`;
-}
-
-/** The form of "Approve again with organising added": the approval, organising's model, the password (standing only) and where to go back to. */
-export type OrganiseAgainForm = { consentId: string; tier: AiTier; currentPassword: string; back: string | null };
-
-/** Reads the form. The password is passed on as typed, never trimmed, kept or shown; whether one is needed is the approval's mode. */
-export function parseOrganiseAgainForm(fd: FormData): { ok: true; form: OrganiseAgainForm } | { ok: false; message: string } {
-  const consentId = text(fd, 'consentId').trim();
-  if (!UUID.test(consentId)) return { ok: false, message: 'The approval is missing. Reload the page.' };
-  const tier = text(fd, 'tier').trim();
-  if (!isTier(tier)) return { ok: false, message: 'Choose Quick, Standard or Most capable.' };
-  return { ok: true, form: { consentId, tier, currentPassword: text(fd, 'currentPassword'), back: organiseReturnPath(text(fd, 'back')) } };
-}
-
-/**
- * ADR-0021 §8, "approve again with organising added": a NEW approval with exactly the terms of `consent` (its provider,
- * its subject, every task at every tier it names, its own spending limit and its end) plus organising at `tier`,
- * replacing it (`replacesConsentId`). The old approval is never changed: the API ends it as "Replaced" in the same
- * transaction, and it stays listed with what it spent. The API fills in each tier's model as it is set now, and the
- * prices in force. A standing approval needs the password entered again, as when it was given (ADR-0019 §4); `once`
- * needs none. The new approval counts its own spending from nothing, against the same limit.
- */
-export function organiseAddedBody(
-  consent: Pick<AiConsentView, 'id' | 'mode' | 'state' | 'subject' | 'provider' | 'tasks' | 'ceilingUsd' | 'expiresAt'>,
-  tier: AiTier,
-  currentPassword = '',
-): { ok: true; body: GrantBody } | { ok: false; message: string } {
-  if (consent.state !== 'in_force') return { ok: false, message: 'This approval is no longer in force, so it cannot be approved again. Give a new one instead. Nothing was changed.' };
-  if (namesTask(consent, 'organise')) return { ok: false, message: 'This approval names organising already. Nothing was changed.' };
-  const subject: GrantBody['subject'] | null = consent.mode === 'once'
-    ? consent.subject.kind === 'source' && consent.subject.id ? { kind: 'source', id: consent.subject.id } : null
-    : consent.subject.kind === 'workspace' ? { kind: 'workspace' } : null;
-  if (!subject) return { ok: false, message: 'Only an approval for one source, or a standing approval, can be approved again with organising added. Nothing was changed.' };
-  const body: GrantBody = {
-    mode: consent.mode,
-    subject,
-    provider: consent.provider,
-    tasks: orderedTasks([...consent.tasks, { task: 'organise', tier }]),
-    ceilingUsd: consent.ceilingUsd,
-    expiresAt: consent.expiresAt,
-    replacesConsentId: consent.id,
-  };
-  if (consent.mode === 'standing') {
-    if (!currentPassword) return { ok: false, message: 'Enter your password: a standing approval needs it again.' };
-    if (currentPassword.length > 128) return { ok: false, message: 'That is not your password: a password has at most 128 characters.' };
-    body.currentPassword = currentPassword;
-  }
-  return { ok: true, body };
-}
-
-/** The message after approving again: "Approved again with organising added: ... The earlier approval is replaced." */
-export function organiseAddedWords(consent: Pick<AiConsentView, 'provider' | 'tasks' | 'expiresAt' | 'ceilingUsd' | 'subject'>): string {
-  const limit = consent.ceilingUsd === null ? 'no limit of its own' : `a limit of ${formatUsd(consent.ceilingUsd)}`;
-  return `Approved again with organising added: ${consentSubjectWords(consent.subject)} with ${providerLabel(consent.provider)}, ` +
-    `${consentModelsWords(consent.tasks)}, with ${limit}, until ${formatTime(consent.expiresAt)}. The earlier approval is replaced and stays listed with what it spent.`;
 }

@@ -10,7 +10,8 @@ import { expect, test } from './security-guard';
 // - "Where you stopped": what the person opened last, where they were (GET /v1/me/recent); their own chats by when
 //   each was last used (order=last_used); the records they worked on (GET /v1/changes?mine=1); the export they are
 //   going through at the step where they stopped, dated by when they last chose in it (lastDecidedAt); newest first,
-//   the words leading (§6), each a plain link that works without JavaScript;
+//   the words leading (§6), then how far the person got (owner decision 24), each a plain link that works without
+//   JavaScript;
 // - "Since your last visit": an export read since then, counted and listed;
 // - both lists in the light and the dark theme, on a computer and on a phone, with axe and the layout rules.
 // The order of Home and the rows of files: home.spec.ts. The first visit and an empty workspace: start-picture.spec.ts.
@@ -128,6 +129,17 @@ test.describe('where you stopped', () => {
     const fileRow = stopped.getByRole('link', { name: new RegExp(escapeRegExp(file.title)) });
     await expect(fileRow).toHaveAttribute('href', `/sources/${file.id}/read?start=${file.start}&end=${file.end}#span`);
     await expect(fileRow.locator('> span').first()).toHaveText(file.title);
+    // How far the person got: the second of its two passages ("Notes", then the line with the passage they picked).
+    await expect(fileRow.getByTestId('home-row-reached')).toHaveText('Passage 2 of 2');
+    // It is drawn where it is read: under the title, above where the file is filed, and the tile keeps its width.
+    {
+      const title = (await fileRow.locator('> span').first().boundingBox())!;
+      const reached = (await fileRow.getByTestId('home-row-reached').boundingBox())!;
+      const meta = (await fileRow.getByTestId('start-row-meta').boundingBox())!;
+      expect(reached.y, 'the sentence is under the title').toBeGreaterThanOrEqual(title.y + title.height - 1);
+      expect(reached.y + reached.height, 'the sentence is above where the file is').toBeLessThanOrEqual(meta.y + 1);
+      expect(title.x, 'the title starts beside the 40 px tile, not further in').toBeLessThan(reached.x + 80);
+    }
     await expect(fileRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^Not in a folder yet · opened ${DAY_WORDS}$`));
     await expect(fileRow.getByTestId('home-row-origin')).toHaveText(sourceKindTerms.paste.label);
     await expect(fileRow.getByTestId('home-row-waiting')).toHaveText('1 awaiting review');
@@ -137,6 +149,7 @@ test.describe('where you stopped', () => {
     await expect(exportRow).toHaveAttribute('href', `/imports/library/${batch.id}?decision=undecided`);
     await expect(exportRow.locator('> span').first()).toHaveText(exportName);
     await expect(exportRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^1 of 2 still to choose · worked on ${DAY_WORDS}$`));
+    await expect(exportRow.getByTestId('home-row-reached'), 'an export says how far it has come in its own words').toHaveCount(0);
     await expect(exportRow.getByTestId('home-row-state')).toHaveText(importDecisionTerms.undecided.label);
     await expect(exportRow.getByTestId('home-row-state')).toHaveAttribute('data-code', 'undecided');
 
@@ -144,6 +157,7 @@ test.describe('where you stopped', () => {
     const chatRow = stopped.getByRole('link', { name: new RegExp(escapeRegExp(question)) });
     await expect(chatRow).toHaveAttribute('href', `/ask/${chatId}`);
     await expect(chatRow.locator('> span').first()).toHaveText(question);
+    await expect(chatRow.getByTestId('home-row-reached')).toHaveText('Question 1 in this chat');
     await expect(chatRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^Not in a folder yet · last used ${DAY_WORDS}$`));
     await expect(chatRow.getByTestId('home-row-origin')).toHaveText(sourceKindTerms.chat.label);
     await expect(chatRow.getByTestId('home-row-origin')).toHaveAttribute('data-code', 'chat');
@@ -152,6 +166,7 @@ test.describe('where you stopped', () => {
     const recordRow = stopped.getByRole('link', { name: new RegExp(escapeRegExp(decision.title)) });
     await expect(recordRow).toHaveAttribute('href', `/records/${decision.id}`);
     await expect(recordRow.locator('> span').first()).toHaveText(decision.title);
+    await expect(recordRow.getByTestId('home-row-reached'), 'a record has no place to stop in').toHaveCount(0);
     await expect(recordRow.getByTestId('start-row-meta')).toHaveText(new RegExp(`^Not in a folder yet · worked on ${DAY_WORDS}$`));
     await expect(recordRow.getByTestId('home-row-state')).toHaveText(changeKindTerms.create!.label);
     await expect(recordRow.getByTestId('home-row-state')).toHaveAttribute('data-code', 'create');
@@ -175,6 +190,7 @@ test.describe('where you stopped', () => {
     await expect(opened).toHaveAttribute('data-kind', 'record');
     await expect(opened.getByTestId('start-row-meta')).toHaveText(new RegExp(`^Not in a folder yet · opened ${DAY_WORDS}$`));
     await expect(opened.getByTestId('home-row-state')).toHaveAttribute('data-code', 'decision');
+    await expect(opened.getByTestId('home-row-reached')).toHaveCount(0);
     await expect(page.getByTestId('start-continue').getByRole('link', { name: new RegExp(escapeRegExp(decision.title)) })).toHaveCount(1);
 
     await checkBothThemes(page, 'on a computer');
@@ -199,6 +215,8 @@ test.describe('where you stopped', () => {
       await page.goto('/home');
       const stopped = page.getByTestId('start-continue');
       await expect(stopped.getByRole('link', { name: new RegExp(file.title) })).toBeVisible();
+      // Opened at its top: no position, so it was opened at the start.
+      await expect(stopped.getByRole('link', { name: new RegExp(file.title) }).getByTestId('home-row-reached')).toHaveText('Opened at the start');
       await expect(stopped.getByRole('link', { name: new RegExp(`Who drives the van on Mondays \\(${runId}\\)`) })).toBeVisible();
       await checkBothThemes(page, 'on a phone');
     } finally {
@@ -211,6 +229,9 @@ test.describe('where you stopped', () => {
       await page.goto('/home');
       const stopped = page.getByTestId('start-continue');
       await expect(stopped.getByTestId('home-stopped-covers')).toBeVisible();
+      // Said by the server: the sentence needs no script.
+      await expect(stopped.getByRole('link', { name: new RegExp(`Who drives the van on Mondays \\(${runId}\\)`) }).getByTestId('home-row-reached'))
+        .toHaveText('Question 1 in this chat');
       await stopped.getByRole('link', { name: new RegExp(`Who drives the van on Mondays \\(${runId}\\)`) }).click();
       await expect(page).toHaveURL(new RegExp(`/ask/${chatId}`));
       await page.goto('/home');

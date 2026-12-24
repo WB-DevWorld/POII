@@ -1,12 +1,11 @@
-import type { ImportReviewView, OrganisePending, SuggestionView } from '@poii/contracts';
+import type { ImportReviewView, SuggestionView } from '@poii/contracts';
 import { reviewedAction } from '@/app/imports/library/actions';
 import { decideSuggestionsAction } from '@/app/suggestions/actions';
 import { apiTry } from '@/lib/api';
 import { plural } from '@/lib/labelling';
-import { pendingApiPath } from '@/lib/organise-pending';
+import { readerFoldHref } from '@/lib/folds';
 import { decisionRef } from '@/lib/suggestions';
 import { ActionForm, SubmitButton } from './ActionForm';
-import { OrganiseLink } from './OrganiseLink';
 import { SuggestionList } from './Suggestions';
 import s from './ReviewBar.module.css';
 
@@ -29,21 +28,8 @@ type Waiting = {
 // ADR-0021 §10: the conversation's organising suggestions, dashed, in a disclosure that opens without JavaScript,
 // and "Confirm all N for this conversation" beside "Done with this one": it confirms the ones loaded when the page was
 // drawn (their ids are in the form), nothing that arrived later. The bar lists the first few, so the page stays light.
-// With `organise` (someone who may propose, AI on, the source not never-send), "Suggest labels and folders" for this item
-// (ADR-0021 §10): a link to the organising page asking every time, which sends nothing until a person presses Send there.
-// Before it, the review queue's count (ADR-0021 §2): how many sources this batch brought in have passages not organised
-// yet (GET /v1/ai/organise/pending, the batch as a run reads it). The API counts a list, not one source, so the count is
-// the batch's; none when it cannot be read.
-export async function ReviewBar({ batchId, sourceId, suggestions, organise = false }: {
-  batchId: string;
-  sourceId: string;
-  suggestions?: Waiting;
-  organise?: boolean;
-}) {
-  const [review, pending] = await Promise.all([
-    apiTry<ImportReviewView>(`/v1/import-batches/${batchId}/review`),
-    organise ? apiTry<OrganisePending>(pendingApiPath({ kind: 'import_batch', id: batchId })) : null,
-  ]);
+export async function ReviewBar({ batchId, sourceId, suggestions }: { batchId: string; sourceId: string; suggestions?: Waiting }) {
+  const review = await apiTry<ImportReviewView>(`/v1/import-batches/${batchId}/review`);
   if (!review.ok) return null;
   const { total, reviewed, next } = review.data;
   const current = next && next.sourceId === sourceId ? next : null;
@@ -84,16 +70,6 @@ export async function ReviewBar({ batchId, sourceId, suggestions, organise = fal
         )}
         <a href={`/imports/library/${batchId}`}>Back to the batch</a>
       </div>
-      {organise ? (
-        <OrganiseLink
-          to={{ source: sourceId, askEveryTime: true }}
-          across
-          pending={pending?.ok ? { counts: pending.data, place: { kind: 'import_batch' } } : null}
-          testId="review-organise"
-        >
-          Suggest labels and folders
-        </OrganiseLink>
-      ) : null}
       {suggestions && waiting.length ? (
         <details className={s.suggested} data-testid="review-suggestions">
           <summary>
@@ -112,7 +88,7 @@ export async function ReviewBar({ batchId, sourceId, suggestions, organise = fal
           />
           {suggestions.total > LISTED ? (
             <p className={s.more}>
-              <a href={`/sources/${sourceId}#suggested`}>All {suggestions.total} on the source’s page</a>
+              <a href={readerFoldHref(sourceId, 'labels', {}, 'suggested')}>All {suggestions.total} on the source’s page</a>
             </p>
           ) : null}
         </details>

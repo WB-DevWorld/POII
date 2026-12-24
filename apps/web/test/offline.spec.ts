@@ -548,7 +548,8 @@ test('a deleted item leaves the device: at once when deleted here, and when POII
   await expect(page.getByTestId('offline-list-item')).toHaveCount(2);
 
   // Deleted on this device: the page the deletion leads to has the worker check at once.
-  await page.goto(`/sources/${here.sourceId}`);
+  await page.goto(`/sources/${here.sourceId}/read?panel=details`);
+  await page.getByTestId('details-delete-fold').locator('summary').click();
   await page.getByLabel('I understand that derived evidence becomes unavailable').check();
   await page.getByRole('button', { name: 'Delete source' }).click();
   await expect(page).toHaveURL(/\/files\?notice=deleted$/);

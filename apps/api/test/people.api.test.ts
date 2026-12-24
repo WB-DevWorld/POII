@@ -230,7 +230,7 @@ describe('people and invitations under local-signin (integration)', { skip: skip
     // counts the web app reporting what failed for the viewer: both add to counts on /metrics and change nothing in the
     // workspace (ADR-0015 Targets).
     const ownOrReadOnly = new Set([
-      'PATCH /v1/me/settings', 'POST /v1/me/visit', 'DELETE /v1/me/recent', 'POST /v1/exports/context-pack', 'POST /v1/exports/agent-instructions',
+      'PATCH /v1/me/settings', 'POST /v1/me/visit', 'POST /v1/frame', 'DELETE /v1/me/recent', 'POST /v1/exports/context-pack', 'POST /v1/exports/agent-instructions',
       'POST /v1/imports/conversations/preview', 'POST /v1/page-timing', 'POST /v1/web-errors',
     ]);
     const writes = declaredRoutes(api).filter(r => r.method !== 'GET' && !r.template.startsWith(PUBLIC_INVITATION_PREFIX));

@@ -1,9 +1,7 @@
 'use client';
 
 // ADR-0019 §4: the owner's form for a standing approval: the provider, the models it covers for each task, an optional
-// spending limit of its own, when it ends, and the password entered again. ADR-0021 §8: organising is a task of its own,
-// covered only when one of its models is ticked; none is ticked unless the owner ticks it (default, owner to confirm).
-// The same pattern as CapChangeForm: a native
+// spending limit of its own, when it ends, and the password entered again. The same pattern as CapChangeForm: a native
 // form bound to a server action, so it works without JavaScript; with it, it submits in a transition, so the choices
 // stay after a refusal. The password field never gets a value from the page: it is empty whenever the page is drawn,
 // and emptied after every answer.
@@ -19,8 +17,6 @@ export type StandingTier = { tier: AiTier; label: string; isDefault: boolean };
 
 type Props = {
   tiers: StandingTier[];
-  /** ADR-0021 §8: organising's models, each sent as `organise:<tier>`; none ticked unless the owner ticks one. */
-  organiseTiers: StandingTier[];
   expiry: ExpiryChoice[];
   defaultProvider: string;
   /** "$1,000.00" */
@@ -29,7 +25,7 @@ type Props = {
   pricesAsOf: string;
 };
 
-export function StandingForm({ tiers, organiseTiers, expiry, defaultProvider, maxCeiling, pricesAsOf }: Props) {
+export function StandingForm({ tiers, expiry, defaultProvider, maxCeiling, pricesAsOf }: Props) {
   const [state, action, pending] = useActionState<ActionState, FormData>(grantStandingAction, null);
   const secret = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -45,11 +41,10 @@ export function StandingForm({ tiers, organiseTiers, expiry, defaultProvider, ma
     <div className="card" data-testid="standing-grant" id="standing">
       <h3>Give a standing approval</h3>
       <p className="hint">
-        A standing approval lets POII find decisions, or organise, in any source of this workspace without asking you each time,
-        within the scope below, until it ends or you withdraw it. It covers each task only at the models ticked for it. Only your own
-        requests use it, it never starts anything by itself, and each reply shows exactly what was sent. It confirms nothing, and
-        material marked never send to AI is never sent. A new one for the same provider replaces the one in force. It names the
-        models and the {pricesAsOf}; a change to either makes POII ask again.
+        A standing approval lets POII find decisions in any source of this workspace without asking you each time, within the scope
+        below, until it ends or you withdraw it. Only your own requests use it, and each reply shows exactly what was sent. It
+        confirms nothing, and material marked never send to AI is never sent. A new one for the same provider replaces the one in
+        force. It names the models and the {pricesAsOf}; a change to either makes POII ask again.
       </p>
       {state && !state.ok ? (
         <div className="notice danger break" role="alert" data-testid="problem" data-code={state.problem.code}>
@@ -81,20 +76,6 @@ export function StandingForm({ tiers, organiseTiers, expiry, defaultProvider, ma
               </label>
             ))}
           </div>
-        </fieldset>
-        <fieldset aria-describedby="standing-organise-hint">
-          <legend>Organising with (optional)</legend>
-          <div className="checks">
-            {organiseTiers.map(t => (
-              <label className="check" key={t.tier}>
-                <input type="checkbox" name="taskTier" value={`organise:${t.tier}`} defaultChecked={t.isDefault} /> {t.label}
-              </label>
-            ))}
-          </div>
-          <p className="hint" id="standing-organise-hint">
-            Organising sends a source&apos;s passages with the names of up to 500 labels and 200 projects and folders of this workspace,
-            never a name withheld as never send to AI. It runs only when a person asks for it.
-          </p>
         </fieldset>
         <label htmlFor="standing-ceiling">Its own spending limit, in US dollars (optional)</label>
         <input id="standing-ceiling" name="ceiling" inputMode="decimal" autoComplete="off" maxLength={12} aria-describedby="standing-ceiling-hint" />

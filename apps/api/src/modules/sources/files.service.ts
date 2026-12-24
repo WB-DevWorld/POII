@@ -50,6 +50,7 @@ import { EXTRACTORS, extractorInfo, sameExtractor } from '../../file-reading/reg
 import { readInChild } from '../../file-reading/run-child.js';
 import { enqueueJob, JobCancelled, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { StoragePort } from '../../ports/storage.js';
+import { OrganiseService } from '../organise/organise.service.js';
 import { originalKey as uploadOriginalKey } from '../uploads/uploads.service.js';
 import { originalStorageKey } from './originals.service.js';
 import { findSource } from './sources.repository.js';
@@ -117,6 +118,8 @@ interface BringInPayload {
   title: string | null;
   aiAllowed: boolean;
   note: string | null;
+  /** A new source added from a project's page: filed there once brought in. Absent on jobs queued before it existed. */
+  projectId?: string | null;
 }
 
 @Injectable()
@@ -127,6 +130,7 @@ export class FilesService implements OnModuleInit {
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
     @Inject(JobRunner) private readonly runner: JobRunner,
     @Inject(SourcesService) private readonly sources: SourcesService,
+    @Inject(OrganiseService) private readonly organise: OrganiseService,
   ) {}
 
   onModuleInit() {
@@ -157,11 +161,17 @@ export class FilesService implements OnModuleInit {
     return row;
   }
 
-  /** `POST /v1/sources/files`: 202 with the job that brings the file in. */
+  /**
+   * `POST /v1/sources/files`: 202 with the job that brings the file in. A `projectId` is checked now, as filing checks
+   * it, so a project the person cannot file in is refused before anything is read.
+   */
   async bringIn(ctx: RequestContext, input: z.output<typeof BringInFileRequest>): Promise<FileJobAccepted> {
     requireCapability(ctx.actor, 'propose');
     const row = await this.usableUpload(ctx, input.uploadId);
-    const payload: BringInPayload = { uploadId: row.id, sourceId: null, title: input.title ?? null, aiAllowed: input.aiAllowed, note: null };
+    const projectId = input.projectId ? (await this.organise.projectToFileIn(this.db.orm, ctx, input.projectId)).id : null;
+    const payload: BringInPayload = {
+      uploadId: row.id, sourceId: null, title: input.title ?? null, aiAllowed: input.aiAllowed, note: null, projectId,
+    };
     const job = await enqueueJob(this.db.orm, ctx, BRING_IN_FILE_JOB, { ...payload }, { maxAttempts: 3 });
     return { jobId: job.id };
   }
@@ -275,10 +285,32 @@ export class FilesService implements OnModuleInit {
     }
   }
 
-  /** The `source.bring_in_file` job. */
+  /** The `source.bring_in_file` job: the file brought in, then filed in the project it was added from, if any. */
   private async run(run: JobRun): Promise<Record<string, unknown>> {
-    const ctx = run.ctx;
     const p = run.job.payload as unknown as BringInPayload;
+    const result = (await this.arrive(run, p)) as FileBroughtIn;
+    if (!p.projectId || p.sourceId) return result;
+    return { ...result, filing: await this.fileInProject(run.ctx, result, p.projectId) };
+  }
+
+  /**
+   * A new source added from a project's page, filed there as a source of text added there is (the web's
+   * createSourceAction): by the one path for filing (OrganiseService), as its home unless the same bytes were already a
+   * source. The source is kept either way: a project archived or removed while the file was read leaves it unfiled.
+   */
+  private async fileInProject(ctx: RequestContext, result: FileBroughtIn, projectId: string): Promise<NonNullable<FileBroughtIn['filing']>> {
+    try {
+      const filed = await this.organise.file(ctx, { sourceIds: [result.sourceId], projectId, home: !result.deduplicated });
+      return { projectId, filed: true, neverSendTightened: filed.tightened > 0 };
+    } catch (error) {
+      if (error instanceof AppError && error.status < 500) return { projectId, filed: false, neverSendTightened: false };
+      throw error;
+    }
+  }
+
+  /** The file brought in: the same bytes again, a text file, or a file kept and read. */
+  private async arrive(run: JobRun, p: BringInPayload): Promise<Record<string, unknown>> {
+    const ctx = run.ctx;
     const row = await this.findUpload(this.db.orm, ctx, String(p.uploadId ?? ''));
     if (!row) throw new JobFailed('upload_missing', 'The upload no longer exists');
     if (row.status !== 'complete' || !row.sha256) throw new JobFailed('upload_not_complete', 'The upload is not complete');

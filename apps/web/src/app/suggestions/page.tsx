@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
-import type { ActorView, FolderView, JobView, LabelView, ProjectView, SourceView, SuggestionsResponse } from '@poii/contracts';
+import type { FolderView, JobView, LabelView, SourceView, SuggestionsResponse } from '@poii/contracts';
 import { ORGANISE_RUN_JOB_KIND, SuggestionKind } from '@poii/contracts';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
 import { meTry } from '@/lib/me';
-import { foldersByProject } from '@/lib/folders';
+import { foldersAndProjects } from '@/lib/folders';
 import { apiTry } from '@/lib/api';
 import { folderChoices, pathText } from '@/lib/files';
 import { plural } from '@/lib/labelling';
@@ -31,13 +31,12 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
   const place = parseSuggestionsPlace(sp);
   const offset = place.offset ?? 0;
 
-  const [listResult, meResult, actorsResult, projectsResult, foldersResult, sourceResult, labelResult, runsResult] = await Promise.all([
-    apiTry<SuggestionsResponse>(suggestionsApiPath({ ...place, limit: SUGGESTIONS_PAGE })),
+  const [listResult, meResult, places, sourceResult, labelResult, runsResult] = await Promise.all([
+    // With the names of who made, asked for and decided each (`include=actors`, owner's page budget).
+    apiTry<SuggestionsResponse>(suggestionsApiPath({ ...place, limit: SUGGESTIONS_PAGE, include: 'actors' })),
     meTry(),
-    apiTry<ActorView[]>('/v1/actors'),
-    apiTry<ProjectView[]>('/v1/projects'),
-    // Every folder of the projects in use, in one call (project API rules: no call per project).
-    foldersByProject(),
+    // Every folder of the projects in use and the projects, in one call (project API rules: no call per project).
+    foldersAndProjects(),
     place.source ? apiTry<SourceView>(`/v1/sources/${place.source}`) : null,
     place.label ? apiTry<LabelView>(`/v1/labels/${place.label}`) : null,
     apiTry<JobView[]>(RUNS_API_PATH),
@@ -49,10 +48,12 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
   const filteredRun = runs.find(r => r.id === place.run) ?? older;
   const runChoices = older ? [...runs, older] : runs;
   const byPreview = runsByPreview(runChoices);
+  const projectsResult = places.projects;
+  const foldersResult = places.folders;
   const projects = projectsResult.ok ? projectsResult.data : [];
   const foldersOf = foldersResult.ok ? foldersResult.data : new Map<string, FolderView[]>();
   const canConfirm = meResult.ok ? meResult.data.capabilities.canConfirm : true;
-  const names = actorNames(actorsResult.ok ? actorsResult.data : []);
+  const names = actorNames(listResult.ok ? listResult.data.actors ?? [] : []);
   const list = listResult.ok ? listResult.data : null;
   const items = list?.items ?? [];
   const total = list?.total ?? 0;
@@ -138,7 +139,7 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
           {place.source ? (
             <li className={s.chip}>
               Source:{' '}
-              {sourceResult?.ok ? <a href={`/sources/${place.source}`}>{sourceResult.data.title || 'Untitled source'}</a> : 'a source that could not be loaded'}{' '}
+              {sourceResult?.ok ? <a href={`/sources/${place.source}/read`}>{sourceResult.data.title || 'Untitled source'}</a> : 'a source that could not be loaded'}{' '}
               <a className={s.clear} href={suggestionsHref({ ...place, source: undefined, offset: undefined })}>
                 Show every source
               </a>

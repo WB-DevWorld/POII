@@ -1,5 +1,5 @@
 import type { BrowseResponse, ChangeView, ChatView, CurrentDecision, ImportBatchView, RecentResponse, RecordSummary, SourceFiling } from '@poii/contracts';
-import { apiTry, type Result } from '@/lib/api';
+import type { Result } from '@/lib/api';
 import { Icon, type IconName } from '@/components/Icon';
 import { shortWhen } from '@/lib/format';
 import { UNFILED_WORDS, waitingTag } from '@/lib/home';
@@ -10,12 +10,15 @@ import {
 import s from './home.module.css';
 
 // Home's two lists (ADR-0023 §4, §9 item 2; lib/home-lists): "Where you stopped" here, and the rows "Since your last
-// visit" adds for exports. Server parts: plain links, no script. Every row leads with its words, then where it is
-// filed (or how far it has come) and when, then its kind or state as a plain-word tag with the code in `data-code`
-// (ADR-0023 §6, ADR-0014 §1). No row shows an id.
+// visit" adds for exports. Server parts: plain links, no script. Every row leads with its words, then how far the
+// person got (owner decision 24: "Message 40 of 212"), then where it is filed (or how far an export has come) and
+// when, then its kind or state as a plain-word tag with the code in `data-code` (ADR-0023 §6, ADR-0014 §1). No row
+// shows an id.
 
+// Red is for Delete only (owner decision 8, 2026-12-15): "Never sent to AI" is said in words on the neutral pair, as
+// components/Badges says it.
 const TONE: Record<StopTone, string | undefined> = {
-  source: s.tagSource, waiting: s.tagWaiting, open: s.tagOpen, confirmed: s.tagConfirmed, never: s.tagNever,
+  source: s.tagSource, waiting: s.tagWaiting, open: s.tagOpen, confirmed: s.tagConfirmed, never: s.tagSource,
 };
 /** The picture on a card's tile, by what the row is: drawn only, never read out (the words say it). */
 const TILE: Record<StopRow['kind'], IconName> = { chat: 'chat', export: 'import', file: 'document', record: 'records' };
@@ -32,13 +35,15 @@ function notLoaded(parts: string[]): string {
  * once. Where an item is filed comes from the lists the page read, else is asked for a source or a chat; for a record
  * POII did not place, nothing is claimed.
  */
-export async function StoppedList({ items, opened, chats, batches, work, decided, waiting, canPropose }: {
+export function StoppedList({ items, opened, chats, chatFilings, batches, work, decided, waiting, canPropose }: {
   /** The newest files, as Files and folders lists them: how each came in, where it is filed, what waits in it. */
   items: BrowseResponse['items'];
   /** What the person opened last (GET /v1/me/recent). */
   opened: Result<RecentResponse>;
   /** The person's own chats, last used first. */
   chats: Result<ChatView[]>;
+  /** Where each chat, and each file the person opened, is filed when it is not among `items` (GET /v1/home `chatFilings`). */
+  chatFilings: SourceFiling[];
   /** Null for someone who may not bring anything in (the import library is not theirs to read). */
   batches: Result<ImportBatchView[]> | null;
   /** The person's own changes to records (GET /v1/changes?mine=1); null for someone who may not propose. */
@@ -56,14 +61,14 @@ export async function StoppedList({ items, opened, chats, batches, work, decided
     records: work?.ok ? recordStops(work.data) : [],
     exports: batches?.ok ? exportStops(batches.data) : [],
   });
-  // A file or a chat older than the items read for the page: ask where it is filed, so its row never claims "filed nowhere".
+  // A file or a chat older than the items read for the page: where it is filed came with the rest of Home, so its row never claims "filed nowhere".
   const unknown = rows.filter(r => (r.kind === 'file' || r.kind === 'chat') && r.place === undefined);
   if (unknown.length) {
-    const filings = await Promise.all(unknown.map(r => apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(r.id)}/filing`)));
-    const found = new Map(unknown.map((r, i) => [r.id, filings[i]!]));
+    // Read with the rest of Home (project API rules: no call per row, nor a round of its own).
+    const found = new Map(chatFilings.map(f => [f.sourceId, f] as const));
     rows = rows.map(r => {
       const filing = found.get(r.id);
-      return filing?.ok ? { ...r, place: placeWords(filing.data) } : r;
+      return filing ? { ...r, place: placeWords(filing) } : r;
     });
   }
   const failed = [
@@ -128,6 +133,11 @@ function StopItem({ row }: { row: StopRow }) {
     <li data-testid="home-row" data-kind={row.kind}>
       <a href={row.href} className={s.stop}>
         <span className={s.rowTitle}>{row.title}</span>
+        {row.reached ? (
+          <span className={s.rowReached} data-testid="home-row-reached">
+            {row.reached}
+          </span>
+        ) : null}
         <span className={s.rowMeta} data-testid="start-row-meta">
           {where === undefined ? null : <>{where} · </>}
           {row.atWords} {shortWhen(row.at)}

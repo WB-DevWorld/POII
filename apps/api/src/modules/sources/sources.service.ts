@@ -1,8 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, FileBroughtIn, ListSourcesQuery, Locator, ReadingElsewhere, ReadingMark,
-  ReadingPart, ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionOriginal, RevisionView, SourceArrivalView, SourceDetail, SourceView,
-  UpdateSourceRequest,
+  ReadingPart, ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionOriginal, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
 import type { FileReadAgain, ReadAgainOutcome } from '@poii/contracts'; // ADR-0025 §5
@@ -43,9 +42,31 @@ type AddRevision = z.output<typeof AddRevisionRequest>;
 type UpdateSource = z.output<typeof UpdateSourceRequest>;
 type DeleteSource = z.output<typeof DeleteSourceRequest>;
 type ListSources = z.output<typeof ListSourcesQuery>;
+
+/** `?title=`: every word of it in the source's title, case ignored, LIKE's own characters taken literally. */
+function titleHolds(title: string | undefined) {
+  const words = (title ?? '').toLowerCase().split(/\s+/).filter(Boolean).map(w => `%${w.replace(/[\\%_]/g, m => `\\${m}`)}%`);
+  return words.length ? and(...words.map(w => sql`lower(${source.title}) like ${w}`)) : undefined;
+}
 type ReadingOptions = z.output<typeof ReadingQuery>;
 
 export const revisionStorageKey = (sourceId: string, revisionId: string) => `sources/${sourceId}/${revisionId}`;
+
+/**
+ * ADR-0023 §8: a revision whose text was made again from the held original of the revision before it, by the importer
+ * this POII runs now (RevisionFromOriginalService). It names the same stored object as that revision; no copy of its
+ * text is stored.
+ */
+export interface RevisionFromHeldOriginal {
+  /** The revision whose original it was made from: it must still be the current one. */
+  fromRevisionId: string;
+  storageKey: string;
+  original: RevisionOriginal;
+  originalFrom: Record<string, unknown> | null;
+  textMadeBy: { name: string; version: number };
+  previousTextMadeBy: { name: string; version: number };
+  jobId: string;
+}
 
 /** ADR-0025: one arrival of a file's bytes, from a completed upload or, through the import library, from inside one. */
 export interface FileArrival {
@@ -100,22 +121,6 @@ export interface StoredFile {
    * Unset when the file was stored here: the job knows its reading from the extraction.
    */
   reading?: FileBroughtIn['reading'];
-}
-
-/**
- * ADR-0023 §8: a revision whose text was made again from the held original of the revision before it, by the importer
- * this POII runs now (RevisionFromOriginalService). It names the same stored object as that revision; no copy of its
- * text is stored.
- */
-export interface RevisionFromHeldOriginal {
-  /** The revision whose original it was made from: it must still be the current one. */
-  fromRevisionId: string;
-  storageKey: string;
-  original: RevisionOriginal;
-  originalFrom: Record<string, unknown> | null;
-  textMadeBy: { name: string; version: number };
-  previousTextMadeBy: { name: string; version: number };
-  jobId: string;
 }
 
 /** ADR-0020 §1: a chat's text is added only by Ask POII. */
@@ -320,8 +325,7 @@ export class SourcesService {
     this.createdListeners.push(listener);
   }
 
-  /** Runs the listeners on a new source (ADR-0026: also a saved chat, whose source the capture service makes). */
-  async afterCreated(ctx: RequestContext, row: SourceRow): Promise<SourceRow> {
+  private async afterCreated(ctx: RequestContext, row: SourceRow): Promise<SourceRow> {
     if (!this.createdListeners.length) return row;
     for (const listener of this.createdListeners) {
       try {
@@ -410,9 +414,10 @@ export class SourcesService {
   async list(ctx: RequestContext, query: ListSources, ai = false): Promise<SourceView[]> {
     requireCapability(ctx.actor, 'read');
     const archived = query.archived === 'true' ? isNotNull(source.archivedAt) : query.archived === 'false' ? isNull(source.archivedAt) : undefined;
+    const titled = titleHolds(query.title);
     const rows = await this.db.orm.select().from(source)
-      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, ai ? eq(source.aiAllowed, true) : undefined))
-      .orderBy(desc(source.createdAt), desc(source.id)).limit(query.limit).offset(query.offset);
+      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, ai ? eq(source.aiAllowed, true) : undefined, query.ids ? inArray(source.id, query.ids) : undefined, titled))
+      .orderBy(desc(source.createdAt), desc(source.id)).limit(query.ids ? query.ids.length : query.limit).offset(query.ids ? 0 : query.offset);
     return toSourceViews(this.db.orm, rows);
   }
 
@@ -421,7 +426,7 @@ export class SourcesService {
     requireCapability(ctx.actor, 'read');
     const archived = query.archived === 'true' ? isNotNull(source.archivedAt) : query.archived === 'false' ? isNull(source.archivedAt) : undefined;
     const row = (await this.db.orm.select({ n: count() }).from(source)
-      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, eq(source.aiAllowed, false))))[0];
+      .where(and(eq(source.workspaceId, ctx.workspace.id), archived, eq(source.aiAllowed, false), query.ids ? inArray(source.id, query.ids) : undefined, titleHolds(query.title))))[0];
     return Number(row?.n ?? 0);
   }
 
@@ -660,9 +665,8 @@ export class SourcesService {
    * silently re-pointed; a lost span keeps its old revision and offsets. ADR-0025 §3: for a file, `map` is the new
    * revision's map and a re-anchored locator's `place` is worked out from it again, like its lines (a text revision has
    * no map, and its locators no place). A span that would run from one sheet into another is lost: no passage may.
-   * ADR-0026: also a saved chat's next revision (public for the capture module).
    */
-  async reanchorEvidence(
+  private async reanchorEvidence(
     tx: Exec, ctx: RequestContext, sourceId: string, revisionId: string, revisionNo: number, newText: string, map: readonly MapPart[] | null = null,
   ) {
     const counts = { exact: 0, moved: 0, lost: 0 };

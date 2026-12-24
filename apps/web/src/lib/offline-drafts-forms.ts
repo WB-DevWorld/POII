@@ -117,8 +117,9 @@ export function makeDraft(spec: DraftSpec & { person: string }, fields: Record<s
  * What happened to a send, from the error the form's action ended with (with JavaScript, a server action runs as a
  * fetch; Next rejects it with these):
  * - `sent`: the action answered with a redirect (every form with drafts redirects when it succeeds).
- * - `not_sent`: the request never reached POII. A failed fetch rejects with a TypeError in every browser ("Failed to
- *   fetch", "Load failed", "NetworkError when attempting to fetch resource").
+ * - `not_sent`: POII did not answer. A failed fetch rejects with a TypeError in every browser ("Failed to fetch", "Load
+ *   failed", "NetworkError when attempting to fetch resource"), also when the request reached POII and only the answer
+ *   was lost, so the form keeps the draft as unconfirmed and says so (quality audit EA-014).
  * - `stale`: POII was updated while the page was open, and refused the old form's action before running anything
  *   (lib/update-error.ts): not sent either, but the page must load again before it can send.
  * - `unknown`: anything else, a server error say: whether it was saved is not known.
@@ -144,7 +145,9 @@ export type DraftNote = { cause: DraftCause; kept: DraftKept } | { cause: 'unrea
 /** The plain words of a note. */
 export function draftNoteText(note: DraftNote): string {
   if (note.cause === 'removed') return 'Removed from this device.';
-  if (note.cause === 'unreachable_nothing') return 'Not sent: POII could not be reached. Try again when you are connected.';
+  // POII did not answer: the request may never have reached it, or reached it and the answer was lost (quality audit
+  // EA-014). Nothing here can tell which, so the note says neither "sent" nor "not sent".
+  if (note.cause === 'unreachable_nothing') return 'Not confirmed: POII did not answer, so this may or may not have been saved. Check before you send it again.';
   const keepOpen = 'Keep this page open until you can send it.';
   const notKept: Record<Exclude<DraftKept, 'kept'>, string> = {
     never_send: `What you typed is not kept on this device, because it is never sent to AI. ${keepOpen}`,
@@ -155,7 +158,7 @@ export function draftNoteText(note: DraftNote): string {
     case 'offline':
       return `Not sent: this device is offline. ${note.kept === 'kept' ? 'What you typed is kept on this device until you send it.' : notKept[note.kept]}`;
     case 'unreachable':
-      return `Not sent: POII could not be reached. ${note.kept === 'kept' ? 'What you typed is kept on this device until you send it.' : notKept[note.kept]}`;
+      return `Not confirmed: POII did not answer, so this may or may not have been saved. ${note.kept === 'kept' ? 'What you typed is kept on this device: check before you send it again.' : notKept[note.kept]}`;
     case 'earlier':
       return note.kept === 'kept'
         ? 'Not sent yet: what you typed here earlier is kept on this device until you send it.'

@@ -120,9 +120,14 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   // and reader-details.spec.ts follow the anchors.
   { name: 'Reading a source at a passage', path: s => `/sources/${s.sourceId}/read?start=${s.decisionSelect.split('-')[0]}&end=${s.decisionSelect.split('-')[1]}` },
   { name: 'Reading a source, the details panel open', path: s => `/sources/${s.sourceId}/read?details=1` },
+  { name: 'Reading a source, writing a record', path: s => `/sources/${s.sourceId}/read?panel=details&fold=write` },
+  { name: 'Reading a source, its labels', path: s => `/sources/${s.linkedSourceId}/read?panel=details&fold=labels` },
   { name: 'Reading a long source at a passage on a later page', path: s => `/sources/${s.longSourceId}/read?start=30000&end=30200` },
   { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
   { name: 'Reading a source, a decision awaiting review open', path: s => `/sources/${s.longSourceId}/read?mark=${s.longDecisionEvidenceId}` },
+  // ADR-0023 §8: the page that asks first, for a source with no raw export (nothing to offer); readable-copy.spec.ts
+  // opens it with an offer, at a phone's width.
+  { name: 'A new readable copy, nothing to make', path: s => `/sources/${s.sourceId}/readable-copy` },
   // ADR-0025: a file that is not text. Its Reader by page (two pages with no text among them), at a passage picked on
   // a page, with the Details panel open; its source page, with the file's new version as the revision form; and the
   // page that waits on a bring-in, here for a job that refused the file and for no job at all. "Add a source" with
@@ -133,9 +138,6 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   { name: 'A file, its source page', path: s => `/sources/${s.fileSourceId}` },
   { name: 'A file brought in, refused by its job', path: s => `/sources/new/file/${s.refusedJobId}` },
   { name: 'A file brought in, no such job', path: `/sources/new/file/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
-  // ADR-0023 §8: the page that asks first, for a source with no raw export (nothing to offer); readable-copy.spec.ts
-  // opens it with an offer, at a phone's width.
-  { name: 'A new readable copy, nothing to make', path: s => `/sources/${s.sourceId}/readable-copy` },
   { name: 'Check before it is sent', path: s => `/ai/check/${s.sourceId}` },
   // Ask POII (ADR-0020 §9). With AI off (as here) the preview says why nothing can be sent, and nothing was sent for the
   // chat's question; ask.spec.ts opens them with answers, with AI on through the mocked provider.
@@ -148,7 +150,6 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   // ADR-0021 §10: with AI off (as here) the page says so; organise-page.spec.ts opens every state with AI on (mocked).
   { name: 'Organising with AI', path: s => `/ai/organise?source=${s.sourceId}` },
   { name: 'An organising run', path: s => `/ai/organise?source=${s.sourceId}&run=${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
-  { name: 'Organising a list with AI', path: '/ai/organise?from=view:unfiled' },
   // ADR-0024 §13, "Work with a model": the page that changes what a chat may read, and the round check of "Ask every
   // time" (its question waits after a step whose reply asked to read). This mode is offered only with AI on, and the
   // check needs a model's answer, so both open on the install with the MOCKED model (work-screens.ts), as
@@ -184,6 +185,7 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   { name: 'Undoing a rule', path: s => `/rules?undo=${s.ruleId}#confirm-${s.ruleId}` },
   { name: 'Glossary', path: '/glossary' },
   { name: 'Account', path: '/account' },
+  { name: 'Settings', path: '/settings' },
   { name: 'People', path: '/settings/people' },
   // ADR-0015 §11: the limits and what was spent. Under local-owner (as here) the owner gets the "needs sign-in" note.
   { name: 'AI spending', path: '/settings/ai' },
@@ -769,7 +771,10 @@ function measureInBrowser(classes: { tablet: number; desktop: number }): Layout 
     const parent = node.parentElement;
     if (!parent) continue;
     let drawn = visibleParent.get(parent);
-    if (drawn === undefined) visibleParent.set(parent, (drawn = visible(parent) && !within(parent).hidden));
+    // Words straight inside a closed fold (outside its summary) are not drawn, though the fold itself is visible and
+    // the browser still gives their lines a place (the sign-in page's note for the person who set up POII).
+    const folded = parent instanceof HTMLDetailsElement && !parent.open;
+    if (drawn === undefined) visibleParent.set(parent, (drawn = !folded && visible(parent) && !within(parent).hidden));
     if (!drawn) continue;
     const layer = layerOf(parent);
     const view = within(parent).view;
@@ -864,8 +869,8 @@ export async function expectSoundLayout(page: Page, what: string, { menu = true 
     // Nor a way in from the header, or a word on whether AI is set up: not in the page, nor in the data it came with.
     await expect(page.getByTestId('header-search'), `${what}: no Search in the header`).toHaveCount(0);
     await expect(page.getByTestId('menu-open'), `${what}: no menu button`).toHaveCount(0);
-    await expect(page.getByTestId('ai-pill'), `${what}: no AI pill in the header`).toHaveCount(0);
-    expect(await page.content(), `${what}: the page carries no AI pill`).not.toMatch(/status-pill|AI-assisted extraction|AI assistance is off/);
+    await expect(page.getByTestId('ai-pill'), `${what}: no word on whether AI is on`).toHaveCount(0);
+    expect(await page.content(), `${what}: the page carries no word on whether AI is on`).not.toMatch(/menu-ai|AI-assisted extraction|AI assistance is off/);
     expect(layout.headings, `${what}: exactly one main heading is visible`).toHaveLength(1);
     const heading = layout.headings[0]!;
     expect(heading.left, `${what}: the heading starts inside the window`).toBeGreaterThanOrEqual(-0.5);

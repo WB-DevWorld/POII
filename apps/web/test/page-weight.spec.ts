@@ -73,20 +73,20 @@ test('a cold load of a page fetches only the JavaScript files the build lists fo
     kind: 'decision', title: `One region (${runId})`, statementMode: 'quoted', statedRole: 'owner',
     evidence: [{ sourceId: source.id, startChar, endChar: startChar + 'We keep one region for now.'.length }],
   });
-  // ADR-0025: a file that is not text, whose source page and Add a source carry the file field that sends in parts.
+  // ADR-0025: a file that is not text, whose Details in the Reader and Add a source carry the file field that sends in parts.
   const fileJob = await bringInFile(request, api, { bytes: tenPagePdf(runId), fileName: 'weighing.pdf', title: `Weighing a PDF ${runId}` });
   expect(fileJob.status, JSON.stringify(fileJob.error)).toBe('succeeded');
   const file = (fileJob.result as { sourceId: string }).sourceId;
-  // The heaviest route (a source), the reading view, pages with and without their own scripts, and Next's not-found;
-  // and a file's pages: Add a source and a file's source page with their file field, a file in the Reader, and the
+  // The heaviest route (the Reader), plain and with its Details, pages with and without their own scripts, and Next's not-found;
+  // and a file's pages: Add a source and a file's Details with their file field, a file in the Reader, and the
   // page that waits on its job (here for no job: its script, the job watcher, is the route's all the same).
   const sample: Array<[path: string, route: string]> = [
     ['/', '/'],
     ['/files', '/files'],
-    [`/sources/${source.id}`, '/sources/[id]'],
     [`/sources/${source.id}/read`, '/sources/[id]/read'],
+    [`/sources/${source.id}/read?panel=details`, '/sources/[id]/read'],
     ['/sources/new', '/sources/new'],
-    [`/sources/${file}`, '/sources/[id]'],
+    [`/sources/${file}/read?panel=details`, '/sources/[id]/read'],
     [`/sources/${file}/read`, '/sources/[id]/read'],
     [`/sources/new/file/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}`, '/sources/new/file/[job]'],
     [`/records/${record.id}`, '/records/[id]'],

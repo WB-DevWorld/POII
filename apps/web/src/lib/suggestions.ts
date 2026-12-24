@@ -194,7 +194,7 @@ export function suggestionsHref(place: SuggestionsPlace, notice?: string, hash?:
 }
 
 /** The API's query for these filters (GET /v1/suggestions). */
-export function suggestionsApiPath(place: SuggestionsPlace & { limit: number }): string {
+export function suggestionsApiPath(place: SuggestionsPlace & { limit: number; include?: 'actors' }): string {
   const query = new URLSearchParams();
   if (place.source) query.set('sourceId', place.source);
   if (place.label) query.set('labelId', place.label);
@@ -204,6 +204,7 @@ export function suggestionsApiPath(place: SuggestionsPlace & { limit: number }):
   query.set('state', place.state ?? 'suggested');
   query.set('limit', String(place.limit));
   if (place.offset) query.set('offset', String(place.offset));
+  if (place.include) query.set('include', place.include);
   return `/v1/suggestions?${query.toString()}`;
 }
 
@@ -234,7 +235,7 @@ export function suggestionsReturn(value: string | undefined): string | undefined
   const source = new RegExp(`^/sources/(${UUID})(/read)?$`, 'i').exec(path);
   if (source) {
     const id = source[1]!.toLowerCase();
-    if (!source[2]) return `/sources/${id}`;
+    if (!source[2]) return `/sources/${id}/read?panel=details&fold=labels`;
     const query = new URLSearchParams();
     const revision = idOrUndefined(url.searchParams.get('revision') ?? undefined);
     const review = idOrUndefined(url.searchParams.get('review') ?? undefined);

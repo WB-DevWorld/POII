@@ -15,7 +15,8 @@ export const metadata: Metadata = { title: 'Add a source' };
 
 export default async function NewSourcePage({ searchParams }: { searchParams: SearchParams }) {
   // From a project's page (`?project=<id>`, ADR-0023 open point 2): the source is filed in that project when it is
-  // saved. Only a project that is there and not archived is kept; anything else adds the source unfiled, as before.
+  // saved, or for a file that is not text once the job has read it. Only a project that is there and not archived is
+  // kept; anything else adds the source unfiled, as before.
   const asked = idOrUndefined(first((await searchParams).project));
   const [person, projects] = await Promise.all([offlinePerson(), asked ? apiTry<ProjectView[]>('/v1/projects') : null]);
   const project = projects?.ok ? projects.data.find(p => p.id === asked && !p.archivedAt) : undefined;
@@ -39,8 +40,8 @@ export default async function NewSourcePage({ searchParams }: { searchParams: Se
         {project ? (
           <p className="hint" data-testid="new-source-project">
             <input type="hidden" name="projectId" value={project.id} />
-            Pasted text or a text file is filed in the project {project.name} when you save it. A PDF, an office file or a picture is
-            not: file it from All files and folders once POII has read it.
+            What you add is filed in the project {project.name}: pasted text or a text file when you save it, a PDF, an office file or a
+            picture once POII has read it.
           </p>
         ) : null}
         <label htmlFor="src-title">Title</label>

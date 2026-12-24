@@ -488,9 +488,16 @@ export type FilePage = ReadingPage & { sections: FileSection[] };
 
 /** What a section's heading and a part with no text add to the page, in bytes (lib/reading.ts PAGE_COSTS). */
 const SECTION_COST = 600;
-/** What a row of a sheet adds beyond its text: the row, its row number and each cell's markup. */
-const ROW_COST = 160;
-const CELL_COST = 60;
+/**
+ * What a row of a sheet adds beyond its text: the row and its row number, each filled cell's markup and each empty
+ * cell's (a table is as wide as the widest of its rows on the page). Next sends all of it twice, as HTML and as data.
+ * Measured on whole pages; test/files-office.spec.ts holds a page of a big sheet to the HTML budget.
+ */
+const ROW_COST = 220;
+const CELL_COST = 230;
+const EMPTY_CELL_COST = 150;
+/** From this many columns a page's rows are drawn as lines, not as a table (components/FileParts.tsx). */
+export const WIDE_SHEET_COLUMNS = 60;
 
 /** About what a block adds to the page, as lib/reading.ts weighs it (PAGE_COSTS): its markup and its characters. */
 function blockWeight(text: string, block: Pick<ReadingBlock, 'ranges'>): number {
@@ -569,15 +576,31 @@ export function filePages(
       };
       room(SECTION_COST, part.startChar);
       used += SECTION_COST;
+      // The columns the table on this page runs over: a row that widens it adds an empty cell to every row above it.
+      let from = 0;
+      let to = -1;
+      const drawn = (a: number, b: number) => Math.min(b - a + 1, WIDE_SHEET_COLUMNS);
       for (const row of rows) {
         const line = file.layout.blocks[row.at]!;
-        const weight = ROW_COST + CELL_COST * row.cells.length + 2 * (line.end - line.start) + markWeight(line.start, line.end);
+        const first = row.cells[0]!.column;
+        const last = row.cells[row.cells.length - 1]!.column;
+        const filled = row.cells.filter(c => c.end > c.start).length;
+        const own = ROW_COST + CELL_COST * filled + blockWeight(text, line) + markWeight(line.start, line.end);
+        /** With `above` rows over it, in a table that ran over `before` columns; the row of column letters widens too. */
+        const weightIn = (a: number, b: number, above: number, before: number) =>
+          own + EMPTY_CELL_COST * (Math.max(0, drawn(a, b) - filled) + (above + 1) * (drawn(a, b) - before));
+        let weight = shown.length
+          ? weightIn(Math.min(from, first), Math.max(to, last), shown.length, drawn(from, to))
+          : weightIn(first, last, 0, 0);
         if (used + weight > budget && (shown.length || sections.length)) {
           flush(true);
           turn();
           start = line.start;
           used = SECTION_COST;
+          weight = weightIn(first, last, 0, 0);
         }
+        from = shown.length ? Math.min(from, first) : first;
+        to = shown.length ? Math.max(to, last) : last;
         shown.push(row);
         used += weight;
       }
@@ -637,6 +660,7 @@ type BroughtIn = {
   neverSendTightened: boolean;
   reading: { state: string; reason: string | null } | null;
   nameDisagrees: boolean;
+  filing?: { filed: boolean; neverSendTightened: boolean };
 };
 
 /**
@@ -645,7 +669,10 @@ type BroughtIn = {
  */
 export function broughtInNotice(result: BroughtIn, revision = false): string {
   if (revision && result.outcome === 'same_content') return 'file-same';
+  // Added from a project's page, as a source of text added there says it (app/actions.ts, createSourceAction).
+  if (result.filing && !result.filing.filed) return 'created-not-filed';
   if (result.neverSendTightened) return 'deduplicated-never-send';
+  if (result.filing?.neverSendTightened) return 'filed-never-send';
   if (result.deduplicated) return 'deduplicated';
   if (result.outcome === 'revision_added') return 'file-revision';
   if (result.nameDisagrees) return 'file-name-disagrees';

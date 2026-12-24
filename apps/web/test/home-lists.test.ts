@@ -4,7 +4,7 @@ import type { BrowseResponse, ChangeView, ChatView, ImportBatchView, RecentItem,
 import { sinceCountWords } from '../src/lib/home';
 import {
   chatStops, exportsSince, exportStep, exportStops, exportTitle, filedInProject, filedInWords, knownFrom, knownRecords, openedStops, placeWords,
-  recordPlaceWords, recordStops, STOP_CAPS, STOP_ROWS, whereYouStopped, type StopRow,
+  reachedWords, recordPlaceWords, recordStops, STOP_CAPS, STOP_ROWS, whereYouStopped, type StopRow,
 } from '../src/lib/home-lists';
 import {
   changeKindTerms, importBatchStatusTerms, importDecisionTerms, importItemStatusTerms, openedKindTerms, recordKindTerms, reviewStateTerms, sourceKindTerms,
@@ -60,7 +60,7 @@ function batch(n: number, over: Partial<ImportBatchView> = {}, p: Partial<Import
   return {
     id: id(n), status: 'ready', uploads: [{ uploadId: id(100 + n), fileName: `export-${n}.zip`, sha256: 'a'.repeat(64), byteLength: 10 }],
     readJobId: null, counts: { conversations: 3, documents: 0, unreadable: 0 }, notRead: [], problems: [], projects: [],
-    progress: { ...progress, ...p }, error: null, createdAt: day(n), readAt: day(n, 11), lastDecidedAt: null, ...over,
+    firstProvider: null, progress: { ...progress, ...p }, error: null, createdAt: day(n), readAt: day(n, 11), lastDecidedAt: null, ...over,
   };
 }
 
@@ -90,7 +90,7 @@ test('what you opened: a source at the place you were, its title without its app
   ], { sources, records: new Map() });
   assert.deepEqual(rows[0], {
     kind: 'file', id: id(1), href: `/sources/${id(1)}/read?start=10&end=40#span`, title: 'Plant sale', place: 'Garden › Plans', progress: null,
-    at: day(1), atWords: 'opened', tag: { label: 'ChatGPT', code: 'import', title: `${sourceKindTerms.import.meaning} (code: import)`, tone: 'source' },
+    reached: null, at: day(1), atWords: 'opened', tag: { label: 'ChatGPT', code: 'import', title: `${sourceKindTerms.import.meaning} (code: import)`, tone: 'source' },
     also: [], waiting: 2,
   });
   // A chat opened in the Reader is still a chat, and opens where it was opened.
@@ -160,7 +160,8 @@ test('the records you worked on: once each at your latest change, what you did, 
   ]);
   assert.deepEqual(rows.map(r => r.id), [id(1), id(2), id(3)]);
   assert.deepEqual(rows[0], {
-    kind: 'record', id: id(1), href: `/records/${id(1)}`, title: 'Record 1', place: 'Garden › Plans', progress: null, at: day(9), atWords: 'worked on',
+    kind: 'record', id: id(1), href: `/records/${id(1)}`, title: 'Record 1', place: 'Garden › Plans', progress: null, reached: null, at: day(9),
+    atWords: 'worked on',
     tag: { label: changeKindTerms.confirm!.label, code: 'confirm', title: `${changeKindTerms.confirm!.meaning} (code: confirm)`, tone: 'confirmed' },
     also: [], waiting: 0,
   });
@@ -214,7 +215,7 @@ test('exports: named by their files, dated by when an item was last chosen (else
 });
 
 const row = (kind: StopRow['kind'], n: number, at: string, place: StopRow['place'] = null): StopRow => ({
-  kind, id: id(n), href: '/', title: `${kind} ${n}`, place, progress: null, at, atWords: 'opened', waiting: 0, also: [],
+  kind, id: id(n), href: '/', title: `${kind} ${n}`, place, progress: null, reached: null, at, atWords: 'opened', waiting: 0, also: [],
   tag: { label: 'x', code: 'x', title: undefined, tone: 'source' },
 });
 
@@ -242,6 +243,15 @@ test('the list: one item once at its newest moment, at most so many of each kind
     exports: [],
   });
   assert.deepEqual(merged.map(r => [r.id, r.at, r.atWords, r.place]), [[id(1), day(9), 'opened', 'Garden'], [id(2), day(7), 'worked on', 'Garden › Plans']]);
+
+  // How far you got comes with the newest row, else from the other one (an answer that did not say how far).
+  const reached = whereYouStopped({
+    opened: [{ ...row('chat', 1, day(9)), reached: null }, { ...row('chat', 2, day(9)), reached: 'Question 3 in this chat' }],
+    chats: [{ ...row('chat', 1, day(5)), reached: 'Question 2 in this chat' }, { ...row('chat', 2, day(5)), reached: 'Question 2 in this chat' }],
+    records: [],
+    exports: [],
+  });
+  assert.deepEqual(reached.map(r => r.reached), ['Question 2 in this chat', 'Question 3 in this chat']);
 });
 
 test('"Since your last visit": exports read since then, and those that could not be read, newest first', () => {
@@ -286,4 +296,34 @@ test('the count line names the exports read and those that could not be read', (
 test('nothing is known of an item the page did not read: no place is claimed, and the plain word says what it is', () => {
   const [source, record] = openedStops([opened(1, 'source'), opened(2, 'record')], none);
   assert.deepEqual([source!.place, source!.tag.code, record!.place, record!.tag.code], [undefined, 'source', undefined, 'record']);
+});
+
+test('how far you got, in a sentence (owner decision 24): a page, a passage, a message, a chat\'s question; the start; or nothing', () => {
+  const source = (position: RecentItem['position'], extent?: RecentItem['extent']) => reachedWords({ kind: 'source', position, extent });
+  assert.equal(source({ page: 3 }, { unit: 'page', at: 3, of: 12 }), 'Page 3 of 12');
+  assert.equal(source({ page: 3 }, { unit: 'page', at: 3, of: null }), 'Page 3', 'only the Reader counts its pages: the page alone');
+  assert.equal(source({ startChar: 900 }, { unit: 'message', at: 40, of: 212 }), 'Message 40 of 212');
+  assert.equal(source({ markId: MARK }, { unit: 'passage', at: 5, of: 9 }), 'Passage 5 of 9');
+  assert.equal(reachedWords({ kind: 'chat', position: null, extent: { unit: 'turn', at: 4, of: 4 } }), 'Question 4 in this chat');
+  // No position: opened at the top. A position the API could not place, a record, a chat with no question: nothing.
+  assert.equal(source(null, null), 'Opened at the start');
+  assert.equal(source(null), 'Opened at the start', 'an answer without extents still knows a source opened at its top');
+  assert.equal(source({ startChar: 900 }, null), null);
+  assert.equal(source({ startChar: 900 }), null);
+  assert.equal(reachedWords({ kind: 'record', position: null, extent: null }), null);
+  assert.equal(reachedWords({ kind: 'chat', position: null, extent: null }), null);
+});
+
+test('what you opened and your chats say how far you got; a record and an export do not', () => {
+  const rows = openedStops([
+    opened(1, 'source', { position: { startChar: 10 }, extent: { unit: 'passage', at: 2, of: 7 } }),
+    opened(2, 'source', { position: null, extent: null }),
+    opened(3, 'chat', { extent: { unit: 'turn', at: 4, of: 4 } }),
+    opened(4, 'record', { extent: null }),
+    opened(5, 'source', { position: { page: 4 }, extent: { unit: 'page', at: 4, of: null } }),
+  ], none);
+  assert.deepEqual(rows.map(r => r.reached), ['Passage 2 of 7', 'Opened at the start', 'Question 4 in this chat', null, 'Page 4']);
+  assert.deepEqual(chatStops([chat(1, { turnCount: 6 })], new Map()).map(r => r.reached), ['Question 6 in this chat']);
+  assert.equal(recordStops([change(1, day(2))])[0]!.reached, null);
+  assert.equal(exportStops([batch(1, {}, { total: 3, undecided: 3 })])[0]!.reached, null);
 });

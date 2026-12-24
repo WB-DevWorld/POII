@@ -1,24 +1,28 @@
 import type { Metadata } from 'next';
 import type { ConnectorClientView, ConnectorGrantView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { Icon } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import r from '@/components/SettingsRows.module.css';
+import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { apiTry } from '@/lib/api';
 import { activeConnections, listState, orderClients, orderGrants } from '@/lib/connector-clients';
 import { formatDay, formatTime } from '@/lib/format';
 import { codeTitle, connectorGrantStateTerms, connectorRegisteredByTerms, connectorScopeTerms, labelOf } from '@/lib/labels';
 import { linkOrigin } from '@/lib/link-origin';
 import { disableClientAction, revokeConnectionAction } from './actions';
-import { CaptureSection } from './CaptureSection';
 import { RegisterForm } from './RegisterForm';
 
-// Assistants: the connector's clients and connections (ADR-0015 §13). PLACEHOLDER: the smallest plain page that lets the
-// owner register an assistant and manage it, until the Design session draws this screen; it uses the settings pages'
-// own parts (cards, tables, folds) and nothing new. An assistant such as claude.ai or ChatGPT reaches POII as a remote
-// MCP server: the owner registers it here with its callback URL (RegisterForm, actions.ts), enters the client ID it gets
-// in the assistant, and allows it on the consent page (app/connector/authorize) when it connects. Here the owner also
-// disables an assistant (every connection it has stops) or revokes one connection. The API decides who may
-// (`manage_connectors`, the owner) and answers 404 on all of it while the connector is off: the page then says so
-// instead, and someone without the capability gets a plain sentence, not an error.
+// Assistants: the connector's clients and connections (ADR-0015 §13), laid out as the New look's connections drawing
+// (owner decision 17, 15 Dec 2026): rows in a card, each a tile, the assistant's name in bold and a small line that says
+// what it is and what it may save, its state as a tag, and its folds under it. An assistant such as claude.ai or
+// ChatGPT reaches POII as a remote MCP server: the owner registers it here with its callback URL (RegisterForm,
+// actions.ts), enters the client ID it gets in the assistant, and allows it on the consent page
+// (app/connector/authorize) when it connects. Here the owner also disables an assistant (every connection it has
+// stops) or revokes one connection. The API decides who may (`manage_connectors`, the owner) and answers 404 on all of
+// it while the connector is off: the page then says so instead, and someone without the capability gets a plain
+// sentence, not an error. Only what the API offers is shown: the drawing's hook row (Claude Code) and what each
+// assistant saved have no API yet, so they are left out.
 
 export const metadata: Metadata = { title: 'Assistants' };
 export const dynamic = 'force-dynamic';
@@ -36,6 +40,7 @@ export default async function AssistantsPage() {
   if (refused === 'off') {
     return (
       <section>
+        <SettingsCrumb />
         <h1>Assistants</h1>
         <p className="notice" role="status" data-testid="connector-off">
           The connector is off on this POII, so no assistant can connect to it. Once the owner switches it on, an assistant such as
@@ -50,13 +55,13 @@ export default async function AssistantsPage() {
             <dd>{RUNBOOK}, “The connector”</dd>
           </dl>
         </details>
-        <CaptureSection connector={null} />
       </section>
     );
   }
   if (refused === 'not_allowed') {
     return (
       <section>
+        <SettingsCrumb />
         <h1>Assistants</h1>
         <p className="notice" role="status" data-testid="connector-not-allowed">
           Only the owner registers assistants and allows them to connect. Ask the owner if an assistant should connect to POII.
@@ -70,12 +75,12 @@ export default async function AssistantsPage() {
   const connectedCount = grants.ok ? activeConnections(grants.data) : new Map<string, number>();
   return (
     <section>
+      <SettingsCrumb />
       <h1>Assistants</h1>
       <p className="lede" data-testid="page-purpose">
         An assistant such as claude.ai or ChatGPT can read POII and suggest records through the connector, once you register it
         here and allow it. It never confirms, rejects or deletes anything: its suggestions wait for review like any other.
       </p>
-      <p className="hint">Placeholder page: its design is still to come.</p>
       <div className="card" data-testid="connector-steps">
         <h2>How an assistant connects</h2>
         <ol className="compact">
@@ -100,68 +105,70 @@ export default async function AssistantsPage() {
         ) : clients.data.length === 0 ? (
           <p className="hint">None yet. Register one above.</p>
         ) : (
-          <div className="table-wrap" role="region" aria-labelledby="connector-clients-title" tabIndex={0}>
-            <table data-testid="connector-client-list">
-              <thead>
-                <tr><th>Name</th><th>Callback URLs</th><th>Registered</th><th><span className="visually-hidden">Actions</span></th></tr>
-              </thead>
-              <tbody>
-                {orderClients(clients.data).map(client => {
-                  const connected = connectedCount.get(client.clientId) ?? 0;
-                  return (
-                    <tr key={client.clientId} data-client-id={client.clientId} data-disabled={client.disabled ? '' : undefined}>
-                      <td>
-                        {client.name}
-                        <div className="hint">{client.confidential ? 'With a client secret' : 'No client secret'}</div>
-                        {client.disabled ? (
-                          <div>
-                            <span className="tag danger" data-code="disabled">Disabled</span>
-                          </div>
-                        ) : null}
-                        {/* ADR-0023 §6: the client ID and the code, closed until opened. The ID is not a secret. */}
-                        <details data-testid="technical-fold">
-                          <summary className="fold">Technical details</summary>
-                          <dl className="pairs mono">
-                            <dt>Client ID</dt>
-                            <dd>{client.clientId}</dd>
-                            <dt>registeredBy</dt>
-                            <dd>{client.registeredBy}</dd>
-                          </dl>
-                        </details>
-                      </td>
-                      <td>
-                        {client.redirectUris.map(uri => (
-                          <div key={uri} className="mono">{uri}</div>
-                        ))}
-                      </td>
-                      <td>
-                        <span className="nowrap">{formatDay(client.createdAt)}</span>
-                        <div className="hint" data-code={client.registeredBy} title={codeTitle(connectorRegisteredByTerms, client.registeredBy)}>
+          <ul className={r.rows} aria-labelledby="connector-clients-title" data-testid="connector-client-list">
+            {orderClients(clients.data).map(client => {
+              const connected = connectedCount.get(client.clientId) ?? 0;
+              return (
+                <li key={client.clientId} className={r.row} data-client-id={client.clientId} data-disabled={client.disabled ? '' : undefined}>
+                  <div className={r.head}>
+                    <span className={r.tile}><Icon name="connector" /></span>
+                    <div className={r.text}>
+                      <p className={r.title} data-testid="client-name">{client.name}</p>
+                      <p className={r.meta}>
+                        Connector ·{' '}
+                        <span data-code={client.registeredBy} title={codeTitle(connectorRegisteredByTerms, client.registeredBy)}>
                           {labelOf(connectorRegisteredByTerms, client.registeredBy)}
-                        </div>
-                      </td>
-                      <td>
-                        {client.disabled ? null : (
-                          <details data-testid="client-disable">
-                            <summary className="fold">Disable…</summary>
-                            <p className="hint">
-                              {client.name} can no longer connect,{' '}
-                              {connected === 0 ? 'and it has no connection now.' : `and its ${connected === 1 ? 'connection stops' : `${connected} connections stop`} on the next request.`}{' '}
-                              What it saved or suggested stays. This cannot be undone: to use it again, register it again.
-                            </p>
-                            <ActionForm action={disableClientAction} aria-label={`Disable ${client.name}`}>
-                              <input type="hidden" name="clientId" value={client.clientId} />
-                              <SubmitButton className="danger">Disable {client.name}</SubmitButton>
-                            </ActionForm>
-                          </details>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </span>
+                        {client.createdAt ? ` ${formatDay(client.createdAt)}` : ''} · {client.confidential ? 'With a client secret' : 'No client secret'}
+                      </p>
+                      <p className={r.meta} data-testid="client-connected">
+                        {client.disabled ? 'Not connected' : connected === 0 ? 'Not connected yet' : connected === 1 ? 'One connection' : `${connected} connections`}
+                      </p>
+                      <p className={r.meta}>
+                        {client.redirectUris.map((uri, i) => (
+                          <span key={uri}>
+                            {i ? ' · ' : ''}
+                            <span className={r.code}>{uri}</span>
+                          </span>
+                        ))}
+                      </p>
+                    </div>
+                    {client.disabled ? (
+                      <p className={r.tags}>
+                        <span className="tag danger" data-code="disabled">Disabled</span>
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className={r.more}>
+                    {client.disabled ? null : (
+                      <details data-testid="client-disable">
+                        <summary className="fold">Disable…</summary>
+                        <p className="hint">
+                          {client.name} can no longer connect,{' '}
+                          {connected === 0 ? 'and it has no connection now.' : `and its ${connected === 1 ? 'connection stops' : `${connected} connections stop`} on the next request.`}{' '}
+                          What it saved or suggested stays. This cannot be undone: to use it again, register it again.
+                        </p>
+                        <ActionForm action={disableClientAction} aria-label={`Disable ${client.name}`}>
+                          <input type="hidden" name="clientId" value={client.clientId} />
+                          <SubmitButton className="danger">Disable {client.name}</SubmitButton>
+                        </ActionForm>
+                      </details>
+                    )}
+                    {/* ADR-0023 §6: the client ID and the code, closed until opened. The ID is not a secret. */}
+                    <details data-testid="technical-fold">
+                      <summary className="fold">Technical details</summary>
+                      <dl className="pairs mono">
+                        <dt>Client ID</dt>
+                        <dd>{client.clientId}</dd>
+                        <dt>registeredBy</dt>
+                        <dd>{client.registeredBy}</dd>
+                      </dl>
+                    </details>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
 
@@ -172,60 +179,54 @@ export default async function AssistantsPage() {
         ) : grants.data.length === 0 ? (
           <p className="hint">None yet. A connection is made when you allow an assistant that connects from its side.</p>
         ) : (
-          <div className="table-wrap" role="region" aria-labelledby="connector-connections-title" tabIndex={0}>
-            <table data-testid="connector-connection-list">
-              <thead>
-                <tr><th>Assistant</th><th>May</th><th>Connected</th><th>Last used</th><th><span className="visually-hidden">Actions</span></th></tr>
-              </thead>
-              <tbody>
-                {orderGrants(grants.data).map(grant => (
-                  <tr key={grant.id} data-connection-id={grant.id} data-state={grant.state}>
-                    <td>
-                      {grant.assistantDisplayName}
-                      <div>
-                        <span
-                          className={`tag ${grant.state === 'active' ? 'ok' : 'danger'}`}
-                          data-code={grant.state}
-                          title={codeTitle(connectorGrantStateTerms, grant.state)}
-                        >
-                          {labelOf(connectorGrantStateTerms, grant.state)}
-                          {grant.state === 'revoked' && grant.revokedAt ? ` ${formatDay(grant.revokedAt)}` : ''}
+          <ul className={r.rows} aria-labelledby="connector-connections-title" data-testid="connector-connection-list">
+            {orderGrants(grants.data).map(grant => (
+              <li key={grant.id} className={r.row} data-connection-id={grant.id} data-state={grant.state}>
+                <div className={r.head}>
+                  <span className={r.tile}><Icon name="connector" /></span>
+                  <div className={r.text}>
+                    <p className={r.title}>{grant.assistantDisplayName}</p>
+                    {/* What it may save (ADR-0023 §9 item 5): its scopes, each by its one label. */}
+                    <p className={r.meta} data-testid="connection-may">
+                      May:{' '}
+                      {grant.scopes.map((scope, i) => (
+                        <span key={scope}>
+                          {i ? ', ' : ''}
+                          <span data-code={scope} title={codeTitle(connectorScopeTerms, scope)}>{labelOf(connectorScopeTerms, scope)}</span>
                         </span>
-                      </div>
-                    </td>
-                    <td>
-                      {grant.scopes.map(scope => (
-                        <div key={scope} data-code={scope} title={codeTitle(connectorScopeTerms, scope)}>
-                          {labelOf(connectorScopeTerms, scope)}
-                        </div>
                       ))}
-                    </td>
-                    <td className="nowrap">{formatTime(grant.createdAt)}</td>
-                    <td className="nowrap">{grant.lastUsedAt ? formatTime(grant.lastUsedAt) : 'Not yet'}</td>
-                    <td>
-                      {grant.state === 'active' ? (
-                        <details data-testid="connection-revoke">
-                          <summary className="fold">Revoke…</summary>
-                          <p className="hint">
-                            {grant.assistantDisplayName} stops on its next request. What it saved or suggested stays. To use it again,
-                            connect it again from the assistant.
-                          </p>
-                          <ActionForm action={revokeConnectionAction} aria-label={`Revoke ${grant.assistantDisplayName}`}>
-                            <input type="hidden" name="connectionId" value={grant.id} />
-                            <SubmitButton className="danger">Revoke</SubmitButton>
-                          </ActionForm>
-                        </details>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </p>
+                    <p className={r.meta}>
+                      connected {formatTime(grant.createdAt)} · last used {grant.lastUsedAt ? formatTime(grant.lastUsedAt) : 'not yet'}
+                    </p>
+                  </div>
+                  <p className={r.tags}>
+                    <span className={`tag ${grant.state === 'active' ? 'ok' : 'danger'}`} data-code={grant.state} title={codeTitle(connectorGrantStateTerms, grant.state)}>
+                      {labelOf(connectorGrantStateTerms, grant.state)}
+                      {grant.state === 'revoked' && grant.revokedAt ? ` ${formatDay(grant.revokedAt)}` : ''}
+                    </span>
+                  </p>
+                </div>
+                {grant.state === 'active' ? (
+                  <div className={r.more}>
+                    <details data-testid="connection-revoke">
+                      <summary className="fold">Revoke…</summary>
+                      <p className="hint">
+                        {grant.assistantDisplayName} stops on its next request. What it saved or suggested stays. To use it again,
+                        connect it again from the assistant.
+                      </p>
+                      <ActionForm action={revokeConnectionAction} aria-label={`Revoke ${grant.assistantDisplayName}`}>
+                        <input type="hidden" name="connectionId" value={grant.id} />
+                        <SubmitButton className="danger">Revoke</SubmitButton>
+                      </ActionForm>
+                    </details>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
         )}
       </div>
-
-      <CaptureSection connector={{ grants: grants.ok ? grants.data : null }} />
     </section>
   );
 }

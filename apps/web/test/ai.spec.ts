@@ -18,12 +18,22 @@ test('AI page explains AI is off and never-send sources are unavailable', async 
   expect(secret.ok()).toBeTruthy();
   const secretId = (await secret.json()).id as string;
 
-  await page.goto(`/sources/${allowedId}`);
-  await page.getByTestId('ai-link').click();
+  // With AI off the Reader offers no "Find decisions in this file"; an old link still leads to the page that says why.
+  await page.goto(`/sources/${allowedId}/read?panel=details`);
+  await expect(page.getByTestId('reader-details')).toBeVisible();
+  await expect(page.getByTestId('reader-ai')).toHaveCount(0);
+  await page.goto(`/sources/${allowedId}/ai`);
   await page.waitForURL(new RegExp(`/ai/check/${allowedId}`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check before it is sent');
   await expect(page.getByTestId('ai-unavailable')).toHaveAttribute('data-reason', 'off');
   await expect(page.getByTestId('ai-prompt')).toHaveCount(0);
+
+  // Organising with AI says AI is off in words; the setting's name is only under "Technical details" (ADR-0023 §6).
+  await page.goto(`/ai/organise?source=${allowedId}`);
+  const off = page.getByTestId('organise-unavailable');
+  await expect(off).toHaveAttribute('data-reason', 'off');
+  await expect(off).not.toContainText('POII_AI_ENABLED');
+  await expect(page.getByTestId('organise-off-technical')).toContainText('POII_AI_ENABLED=true');
 
   await page.goto(`/ai/check/${secretId}`);
   await expect(page.getByTestId('ai-unavailable')).toHaveAttribute('data-reason', 'never_send');

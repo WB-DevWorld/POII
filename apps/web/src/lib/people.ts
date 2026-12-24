@@ -78,3 +78,13 @@ export function orderMembers(members: MemberView[]): MemberView[] {
     return a.joinedAt.localeCompare(b.joinedAt);
   });
 }
+
+/**
+ * The initials in a person's round mark on People (the New look's avatar): the first letter of the first two words of
+ * their name, in capitals; one letter for a one-word name, and "?" when the name has no letter at all.
+ */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).map(word => Array.from(word).find(ch => /\p{L}|\p{N}/u.test(ch))).filter((ch): ch is string => !!ch);
+  if (!words.length) return '?';
+  return words.slice(0, 2).join('').toUpperCase();
+}

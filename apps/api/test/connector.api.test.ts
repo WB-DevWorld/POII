@@ -8,7 +8,13 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { NestFactory } from '@nestjs/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {
@@ -17,25 +23,135 @@ import {
 } from '@poii/contracts';
 import { PROPOSE_TOOL_NAMES, READ_TOOL_NAMES, TOOL_NAMES } from '@poii/mcp-tools';
 import { and, eq, sql } from 'drizzle-orm';
+import { configureHttpApp, createApp } from '../src/app.module.js';
 import { requireCapability } from '../src/authorization/authorization.js';
 import { AppError } from '../src/common/errors.js';
 import { config } from '../src/config.js';
+import { createDb } from '../src/db/client.js';
 import {
   actor, auditEvent, authOauthAccessToken, authOauthRefreshToken, connectorGrant, record, source, sourceArrival, sourceRevision,
 } from '../src/db/schema/index.js';
 import { connectorReads } from '../src/modules/connector/connector-reads.js';
 import { ConnectorService } from '../src/modules/connector/connector.service.js';
-import { TEST_SESSION_SECRET, WEB_ORIGIN, session, startSigninApi, type Browserish } from './auth-helpers.js';
+import { OWNER_PASSWORD, TEST_SESSION_SECRET, WEB_ORIGIN, session, startSigninApi, testAddress, type Browserish } from './auth-helpers.js';
 import { allowAnswer, answeredChat, recordQuotingChat, withholdAnswer } from './chat-fixtures.js';
-import {
-  REDIRECT_URI, b64url, form, pkce, rawVia, recordedToolList, socketTransport, startConnectorApi, toolListText, type Raw,
-} from './connector-helpers.js';
 import { createFreshDatabase, skipIntegration, type TestApi } from './helpers.js';
 
 /** Appears only in the never-send source. */
 const SECRET = 'Thistledownquarry';
 const MEMBER_PASSWORD = 'a long member password';
+const REDIRECT_URI = 'http://127.0.0.1:9/callback';
 const RATE_LIMIT = 25;
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address() as { port: number };
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+/**
+ * An API under local-signin with the connector on. The issuer and resource derive from POII_API_BASE_URL, so the port is
+ * chosen first and the API listens exactly there.
+ */
+async function startConnectorApi(databaseUrl: string, env: Record<string, string> = {}): Promise<TestApi> {
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const storageDir = mkdtempSync(join(tmpdir(), 'poii-test-storage-'));
+  const settings = config({
+    DATABASE_URL: databaseUrl, GIT_SHA: 'test', PORT: String(port), POII_STORAGE_LOCAL_DIR: storageDir, WEB_BASE_URL: WEB_ORIGIN,
+    POII_IDENTITY_ADAPTER: 'local-signin', POII_OWNER_BOOTSTRAP_PASSWORD: OWNER_PASSWORD, POII_SESSION_SECRET: TEST_SESSION_SECRET,
+    POII_TRUST_PROXY: 'true', POII_API_BASE_URL: base, POII_CONNECTOR_ENABLED: 'true', ...env,
+  });
+  const db = createDb(databaseUrl, 4);
+  const { module, ports } = createApp(settings, db);
+  const app = await NestFactory.create(module, { logger: false, bodyParser: false });
+  configureHttpApp(app, ports);
+  await app.listen(port, '127.0.0.1');
+  return {
+    base, app, db, settings, ports, storageDir,
+    close: async () => {
+      await app.close();
+      await db.close();
+      rmSync(storageDir, { recursive: true, force: true });
+    },
+  };
+}
+
+const b64url = (data: Buffer) => data.toString('base64url');
+function pkce() {
+  const verifier = b64url(randomBytes(32));
+  return { verifier, challenge: b64url(createHash('sha256').update(verifier).digest()) };
+}
+
+/**
+ * A second listener for the test API on a local socket (a named pipe on Windows), and a fetch that goes through it. Some
+ * workstation network filters rewrite loopback HTTP responses for paths containing "/mcp" (a chunked transfer-encoding
+ * header over a body that is not chunked), which no HTTP client can read; a local socket is left alone. Same Express app,
+ * same handlers. The fetch never follows a redirect and sends no browser headers (no Sec-Fetch-Mode), as an assistant's
+ * server, or a browser navigating, would; each request comes from its own test address (POII_TRUST_PROXY is on).
+ */
+async function socketTransport(api: TestApi): Promise<{ fetch: typeof fetch; close: () => Promise<void> }> {
+  const name = `poii-test-${randomBytes(6).toString('hex')}`;
+  const path = process.platform === 'win32' ? join('\\\\?\\pipe', name) : join(tmpdir(), `${name}.sock`);
+  const server = createHttpServer(api.app.getHttpAdapter().getInstance());
+  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(path, resolve));
+  const viaSocket = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const headers = new Headers(init.headers);
+    headers.set('host', url.host);
+    if (!headers.has('x-forwarded-for')) headers.set('x-forwarded-for', testAddress());
+    const body = init.body === undefined || init.body === null ? undefined : String(init.body);
+    if (body !== undefined) headers.set('content-length', String(Buffer.byteLength(body)));
+    return new Promise<Response>((resolve, reject) => {
+      const req = httpRequest({ socketPath: path, agent: false, method: init.method ?? 'GET', path: `${url.pathname}${url.search}`, headers: Object.fromEntries(headers) }, res => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('error', reject);
+        res.on('end', () => {
+          const out = new Headers();
+          for (const [key, value] of Object.entries(res.headers)) for (const one of [value ?? []].flat()) out.append(key, one);
+          const status = res.statusCode ?? 500;
+          resolve(new Response([204, 205, 304].includes(status) ? null : Buffer.concat(chunks), { status, headers: out }));
+        });
+      });
+      req.on('error', reject);
+      init.signal?.addEventListener('abort', () => req.destroy(new Error('aborted')));
+      req.end(body);
+    });
+  }) as typeof fetch;
+  return {
+    fetch: viaSocket,
+    close: () => new Promise<void>(resolve => {
+      server.closeAllConnections();
+      server.close(() => resolve());
+    }),
+  };
+}
+
+/** A raw request without a browser's cookie or the web app's headers, as an assistant's servers send it. */
+const rawVia = (fetchImpl: typeof fetch) => async (url: string, init: RequestInit = {}) => {
+  const response = await fetchImpl(url, { redirect: 'manual', ...init });
+  const text = await response.text();
+  let body: any = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = text;
+  }
+  return { status: response.status, headers: response.headers, body };
+};
+type Raw = ReturnType<typeof rawVia>;
+
+const form = (fields: Record<string, string>) => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+  body: new URLSearchParams(fields).toString(),
+});
 
 describe('connector, switched off (the default)', { skip: skipIntegration }, () => {
   let database: Awaited<ReturnType<typeof createFreshDatabase>>;
@@ -334,8 +450,6 @@ describe('connector, switched on (integration)', { skip: skipIntegration }, () =
     try {
       const { tools } = await client.listTools();
       assert.deepEqual(tools.map(t => t.name).sort(), [...TOOL_NAMES].sort(), 'the propose tools are listed too, and refused without propose');
-      // ADR-0026 §14: with saving chats off (here), the tools and instructions are byte for byte those recorded before poii_save_chat.
-      assert.equal(toolListText(client.getInstructions(), tools), recordedToolList());
       for (const tool of tools) {
         assert.equal(tool.annotations?.readOnlyHint, (READ_TOOL_NAMES as readonly string[]).includes(tool.name), tool.name);
         assert.equal(tool.annotations?.destructiveHint, false, tool.name);

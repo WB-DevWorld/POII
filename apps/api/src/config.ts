@@ -1,7 +1,7 @@
 import { aiConfig, aiEnabledSetting, type AiSettings } from './ai/settings.js';
 import {
-  accessLobbySettings, authSettings, captureSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, type AccessLobbySettings,
-  type AuthSettings, type CaptureSettings, type ConnectorSettings,
+  accessLobbySettings, authSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, type AccessLobbySettings,
+  type AuthSettings, type ConnectorSettings,
 } from './auth/settings.js';
 import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
 import { readingLimitsFromEnv, type ReadingLimits } from './file-reading/limits.js';
@@ -16,8 +16,8 @@ export {
   type AiProviderSetting, type AiProviderSettings, type AiSettings, type AiTierSetting,
 } from './ai/settings.js';
 export {
-  ACCESSLOBBY_WEB_PATHS, accessLobbySettings, captureSettings, CONNECTOR_MCP_PATH, connectorSettings, MAX_PASSWORD_LENGTH, MIN_METRICS_TOKEN_LENGTH,
-  MIN_PASSWORD_LENGTH, MIN_SESSION_SECRET_LENGTH, type AccessLobbySettings, type AuthSettings, type CaptureSettings, type ConnectorSettings,
+  ACCESSLOBBY_WEB_PATHS, accessLobbySettings, CONNECTOR_MCP_PATH, connectorSettings, MAX_PASSWORD_LENGTH, MIN_METRICS_TOKEN_LENGTH,
+  MIN_PASSWORD_LENGTH, MIN_SESSION_SECRET_LENGTH, type AccessLobbySettings, type AuthSettings, type ConnectorSettings,
 } from './auth/settings.js';
 
 export interface Settings {
@@ -48,10 +48,14 @@ export interface Settings {
   webBaseUrl: string;
   ai: AiSettings; // #13 AI
   accesslobby: AccessLobbySettings | null; // #17 AccessLobby OIDC: null unless POII_ACCESSLOBBY_ISSUER is set
+  /**
+   * Why AccessLobby sign-in is off although POII_ACCESSLOBBY_* is set, or null. Only the API server sets it
+   * (`config(env, { accessLobby: 'off-when-refused' })` in main.ts): a refused AccessLobby setting then leaves
+   * password sign-in working instead of keeping the whole API from starting. The words name the setting, never its value.
+   */
+  accesslobbyRefused: string | null;
   /** ADR-0015 §13: the connector (OAuth authorisation server and MCP endpoint). Null unless POII_CONNECTOR_ENABLED=true. */
   connector: ConnectorSettings | null;
-  /** ADR-0026: saving chats from connected tools. Null unless POII_CAPTURE_ENABLED=true (every /v1/captures route is 404). */
-  capture: CaptureSettings | null;
   /** ADR-0017: how often the job runner looks for work. */
   jobs: { pollMs: number };
   /** ADR-0017: resumable uploads. */
@@ -86,7 +90,25 @@ export const DEFAULT_SEARCH_RANK_LIMIT = 5_000;
 /** ADR-0015 targets: alert at 75% disk. */
 export const DEFAULT_DISK_ALERT_PERCENT = 75;
 
-export function config(env: NodeJS.ProcessEnv = process.env): Settings {
+/**
+ * `accessLobby: 'refuse'` (the default) stops the start on a wrong AccessLobby setting, as every other wrong setting
+ * does. `'off-when-refused'` is for the API server alone: AccessLobby is an extra way in on top of password sign-in, so
+ * a wrong value of it turns AccessLobby off, says so in the log and in /health/version, and the rest of POII starts.
+ */
+export type ConfigOptions = { accessLobby?: 'refuse' | 'off-when-refused' };
+
+function accessLobbyOrRefusal(env: NodeJS.ProcessEnv, identityAdapter: string, options: ConfigOptions) {
+  try {
+    return { accesslobby: accessLobbySettings(env, identityAdapter), accesslobbyRefused: null };
+  } catch (error) {
+    if (options.accessLobby !== 'off-when-refused') throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(JSON.stringify({ event: 'config.accesslobby_refused', reason, effect: 'AccessLobby sign-in is off; password sign-in still works' }));
+    return { accesslobby: null, accesslobbyRefused: reason };
+  }
+}
+
+export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOptions = {}): Settings {
   // ADR-0015 §8: the server holds only the age key that locks backups. A private key in a backup setting stops the start.
   refuseAgePrivateKeys(env);
   const databaseUrl = env.DATABASE_URL;
@@ -122,9 +144,8 @@ export function config(env: NodeJS.ProcessEnv = process.env): Settings {
     aiEnabled: aiEnabledSetting(env),
     webBaseUrl: webBaseUrlSetting(env), // ADR-0004, read in auth/settings.ts
     ai: aiConfig(env), // #13 AI
-    accesslobby: accessLobbySettings(env, identityAdapter), // #17 AccessLobby OIDC
+    ...accessLobbyOrRefusal(env, identityAdapter, options), // #17 AccessLobby OIDC
     connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
-    capture: captureSettings(env), // ADR-0026, read in auth/settings.ts
   };
 }
 

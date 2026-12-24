@@ -332,8 +332,13 @@ export class ChatsService implements OnModuleInit {
     const leftOut = leftOutNow(state);
     const withheld = state.turns.some(t => (t.state === 'answered' || t.state === 'answered_without_ai') && !t.answerAiAllowed);
     const neverSendNote = !found.chat.aiAllowedRequested ? CHAT_NEVER_SEND_NOTE : leftOut.length || withheld ? LEFT_OUT_NOTE : null;
+    const scoped = found.chat.scopeSourceId
+      ? (await this.db.orm.select({ id: source.id, title: source.title, aiAllowed: source.aiAllowed }).from(source)
+        .where(and(eq(source.id, found.chat.scopeSourceId), eq(source.workspaceId, ctx.workspace.id))))[0] ?? null
+      : null;
+    const scopeSource = scoped && (!aiContext || scoped.aiAllowed) ? scoped : null;
     const work = found.chat.mode === 'model' ? await workView(this.db.orm, id, aiContext) : null;
-    return { ...view!, turns: await this.turnViews(ctx, id, turns), nextBefore, leftOut, neverSendNote, work };
+    return { ...view!, turns: await this.turnViews(ctx, id, turns), nextBefore, leftOut, neverSendNote, scopeSource, work };
   }
 
   /** `GET /v1/chats/:id/turns/:n`: one turn and its state, for JobWatcher. */

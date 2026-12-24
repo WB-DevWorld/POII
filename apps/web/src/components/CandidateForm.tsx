@@ -32,7 +32,7 @@ type KeptSpan = Span & { role: EvidenceRoleValue };
  * follow. A candidate can cite several passages of this source: keep a span, then select the next one. Without
  * JavaScript the offset inputs can be typed by hand and the form still submits (with one span).
  */
-export function CandidateForm({ action, sourceId, sourceTitle, revisionId, content, actors, supersedable, initialSpan, preId = 'source-text', draft }: Props) {
+export function CandidateForm({ action, sourceId, sourceTitle, revisionId, content, actors, supersedable, initialSpan, preId, draft }: Props) {
   const [title, setTitle] = useState(initialSpan ? titleFromExcerpt(content.slice(initialSpan.start, initialSpan.end)) : '');
   const [kept, setKept] = useState<KeptSpan[]>([]);
   const selection = useSpanSelection({
@@ -58,7 +58,7 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
       <p className="hint">
         {enhanced
           ? 'Select the passage in the text, then press "Use current selection". The quote and a title fill in here. The record is saved awaiting review.'
-          : 'Enter the start and end positions of the passage, in characters (the start and end values of a link to it).'}
+          : 'Open "Give the passage by its position" and enter where the passage starts and ends (the start and end values of a link to it).'}
       </p>
       <input type="hidden" name="sourceId" value={sourceId} />
       <input type="hidden" name="revisionId" value={revisionId} />
@@ -90,7 +90,6 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
         legend={kept.length ? 'Another quoted passage (optional)' : 'Quoted passage'}
         content={content}
         selection={selection}
-        required={kept.length === 0}
       >
         <button type="button" className="secondary" onClick={keep} disabled={!picked} data-testid="keep-span">
           Keep this passage and select another

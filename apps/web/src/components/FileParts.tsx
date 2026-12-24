@@ -3,7 +3,7 @@ import type { ReadingPart, ReadingView } from '@poii/contracts';
 import { CodeTag } from '@/components/Badges';
 import {
   columnName, downloadWords, fileKindWords, fileStateSentences, noTextSentence, originalHref, readByWords,
-  type FilePage, type FileSection,
+  WIDE_SHEET_COLUMNS, type FilePage, type FileSection,
 } from '@/lib/file-parts';
 import { formatBytes } from '@/lib/backup';
 import { codeTitle, fileLeftOutTerms, fileReadReasonTerms, fileReadStateTerms, labelOf } from '@/lib/labels';
@@ -103,7 +103,7 @@ function SheetTable({
   const first = Math.min(...rows.map(r => r.cells[0]!.column));
   const last = Math.max(...rows.map(r => r.cells[r.cells.length - 1]!.column));
   // A sheet whose filled cells lie far apart (A and XFD) would be thousands of empty cells wide: each row as a line.
-  if (last - first >= 60) {
+  if (last - first >= WIDE_SHEET_COLUMNS) {
     return (
       <>
         <p className={f.wide}>This sheet is too wide to draw as a table here: each row is a line, its cells separated by tabs.</p>

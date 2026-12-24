@@ -3,6 +3,7 @@ import type { ShareLinkView, ShareViewEntry } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { CodeTag } from '@/components/Badges';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import r from '@/components/SettingsRows.module.css';
 import { apiTry } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { shareKindTerms, shareLinkStateTerms, shareViewerClientTerms } from '@/lib/labels';
@@ -120,22 +121,22 @@ export default async function SharedLinkPage({ params }: { params: Promise<{ id:
       ) : views.data.length === 0 ? (
         <p className="hint" data-testid="share-views-none">Nobody has opened it yet.</p>
       ) : (
-        <div className="table-wrap" role="region" aria-labelledby="views-title" tabIndex={0}>
-          <table data-testid="share-view-list">
-            <thead>
-              <tr><th>When</th><th>Opened with</th></tr>
-            </thead>
-            <tbody>
-              {views.data.map((view, i) => (
-                <tr key={`${view.viewedAt}-${i}`}>
-                  <td className="nowrap">{formatTime(view.viewedAt)}</td>
-                  <td><CodeTag terms={shareViewerClientTerms} code={view.client} testId="share-view-client" /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        // Rows, not a table (owner decision 16): when, and what kind of browser opened it.
+        <>
+          <ul className={r.rows} aria-labelledby="views-title" data-testid="share-view-list">
+            {views.data.map((view, i) => (
+              <li key={`${view.viewedAt}-${i}`} className={r.row}>
+                <div className={r.head}>
+                  <p className={`${r.text} ${r.title}`}>{formatTime(view.viewedAt)}</p>
+                  <p className={r.tags}>
+                    <CodeTag terms={shareViewerClientTerms} code={view.client} testId="share-view-client" />
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
           {views.data.length === VIEWS_SHOWN ? <p className="hint">The newest {VIEWS_SHOWN} are shown.</p> : null}
-        </div>
+        </>
       )}
       {/* ADR-0023 §6, ADR-0014 §1: the link's id and codes, closed until opened. Never the link itself: POII does not keep it. */}
       <details className="card" data-testid="technical-details">

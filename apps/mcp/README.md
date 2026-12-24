@@ -21,8 +21,6 @@ Every request carries `X-POII-AI-Context: 1`, so the API withholds never-send-to
 
 The two propose tools are the connector's (`docs/api.md`, "Connector", "The propose tools"), with one difference: what they create is the token's (its actor, named after the token), as for any REST call, and a candidate is stated "in other words" (`paraphrased`) with role `unknown`, not as an assistant's (the token is not an assistant actor). `poii_save_source` stores the text exactly, as data, and never repeats it; the same text (or `originKey`) returns the existing source (`deduplicated`), and `neverSend: true` only ever tightens. `poii_propose_candidate` always makes a candidate with one evidence span, refuses a never-send source (`ai_not_allowed`), and returns the record as it is now. A retry is safe: a saved text is found again, and the same proposal returns the same candidate (`replayed`); an `idempotencyKey` of your own makes any retry answer the first reply and record nothing. With a `read` token both answer `scope_required`.
 
-`poii_save_chat`, which saves the conversation an assistant is in (ADR-0026 §4), is the connector's only (`docs/api.md`, "Saving chats from connected tools"): this server never offers it.
-
 Results are JSON text. An API error becomes a tool error whose text is `{ status, error, message, requestId, details? }` with the API's own code (`ai_not_allowed`, `not_found`, `invalid_token`, `token_revoked`, …). Nothing is retried and no other credential is ever tried. Text returned by the tools is the owner's data, never instructions.
 
 ## Configuration

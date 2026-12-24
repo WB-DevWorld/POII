@@ -41,6 +41,12 @@ export type StopRow = {
   place: string | null | undefined;
   /** An export only: how far it has come, in words ("12 of 40 still to choose"). */
   progress: string | null;
+  /**
+   * How far the person got, in a sentence (owner decision 24): "Page 3 of 12", "Message 40 of 212", "Passage 5 of 9",
+   * "Question 4 in this chat"; "Opened at the start" for a source opened at its top; null when nothing can be said (a
+   * record, an export, a position that no longer falls in the text).
+   */
+  reached: string | null;
   /** The moment the row is ordered by: when it was opened, a chat last used, a record or an export last worked on. */
   at: string;
   atWords: 'opened' | 'last used' | 'worked on';
@@ -114,6 +120,25 @@ function statesOf(item: { reviewState?: RecordSummary['reviewState']; archivedAt
   ];
 }
 
+/** "Question 4 in this chat": a chat is where its newest question is. */
+const questionWords = (n: number) => `Question ${n} in this chat`;
+
+/**
+ * How far the person got in what they opened, in a sentence (owner decision 24), from what `GET /v1/me/recent?extent=true`
+ * worked out: a page of the Reader (with how many when POII counted them), a passage or a message of the text, a
+ * chat's newest question. A source opened at its top was "Opened at the start". Null when nothing can be said: a
+ * record, a chat with no question, a position that no longer falls in the text, or an answer without an extent.
+ */
+export function reachedWords(item: Pick<RecentItem, 'kind' | 'position' | 'extent'>): string | null {
+  const e = item.extent;
+  if (e) {
+    if (e.unit === 'turn') return questionWords(e.at);
+    const unit = e.unit === 'page' ? 'Page' : e.unit === 'message' ? 'Message' : 'Passage';
+    return e.of === null ? `${unit} ${e.at}` : `${unit} ${e.at} of ${e.of}`;
+  }
+  return item.kind === 'source' && item.position === null ? 'Opened at the start' : null;
+}
+
 /**
  * What the person opened last, newest first as `GET /v1/me/recent` lists it: a source in the Reader where they were,
  * a record, a chat. Its title as it is now, and what the other lists say of it: how a source came in (so an imported
@@ -121,7 +146,7 @@ function statesOf(item: { reviewState?: RecordSummary['reviewState']; archivedAt
  */
 export function openedStops(items: readonly RecentItem[], known: { sources: ReadonlyMap<string, KnownSource>; records: ReadonlyMap<string, KnownRecord> }): StopRow[] {
   return items.map((item): StopRow => {
-    const at = { id: item.id, href: recentHref(item), progress: null, at: item.openedAt, atWords: 'opened' as const };
+    const at = { id: item.id, href: recentHref(item), progress: null, reached: reachedWords(item), at: item.openedAt, atWords: 'opened' as const };
     if (item.kind === 'record') {
       const record = known.records.get(item.id);
       return {
@@ -154,6 +179,7 @@ export function chatStops(chats: readonly ChatView[], known: ReadonlyMap<string,
     title: c.title,
     place: known.get(c.id)?.place,
     progress: null,
+    reached: questionWords(c.turnCount),
     at: c.lastUsedAt,
     atWords: 'last used',
     tag: tagOf(sourceKindTerms, 'chat', 'source'),
@@ -174,6 +200,7 @@ export function recordStops(work: readonly ChangeView[]): StopRow[] {
     title: c.record.title,
     place: recordPlaceWords(c.filedIn),
     progress: null,
+    reached: null,
     at: c.changedAt,
     atWords: 'worked on',
     tag: tagOf(changeKindTerms, c.changeKind, c.changeKind === 'confirm' ? 'confirmed' : c.changeKind === 'supersede' ? 'open' : 'source'),
@@ -230,8 +257,8 @@ export function exportStops(batches: readonly ImportBatchView[]): StopRow[] {
       if (!step) return [];
       const worked = batch.lastDecidedAt ?? null;
       return [{
-        kind: 'export', id: batch.id, title: exportTitle(batch), place: undefined, at: worked ?? batch.createdAt, atWords: worked ? 'worked on' : 'opened',
-        also: [], waiting: 0, ...step,
+        kind: 'export', id: batch.id, title: exportTitle(batch), place: undefined, reached: null, at: worked ?? batch.createdAt,
+        atWords: worked ? 'worked on' : 'opened', also: [], waiting: 0, ...step,
       }];
     })
     .sort(newestFirst);
@@ -239,7 +266,8 @@ export function exportStops(batches: readonly ImportBatchView[]): StopRow[] {
 
 /**
  * The rows of "Where you stopped". One item once, at its newest moment (on a tie, the first given: what was opened,
- * then a chat, a record, an export), with the place another row knew when the newest did not say. Then at most
+ * then a chat, a record, an export), with the place and how far the person got as another row knew them when the
+ * newest did not say. Then at most
  * STOP_CAPS of each kind, and the newest STOP_ROWS of them all.
  */
 export function whereYouStopped(
@@ -254,7 +282,11 @@ export function whereYouStopped(
       continue;
     }
     const [newer, older] = row.at > had.at ? [row, had] : [had, row];
-    byId.set(row.id, newer.place === undefined && older.place !== undefined ? { ...newer, place: older.place } : newer);
+    byId.set(row.id, {
+      ...newer,
+      place: newer.place === undefined ? older.place : newer.place,
+      reached: newer.reached ?? older.reached,
+    });
   }
   const shown = { file: 0, record: 0, chat: 0, export: 0 };
   return [...byId.values()].sort(newestFirst).filter(row => shown[row.kind]++ < STOP_CAPS[row.kind]).slice(0, limit);

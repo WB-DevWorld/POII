@@ -1,15 +1,15 @@
 // ADR-0021 §10: the pure helpers of the organising page (src/app/ai/organise/logic.ts): its addresses, reading its forms
 // (a preview of one part; approving and starting a run, or starting one under a standing approval), the next part after
-// a reply, a run's state, progress, stops and requests in words, the refusals in plain words, and a run's list named in
-// the address (`?from=`). The page in a browser: organise-page.spec.ts.
+// a reply, a run's state, progress, stops and requests in words, and the refusals in plain words. The page in a browser:
+// organise-page.spec.ts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JobView, OrganiseRunResult } from '@poii/contracts';
-import { parseGrantForm, type ExpiryHours } from '../src/lib/ai-consent';
+import { type ExpiryHours } from '../src/lib/ai-consent';
 import {
-  approvalOf, choiceOf, droppedCount, explainOrganiseCode, fromParam, isId, listWords, mayStop, modelWords, nextPart, organiseHref, outcomeTone, parseFrom,
-  parseOrganisePreviewForm, parseRunStartForm, passagesWords, replyWords, requestWords, runPhase, runProgressWords, runResultOf, runSourceName,
-  runStateWords, scopeLabel, sentHref, stopWords, vocabularyWords,
+  choiceOf, droppedCount, explainOrganiseCode, isId, mayStop, modelWords, nextPart, organiseHref, outcomeTone, parseOrganisePreviewForm,
+  parseRunStartForm, passagesWords, replyWords, requestWords, runPhase, runProgressWords, runResultOf, runSourceName, runStateWords, scopeLabel,
+  sentHref, stopWords, vocabularyWords,
 } from '../src/app/ai/organise/logic';
 
 /** AI_CONSENT_EXPIRY_HOURS and AI_CONSENT_MAX_CEILING_USD of the contracts (ai-consent.test.ts checks them against its source). */
@@ -100,76 +100,6 @@ test('starting under a standing approval names it, and never sends a limit or an
   });
   const missing = parseRunStartForm(form({ intent: 'consent', runKey: RUN_FORM, sourceId: SOURCE, provider: 'openai', tier: 'mid' }), LIMITS, NOW);
   assert.deepEqual(missing, { ok: false, message: 'The approval is missing. Reload the page.' });
-});
-
-test('ADR-0021 §8: "Ask once" approves this run or this source; the address names only one of the two', () => {
-  assert.equal(approvalOf('run'), 'run');
-  assert.equal(approvalOf('source'), 'source');
-  for (const other of [undefined, '', 'standing', 'SOURCE']) assert.equal(approvalOf(other), undefined, String(other));
-});
-
-test('ADR-0021 §8: approving this source and starting: the run form names no limit, end or approval; the grant form names organising', () => {
-  const fields = {
-    intent: 'source', runKey: RUN_FORM, sourceId: SOURCE, provider: 'anthropic', tier: 'small', scope: 'new', task: 'organise',
-    ceiling: '1.00', expiry: '24', replaces: CONSENT,
-  };
-  const fd = form(fields);
-  fd.append('taskTier', 'find_decisions:mid');
-  assert.deepEqual(parseRunStartForm(fd, LIMITS, NOW), {
-    ok: true,
-    form: { intent: 'source', key: RUN_FORM, sourceId: SOURCE, body: { sources: [SOURCE], provider: 'anthropic', tier: 'small', scope: 'new' } },
-  });
-  // The same form read as the approval: this source, organising at the model chosen, what the replaced one named kept.
-  const grant = parseGrantForm(fd, 'once', LIMITS, NOW);
-  assert.ok(grant.ok, JSON.stringify(grant));
-  assert.deepEqual(grant.body, {
-    mode: 'once', subject: { kind: 'source', id: SOURCE }, provider: 'anthropic',
-    tasks: [{ task: 'find_decisions', tier: 'mid' }, { task: 'organise', tier: 'small' }], ceilingUsd: 1, replacesConsentId: CONSENT,
-  });
-  const ofList = parseRunStartForm(form({ ...fields, sourceId: '', from: `folder:${SOURCE}` }), LIMITS, NOW);
-  assert.deepEqual(ofList, { ok: false, message: 'An approval for one source cannot start a run of a list. Approve this run instead.' });
-});
-
-test('a list in the address: a folder, a project, a saved view or an import batch, each by id or code; anything else is no list', () => {
-  const FOLDER = '01900000-0000-7000-8000-0000000000f1';
-  assert.deepEqual(parseFrom(`folder:${FOLDER}`), { kind: 'folder', id: FOLDER });
-  assert.deepEqual(parseFrom(`project:${FOLDER.toUpperCase()}`), { kind: 'project', id: FOLDER });
-  assert.deepEqual(parseFrom(`import_batch:${FOLDER}`), { kind: 'import_batch', id: FOLDER });
-  assert.deepEqual(parseFrom('view:unfiled'), { kind: 'view', view: 'unfiled' });
-  for (const bad of [undefined, '', 'folder:', 'folder:x', `source:${FOLDER}`, 'view:everything', 'view:toString', `folder:${FOLDER}/../x`, `project:${FOLDER}&run=1`]) {
-    assert.equal(parseFrom(bad), null, String(bad));
-  }
-  for (const value of [`folder:${FOLDER}`, 'view:unfiled', `import_batch:${FOLDER}`]) assert.equal(fromParam(parseFrom(value)!), value);
-  assert.equal(organiseHref({ from: 'view:unfiled', mode: 'once' }), '/ai/organise?from=view%3Aunfiled&mode=once');
-});
-
-test('a run of a list: the form names the list instead of a source, and the body asks the API to fix it', () => {
-  const from = { kind: 'project' as const, id: '01900000-0000-7000-8000-0000000000f2' };
-  const approve = parseRunStartForm(form({ intent: 'approve', runKey: RUN_FORM, from: fromParam(from), provider: 'anthropic', tier: 'small', scope: 'new', ceiling: '0.10' }), LIMITS, NOW);
-  assert.deepEqual(approve, {
-    ok: true,
-    form: { intent: 'approve', key: RUN_FORM, from, body: { from, provider: 'anthropic', tier: 'small', scope: 'new', ceilingUsd: 0.1 } },
-  });
-  const standing = parseRunStartForm(form({ intent: 'consent', runKey: RUN_FORM, from: 'view:unfiled', provider: 'openai', tier: 'mid', consentId: CONSENT }), LIMITS, NOW);
-  assert.deepEqual(standing, {
-    ok: true,
-    form: { intent: 'consent', key: RUN_FORM, from: { kind: 'view', view: 'unfiled' }, body: { from: { kind: 'view', view: 'unfiled' }, provider: 'openai', tier: 'mid', scope: 'new', consentId: CONSENT } },
-  });
-  // A source named wins over a list; a list that is not one is no list.
-  const both = parseRunStartForm(form({ intent: 'consent', runKey: RUN_FORM, sourceId: SOURCE, from: fromParam(from), provider: 'openai', tier: 'mid', consentId: CONSENT }), LIMITS, NOW);
-  assert.ok(both.ok);
-  assert.deepEqual(both.form.body.sources, [SOURCE]);
-  assert.equal(both.form.body.from, undefined);
-  const bad = parseRunStartForm(form({ intent: 'consent', runKey: RUN_FORM, from: 'view:everything', provider: 'openai', tier: 'mid', consentId: CONSENT }), LIMITS, NOW);
-  assert.equal(bad.ok, false);
-});
-
-test('a run’s list in words: how many it takes, and what it leaves out and why', () => {
-  assert.equal(listWords({ sourceIds: [SOURCE], neverSend: 0, nothingNew: 0, remaining: 0 }), '1 source in this run');
-  assert.equal(
-    listWords({ sourceIds: [SOURCE, PREVIEW], neverSend: 2, nothingNew: 3, remaining: 40 }),
-    '2 sources in this run; 2 marked never send to AI, left out; 3 with nothing new, left out; 40 more than one run takes, for a later run',
-  );
 });
 
 test('the next part after a reply: under "Only what is new" covered parts drop out; under "Everything again" the parts go in order', () => {

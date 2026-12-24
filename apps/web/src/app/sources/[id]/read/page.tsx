@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import { Fragment } from 'react';
 import {
-  recordKinds, type ActorView, type AssignmentView, type BrowseResponse, type ChangeView, type CurrentDecision, type LabelView,
-  type OrganisePending, type ReadingBlock, type ReadingMark, type ReadingView, type RecordDetail, type RecordSummary, type SearchResponse, type SourceDetail,
-  type SourceFiling, type SuggestionsResponse,
+  recordKinds, type ActorView, type AssignmentView, type BrowseResponse, type LabelView, type LinkView,
+  type PartProblem, type ReaderContextResponse, type ReadingBlock, type ReadingMark, type ReadingView, type RecognitionView, type RecordDetail, type RecordSummary,
+  type SearchResponse, type SourceDetail, type SourceFiling, type SuggestionsResponse,
 } from '@poii/contracts';
 import { addEvidenceAction, confirmRecordAction, createRecordAction, markPassageAction, rejectRecordAction, setStatusAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
@@ -25,37 +25,36 @@ import { ReviewBar } from '@/components/ReviewBar';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
+import { linkingOf, linkingQuery } from '@/lib/links';
 import { markedText } from '@/components/MarkedText';
 import { meTry } from '@/lib/me';
-import { OrganiseLink } from '@/components/OrganiseLink';
 import { ASK_PINNED_MAX, askHref } from '@/lib/ai-ask';
 import { SuggestionList } from '@/components/Suggestions';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { apiTry, query as apiQuery } from '@/lib/api';
+import { apiTry, query as apiQuery, type Result } from '@/lib/api';
 import { fileKindWords, fileLayout, filePageWords, filePages, placeOf, placeWords } from '@/lib/file-parts';
-import { browseQuery, filesHref, readingPlace, rowBadge } from '@/lib/files';
-import { actorName, formatDay, formatTime, latestPerRecord, midSentence, searchCutAt } from '@/lib/format';
-import { LABEL_LIMIT, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
+import { filesHref, readingPlace, rowBadge } from '@/lib/files';
+import { actorName, formatDay, formatTime, midSentence, searchCutAt } from '@/lib/format';
+import { LABEL_CHOICES, labelChoicesPath, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
 import {
   anchorResultTerms, assignmentMadeByTerms, browseViewTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
   recordKindPlurals, recordKindTerms, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
 import { markdownSpans } from '@/lib/markdown';
-import { pendingApiPath } from '@/lib/organise-pending';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
 import { rawViewsOf } from '@/lib/raw-views';
 import { readableAgainOf, readableCopyPath } from '@/lib/readable-copy';
-import { replaceChoices, replacedBy, replacedStateOf } from '@/lib/replacing';
-import { detailsParam, versionRows, type VersionRow } from '@/lib/reader-details';
+import { replacedStateOf } from '@/lib/replacing';
+import { detailsParam, versionRows, withReadingText, type VersionRow } from '@/lib/reader-details';
 import { initials, panelParam, panelState, sizeWords, type PanelPart } from '@/lib/reader-panel';
 import { passageExact, passageNotes, passageRequest, passageWhere, placePassage } from '@/lib/reader-passage';
 import { sharingHref } from '@/lib/share-links';
-import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath } from '@/lib/suggestions';
+import { actorNames } from '@/lib/suggestions';
 import {
-  MAX_PASSAGE, PAGE_WEIGHT, blockHasMark, coveringMark, filterParam, foldRuns, idParam, markStateOf, matchesFilter, outlineOf, pageOf, pageParam, readingPages,
+  MAX_PASSAGE, PAGE_WEIGHT, blockHasMark, coveringMark, filterParam, foldRuns, idParam, matchesFilter, outlineOf, pageOf, pageParam, readingPages,
   type MarkFilter, type PagePart, type Run,
 } from '@/lib/reading';
 import d from '@/components/ReaderDetails.module.css';
@@ -108,7 +107,6 @@ const PASSAGES_SHOWN = 5;
 const SUGGESTIONS_SHOWN = 10;
 /** How many items the current-picture pane lists under each heading before it leads to the picture. */
 const PICTURE_SHOWN = 3;
-const WEEK = 7 * 24 * 60 * 60 * 1000;
 
 export const metadata: Metadata = { title: 'Read' };
 
@@ -143,9 +141,30 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const revisionId = idParam(sp.revision);
   const markId = idParam(sp.mark);
   const reviewBatch = idParam(sp.review); // ADR-0015 §4: opened from the import review queue
-  const reading = await apiTry<ReadingView>(
-    `/v1/sources/${encodeURIComponent(id)}/reading${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`,
-  );
+  // The text with its marks, and beside it everything else the Reader shows (GET /v1/sources/:id/reader, owner's page
+  // budget), both at once. What the context needs is read from the address alone: the open mark, the picked passage's
+  // label choices or search, the record a passage is added to, and whether Details are likely open.
+  const picked = /^\d{1,9}-\d{1,9}$/.test(first(sp.select) ?? '');
+  const panelAsked = panelParam(first(sp.panel));
+  const addToAsked = addToParam(sp.addTo);
+  const detailsLikely = panelAsked === 'details' || (!panelAsked && !picked && !markId && !addToAsked && detailsParam(first(sp.details)));
+  const [reading, context] = await Promise.all([
+    apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`),
+    apiTry<ReaderContextResponse>(`/v1/sources/${encodeURIComponent(id)}/reader${apiQuery({
+      revisionId,
+      mark: picked ? undefined : markId,
+      replace: picked ? undefined : (first(sp.replace) ?? '').trim().slice(0, 200) || undefined,
+      labels: picked && first(sp.label) === '1' ? '1' : undefined,
+      find: picked && first(sp.label) !== '1' && first(sp.cite) === '1' ? (first(sp.find) ?? '').trim().slice(0, 200) || undefined : undefined,
+      addTo: addToAsked,
+      details: detailsLikely ? '1' : undefined,
+      // The text once a page (owner's page budget): Details' source comes without the text the reading already has.
+      text: detailsLikely ? '0' : undefined,
+      ...(detailsLikely ? linkingQuery(sp) : {}),
+      pictureShown: PICTURE_SHOWN,
+      nearby: NEARBY,
+    })}`),
+  ]);
 
   if (!reading.ok) {
     const gone = reading.problem.status === 404;
@@ -160,7 +179,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           <ProblemNotice problem={reading.problem} title="The source could not be loaded for reading." />
         )}
         <p>
-          <a href="/sources">Back to sources</a>
+          <a href="/files">All files and folders</a>
         </p>
       </section>
     );
@@ -239,70 +258,74 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         ? placed.page
         : pageParam(first(sp.page), pages);
   const shown = pageList[page - 1]!.parts;
-  const weekAgo = new Date(Date.now() - WEEK).toISOString();
-  const [detail, me, current, filing, assignments, labelChoices, found, questions, changes, person, organising, sourceDetail, addTarget, confirmedRecords, quotingRecords, pending] = await Promise.all([
-    selected ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : null,
-    meTry(),
-    // For the current-picture pane (sketch 11), for "Does it replace an earlier decision?", and for what was replaced.
-    apiTry<CurrentDecision[]>('/v1/decisions/current'),
-    apiTry<SourceFiling>(`/v1/sources/${encodeURIComponent(view.source.id)}/filing`),
-    apiTry<AssignmentView[]>(`/v1/assignments${apiQuery({ sourceId: view.source.id, limit: 500 })}`),
-    labelling ? apiTry<LabelView[]>(`/v1/labels${apiQuery({ limit: LABEL_LIMIT })}`) : null,
-    findQuery ? apiTry<SearchResponse>(`/v1/search${apiQuery({ q: findQuery, limit: 30 })}`) : null,
-    apiTry<RecordSummary[]>(`/v1/records${apiQuery({ kind: 'question', limit: 50 })}`),
-    apiTry<ChangeView[]>(`/v1/changes${apiQuery({ since: weekAgo, limit: 30 })}`),
-    offlinePerson(),
-    apiTry<SuggestionsResponse>(suggestionsApiPath({ source: view.source.id, limit: SOURCE_SUGGESTIONS })),
-    // Only for the open "Details": the list of versions and the labels' passages are nowhere else. It comes with the
-    // newest version's text, so it is not asked for on every reading.
-    detailsOpen ? apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.source.id)}`) : null,
-    // `?addTo=<record>`: the record a passage of this source is added to (the old details page's link from a record).
-    addTo ? apiTry<RecordDetail>(`/v1/records/${addTo}`) : null,
-    // For "Write a record": the confirmed records it can replace.
-    detailsOpen ? apiTry<RecordSummary[]>('/v1/records?reviewState=confirmed&limit=200') : null,
-    // For "Records that quote it": every record that quotes this source, in any version.
-    detailsOpen ? apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(view.source.id)}/records`) : null,
-    // ADR-0021 §2: whether this source has passages not organised yet, said before "Suggest labels and folders" (which
-    // is not in the Reader in the review walk, nor for a never-send source). Read with the rest, so the page waits for
-    // nothing more; shown only with the button.
-    !reviewBatch && view.source.aiAllowed
-      ? apiTry<OrganisePending>(pendingApiPath({ kind: 'source', id: view.source.id }))
-      : null,
-  ]);
-  // The decisions in force: what a decision awaiting review can replace, and what the approvals of those in force
-  // named as replaced (lib/replacing.ts).
-  const currentList = current.ok ? current.data : [];
-  const currentById = new Map(currentList.map(d => [d.record.id, d]));
-  const replacedNow = replacedBy(currentList);
+  const [me, person] = await Promise.all([meTry(), offlinePerson()]);
+  const ctx = context.ok ? context.data : null;
+  const part = <T,>(value: T | PartProblem | null | undefined): Result<T> | null =>
+    value == null ? null : typeof value === 'object' && 'problem' in value
+      ? { ok: false, problem: { code: value.problem.error, message: value.problem.message, status: value.problem.status } }
+      : { ok: true, data: value as T };
+  const lost = (): Result<never> => (context.ok ? { ok: false, problem: { code: 'not_loaded', message: 'Not loaded.' } } : context);
+  // The open mark's record (null when no mark is open, or when the address named a passage the context did not foresee).
+  const detail = selected ? part<RecordDetail>(ctx?.record) ?? (ctx ? await apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(selected.recordId)}`) : lost()) : null;
+  const filing: Result<SourceFiling> = ctx ? { ok: true, data: ctx.filing } : lost();
+  const assignments: Result<AssignmentView[]> = ctx ? { ok: true, data: ctx.assignments } : lost();
+  const labelChoices = labelling ? (ctx?.labels ? { ok: true as const, data: ctx.labels } : await apiTry<LabelView[]>(labelChoicesPath())) : null;
+  const found = findQuery ? part<SearchResponse>(ctx?.found) ?? await apiTry<SearchResponse>(`/v1/search${apiQuery({ q: findQuery, limit: 30 })}`) : null;
+  const organising: Result<SuggestionsResponse> = ctx ? { ok: true, data: ctx.suggestions } : lost();
+  const addTarget = addTo ? part<RecordDetail>(ctx?.addTo) ?? lost() : null;
+  // The links and "already in POII", for the line under the title and the Details folds.
+  const linksRead: Result<LinkView[]> | undefined = ctx ? { ok: true, data: ctx.links } : undefined;
+  const recognitionRead = ctx ? part<RecognitionView>(ctx.recognition) ?? undefined : undefined;
+  // Only for the open "Details": the list of versions and the labels' passages are nowhere else, and "Write a record"
+  // offers the confirmed records it can replace. Read with the context when the address said Details are open.
+  const detailsPart = detailsOpen ? ctx?.details ?? null : null;
+  const [sourceDetail, quotingRecords] = detailsOpen
+    ? detailsPart
+      ? [
+        withReadingText(detailsPart, view.revision) ?? await apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.source.id)}`),
+        { ok: true as const, data: detailsPart.quoting },
+      ]
+      : await Promise.all([
+        apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.source.id)}`),
+        apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(view.source.id)}/records`),
+      ])
+    : [null, null];
+  const [replaceable, detailsActors] = detailsOpen
+    ? detailsPart
+      ? [detailsPart.replaceable, detailsPart.actors]
+      : await Promise.all([
+        apiTry<RecordSummary[]>('/v1/records?reviewState=confirmed&limit=200').then(r => (r.ok ? r.data.filter(x => !x.supersededByRecordId).map(x => ({ id: x.id, title: x.title, kind: x.kind })) : [])),
+        apiTry<ActorView[]>('/v1/actors').then(r => (r.ok ? r.data : [])),
+      ])
+    : [[], []];
+  // The decisions in force: how many and a few for the pane, what each replaced (lib/replacing.ts), the open mark's
+  // record's own, and what it may replace. The API sends only these, never the whole list.
+  const decisions = ctx?.decisions ?? null;
+  const replacedNow = new Map<string, { record: { id: string; title: string } }>((decisions?.replacedBy ?? []).map(e => [e.recordId, { record: e.by }]));
   /** A mark's state: as its record says, and Replaced too for a confirmed decision that an approval replaced. */
   const stateOf = replacedStateOf(replacedNow);
-  // Organising suggestions waiting on this source, and the names of who suggested and who asked (only when some wait).
+  // Organising suggestions waiting on this source, and the names of who suggested and who asked.
   const suggested = organising.ok ? organising.data : { items: [], total: 0 };
-  const actors = suggested.items.length || detailsOpen ? await apiTry<ActorView[]>('/v1/actors') : null;
-  const names = actorNames(actors?.ok ? actors.data : []);
+  const names = actorNames(ctx?.actors ?? []);
   // The current picture, beside the marks from 1920 px (sketch 11): what is decided now, what is still open, and what
   // changed this week, a few of each, leading to the whole picture. None of it is needed to read.
   const picture = {
-    decided: current.ok ? current.data : [],
-    open: questions.ok ? questions.data.filter(q => q.reviewState !== 'rejected' && markStateOf(q) !== 'replaced') : [],
-    changed: changes.ok ? latestPerRecord(changes.data) : [],
+    decided: { total: decisions?.total ?? 0, shown: decisions?.shown ?? [] },
+    open: { total: ctx?.openQuestions.total ?? 0, shown: ctx?.openQuestions.shown ?? [] },
+    changed: { total: ctx?.changed.records ?? 0, shown: ctx?.changed.latest ?? [] },
   };
-  const showPicture = picture.decided.length + picture.open.length + picture.changed.length > 0;
+  const showPicture = picture.decided.total + picture.open.total + picture.changed.total > 0;
   // Where it is filed, what else is there, and its labels. None of it is needed to read, so a failure only leaves
   // it out.
   const topics = assignments.ok ? readerLabels(assignments.data, view.revision.id) : null;
   const labels = labelChoices?.ok ? labelChoices.data : [];
   const place = filing.ok ? readingPlace(filing.data) : null;
   const placeHref = place ? filesHref(place.folder ? { project: place.project.id, folder: place.folder.id } : { project: place.project.id }) : null;
-  const nearby = place
-    ? await apiTry<BrowseResponse>(browseQuery(place.folder ? { folder: place.folder.id } : { project: place.project.id }, NEARBY))
-    : null;
+  const nearby: Result<BrowseResponse> | null = place && ctx?.nearby ? { ok: true, data: ctx.nearby } : null;
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
   const canPropose = me.ok && me.data.capabilities.canPropose;
   // ADR-0023 §8: a new readable copy from the raw export, offered when an older importer version made this one.
   const again = canPropose ? readableAgainOf(view) : null;
-  // ADR-0021 §2, §10: who sees "Suggest labels and folders" for this source, as for "Find decisions with AI".
-  const canOrganise = canPropose && me.ok && me.data.aiEnabled && view.source.aiAllowed;
   // ADR-0020 §9: Ask POII about this source, or a passage of it: a source that may go to AI and is not a chat itself.
   const askable = canPropose && view.source.aiAllowed && view.source.kind !== 'chat';
   // Typed drafts (ADR-0015 §10): kept on the device when they cannot be sent, never for never-send material. A mark's
@@ -475,15 +498,12 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         sourceTitle={view.source.title}
         revisionId={view.revision.id}
         content={text}
-        actors={actors?.ok ? actors.data : []}
-        supersedable={
-          confirmedRecords?.ok ? confirmedRecords.data.filter(r => !r.supersededByRecordId).map(r => ({ id: r.id, title: r.title, kind: r.kind })) : []
-        }
+        actors={detailsActors}
+        supersedable={replaceable}
         initialSpan={placed && !placed.near ? placed.span : null}
         preId="reading-text"
         draft={draftSpec(person, 'source-record', [view.source.id], `source:${view.source.id}`, neverSendSource)}
       />
-      {actors && !actors.ok ? <ProblemNotice problem={actors.problem} title="People and assistants could not be loaded." /> : null}
     </>
   ) : null;
   // The versions the panel lists (with the source's details, asked for above when the details are open).
@@ -591,9 +611,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   // "Does it replace an earlier decision?" (components/ReplaceChoice.tsx), for a decision that names none while others
   // are in force: asked before the plain Confirm while it awaits review; once it is confirmed on its own, the notice
   // "Choose which" leads back here (`?replace=`), where choosing confirms it again as replacing the earlier one.
-  const selectedCurrent = selected ? currentById.get(selected.recordId) : undefined;
+  const selectedCurrent = selected ? decisions?.selected ?? undefined : undefined;
   const namesNone = !!selected && selected.record.kind === 'decision' && !selected.record.supersedesRecordId;
-  const offer = selected && namesNone ? replaceChoices(currentList, selected.recordId, replaceQuery) : null;
+  const offer = selected && namesNone ? decisions?.replaceChoices ?? null : null;
   const askReplace = !!offer && offer.total > 0 && selected?.record.reviewState === 'candidate' && canConfirm;
   const askEarlier =
     !!offer && offer.total > 0 && first(sp.replace) !== undefined && !!selectedCurrent && !selectedCurrent.replaced.length &&
@@ -617,7 +637,6 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           batchId={reviewBatch}
           sourceId={view.source.id}
           suggestions={{ ...suggested, names, canConfirm, back: readerBack, source: suggestionSource }}
-          organise={canOrganise}
         />
       ) : null}
       <header className={s.head} id="reader-head">
@@ -671,7 +690,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               <LinksSummary
                 sourceId={view.source.id}
                 revisionId={view.revision.isCurrent ? undefined : view.revision.id}
-                hrefOf={anchor => `${detailsBase}#${anchor}`}
+                hrefOf={anchor => `${detailsBase}&fold=${anchor}#${anchor}`}
+                loaded={linksRead && recognitionRead ? { links: linksRead, recognition: recognitionRead } : undefined}
               />
             </p>
           </div>
@@ -736,23 +756,11 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             To mark a decision, select its words and choose <strong>Decision</strong>.
           </p>
         ) : null}
-        {canOrganise && !reviewBatch ? (
-          // ADR-0021 §2, §10 and ADR-0023 §5 (the Reader is where an action on one source starts): a link to the
-          // organising page for this source, dashed like every AI suggestion. In the review queue it sits in the review
-          // bar instead, asking every time.
-          <OrganiseLink
-            to={{ source: view.source.id }}
-            pending={pending?.ok ? { counts: pending.data, place: { kind: 'source' } } : null}
-            testId="reader-organise"
-          >
-            Suggest labels and folders
-          </OrganiseLink>
-        ) : null}
         {suggestedCount && !reviewBatch ? (
           // Under 1920 px the topic pane is not shown; this leads to the suggestions in the panel's Details. Dashed, and
           // said in words, like every suggestion.
           <p className={s.suggestedLink}>
-            <a href={`${detailsBase}#suggested`} data-testid="reader-suggested">
+            <a href={`${detailsBase}&fold=labels#suggested`} data-testid="reader-suggested">
               {plural(suggestedCount, 'suggestion', 'suggestions')} for labels and folders waiting
             </a>
           </p>
@@ -908,7 +916,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   </div>
                 ) : null}
                 {suggestedCount ? (
-                  <a className={s.placeMore} href={`${detailsBase}#labels`} data-testid="reader-topics-waiting">
+                  <a className={s.placeMore} href={`${detailsBase}&fold=labels#labels`} data-testid="reader-topics-waiting">
                     {plural(suggestedCount, 'suggestion', 'suggestions')} waiting
                   </a>
                 ) : null}
@@ -988,11 +996,19 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               }
               shareHref={me.ok && me.data.allowed?.includes('share') ? sharingHref({ kind: 'conversation', targetId: view.source.id }) : null}
               detail={sourceDetail?.ok ? sourceDetail.data : null}
-              actors={actors?.ok ? actors.data : undefined}
+              actors={detailsOpen ? detailsActors : undefined}
               searchParams={sp}
               writeRecord={writeRecord}
               revisionDraft={draftSpec(person, 'source-revision', [view.source.id], `source:${view.source.id}`, neverSendSource)}
               citing={quotingRecords}
+              loaded={{
+                labels: ctx?.labels
+                  ? { assignments, labels: { ok: true, data: ctx.labels }, suggestions: organising, filing: ctx.filing }
+                  : undefined,
+                links: ctx?.links,
+                linking: ctx && detailsLikely ? linkingOf(ctx) : undefined,
+                recognition: recognitionRead,
+              }}
               addPassageHref={recordId => `${base}?${view.revision.isCurrent ? '' : `revision=${encodeURIComponent(view.revision.id)}&`}addTo=${recordId}#add-evidence`}
               facts={view.revision.reading ? <FileFacts sourceId={view.source.id} revision={view.revision} /> : undefined}
               technical={view.revision.reading ? <FileTechnical revision={view.revision} codeClass={d.code ?? ''} /> : undefined}
@@ -1090,7 +1106,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                     aria-describedby="new-label-hint"
                   />
                   <datalist id="new-label-choices">
-                    {labels.map(l => (
+                    {labels.filter(l => !l.archivedAt).map(l => (
                       <option
                         key={l.id}
                         value={choiceValue(l, labels)}
@@ -1100,6 +1116,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   </datalist>
                   <p id="new-label-hint" className="hint">
                     Choose a label from the list, by its name or a synonym, or type a new name and make it a tag.
+                    {labels.length >= LABEL_CHOICES ? ` The list offers the ${LABEL_CHOICES} most used; type any other label's name to add it.` : ''}
                     {canConfirm ? '' : ' It is saved as a suggestion until a person with authority confirms it.'}
                   </p>
                   <div className={s.labelButtons}>
@@ -1558,11 +1575,11 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         {showPicture && !rawViews.wide ? (
           <aside className={s.picture} aria-labelledby="reader-picture-title" data-testid="reader-picture">
             <h2 id="reader-picture-title" className={s.boxTitle}>The current picture</h2>
-            {picture.decided.length ? (
+            {picture.decided.total ? (
               <>
-                <h3 className={s.pictureHead}>Decided now · {picture.decided.length}</h3>
+                <h3 className={s.pictureHead}>Decided now · {picture.decided.total}</h3>
                 <ul className={s.pictureList}>
-                  {picture.decided.slice(0, PICTURE_SHOWN).map(d => (
+                  {picture.decided.shown.map(d => (
                     <li key={d.record.id}>
                       <a href={`/records/${d.record.id}`}>{d.record.title}</a>
                     </li>
@@ -1570,11 +1587,11 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 </ul>
               </>
             ) : null}
-            {picture.open.length ? (
+            {picture.open.total ? (
               <>
-                <h3 className={s.pictureHead}>Still open · {picture.open.length}</h3>
+                <h3 className={s.pictureHead}>Still open · {picture.open.total}</h3>
                 <ul className={s.pictureList}>
-                  {picture.open.slice(0, PICTURE_SHOWN).map(q => (
+                  {picture.open.shown.map(q => (
                     <li key={q.id}>
                       <a href={`/records/${q.id}`}>
                         {q.title}
@@ -1584,11 +1601,11 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                 </ul>
               </>
             ) : null}
-            {picture.changed.length ? (
+            {picture.changed.total ? (
               <>
                 <h3 className={s.pictureHead}>Changed this week</h3>
                 <ul className={s.pictureList}>
-                  {picture.changed.slice(0, PICTURE_SHOWN).map((c, i) => (
+                  {picture.changed.shown.map((c, i) => (
                     <li key={`${c.record.id}-${i}`}>
                       <span className={s.pictureKind} data-code={c.changeKind} title={codeTitle(changeKindTerms, c.changeKind)}>
                         {labelOf(changeKindTerms, c.changeKind)}

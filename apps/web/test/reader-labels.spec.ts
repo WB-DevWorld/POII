@@ -181,7 +181,7 @@ test.describe('at 1920 px', () => {
     const waiting = page.getByTestId('reader-topics-waiting');
     await expect(waiting).toHaveText('1 suggestion waiting');
     // The labels are in the Reader's own Details now (ADR-0023 §5), fold "Labels".
-    await expect(waiting).toHaveAttribute('href', `/sources/${d.sourceId}/read?panel=details#labels`);
+    await expect(waiting).toHaveAttribute('href', `/sources/${d.sourceId}/read?panel=details&fold=labels#labels`);
     await expectNoSeriousAxeFindings(page, 'the reading view with its topic pane at 1920 px', testInfo);
 
     // Each label leads to its page; each passage to its place in the text.
@@ -196,7 +196,7 @@ test.describe('at 1920 px', () => {
     await expect(page.getByTestId('new-mark').locator('blockquote')).toHaveText(crane);
     await page.goto(read);
     await waiting.click();
-    await expect(page).toHaveURL(new RegExp(`/sources/${d.sourceId}/read\\?panel=details#labels$`));
+    await expect(page).toHaveURL(new RegExp(`/sources/${d.sourceId}/read\\?panel=details&fold=labels#labels$`));
     await expect(page.getByTestId('source-labels').getByTestId('label-suggestion')).toHaveCount(1);
   });
 
@@ -225,7 +225,7 @@ test.describe('at 1920 px', () => {
     await expect(card.getByRole('heading', { level: 2 })).toHaveText('Label this passage');
     await expect(card.locator('blockquote')).toHaveText(training);
     await expect(page.getByTestId('new-mark')).toHaveCount(0);
-    await expect(page.locator(`#new-label-choices option[value="${d.trainingTag.name}"]`)).toHaveCount(1);
+    // The list offers the 100 most used labels; any other is added by typing its name, which is what this does.
 
     await card.getByLabel('Topic, tag or mention').fill(d.trainingTag.name);
     await card.getByRole('button', { name: 'Add label' }).click();

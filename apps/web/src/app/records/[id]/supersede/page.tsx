@@ -23,7 +23,8 @@ export default async function SupersedePage({ params }: { params: Params }) {
   const [result, actors, sources, person] = await Promise.all([
     apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(id)}`),
     apiTry<ActorView[]>('/v1/actors'),
-    apiTry<SourceView[]>('/v1/sources?limit=200'),
+    // The newest 100 (owner's page budget: lists of at most 100); a passage of an older one is added from its own page.
+    apiTry<SourceView[]>('/v1/sources?limit=100'),
     offlinePerson(),
   ]);
   if (!result.ok) {
@@ -89,8 +90,8 @@ export default async function SupersedePage({ params }: { params: Params }) {
           <details>
             <summary>Add another passage by position</summary>
             <p className="hint">
-              Positions count characters from the start of the source&apos;s current revision. Selecting text on the source page shows
-              them; adding a passage from the source page is usually easier.
+              Positions count characters from the start of the source&apos;s current revision. Adding a
+              passage from the source, by selecting it in the text, is usually easier.
             </p>
             <label htmlFor="sup-source">Source</label>
             <select id="sup-source" name="sourceId" defaultValue="">

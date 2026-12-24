@@ -93,7 +93,7 @@ export function TimeInputs({
               <li key={s.id}>
                 {/* The order of these inputs is the numbering the lines refer to. */}
                 <input type="hidden" name={`${field}ConflictSource`} value={s.id} />
-                <span className="mono">[{i + 1}]</span> <a href={`/sources/${s.id}`}>{s.title ?? `a source this record does not cite (…${s.id.slice(-8)})`}</a>
+                <span className="mono">[{i + 1}]</span> <a href={`/sources/${s.id}/read`}>{s.title ?? `a source this record does not cite (…${s.id.slice(-8)})`}</a>
               </li>
             ))}
           </ul>

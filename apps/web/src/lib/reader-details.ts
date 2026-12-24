@@ -1,6 +1,6 @@
 // The Reader's "Details" panel (ADR-0023 §5: the details page folds into the Reader): what the panel says about a
 // source, as plain data. Pure, no React. The panel only shows; nothing in it changes the source.
-import type { RevisionMeta } from '@poii/contracts';
+import type { RevisionMeta, RevisionView, SourceDetail } from '@poii/contracts';
 
 /** `?details=1`: the panel is open. Anything else leaves it closed. */
 export function detailsParam(value: string | undefined): boolean {
@@ -61,4 +61,17 @@ export function versionRows(revisions: readonly RevisionMeta[], newestId: string
     .slice()
     .sort((a, b) => b.revisionNo - a.revisionNo)
     .map(r => ({ id: r.id, no: r.revisionNo, createdAt: r.createdAt, note: r.note, newest: r.id === newestId, reading: r.id === readingId }));
+}
+
+/**
+ * Details' source with its newest text: the API leaves it out when the Reader reads that version (`text=0`,
+ * `textLeftOut`; owner's page budget, the text once a page), so it is the reading's. Null when the API left it out
+ * but the reading is of another version (a new version saved between the two calls): the Reader reads the source
+ * again rather than show it without its text.
+ */
+export function withReadingText(details: { source: SourceDetail; textLeftOut: boolean }, read: RevisionView): { ok: true; data: SourceDetail } | null {
+  const { source } = details;
+  if (!details.textLeftOut) return { ok: true, data: source };
+  if (read.id !== source.currentRevision.id) return null;
+  return { ok: true, data: { ...source, currentRevision: { ...source.currentRevision, contentText: read.contentText } } };
 }

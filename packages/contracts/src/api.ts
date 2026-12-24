@@ -8,6 +8,14 @@ import {
 
 export const Id = z.uuid();
 export const IsoTime = z.iso.datetime({ offset: true });
+/**
+ * Ids in a query string, comma separated: at most 200, each once (project API rules: one call for a page's rows, never
+ * one call per row). `?ids=a,b,c`; an empty value is no list.
+ */
+export const IdList = z.preprocess(
+  v => (typeof v === 'string' ? [...new Set(v.split(',').map(x => x.trim()).filter(Boolean))] : v),
+  z.array(Id).min(1).max(200),
+);
 
 export const ApiError = z.object({
   error: z.string(),
@@ -264,6 +272,12 @@ export const BringInFileRequest = z.object({
   /** The source's title; the upload's file name when left out. */
   title: z.string().min(1).max(500).optional(),
   aiAllowed: z.boolean().default(true),
+  /**
+   * Added from a project's page: once the job has brought the file in, it is filed in this project as `POST /v1/filing`
+   * files it, as its home unless the same bytes were already a source (FileBroughtIn `filing`). The project is checked
+   * when the request is made, as filing checks it: `404` when it is not in this workspace, `409 project_archived`.
+   */
+  projectId: Id.optional(),
 });
 export type BringInFileRequest = z.infer<typeof BringInFileRequest>;
 /**
@@ -297,6 +311,12 @@ export const FileBroughtIn = z.object({
   reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }).nullable(),
   nameDisagrees: z.boolean(),
   reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }).optional(),
+  /**
+   * Only when the request named a project (`projectId`). `filed`: the source is in it now. `neverSendTightened`: the
+   * project is never-send, so filing made the source never-send too. Not filed (`filed: false`) when the project was
+   * archived or removed while the file was read: the source is kept, unfiled.
+   */
+  filing: z.object({ projectId: Id, filed: z.boolean(), neverSendTightened: z.boolean() }).optional(),
 });
 export type FileBroughtIn = z.infer<typeof FileBroughtIn>;
 /** The job kind that brings in a file. */
@@ -388,7 +408,11 @@ export const UpdateSourceRequest = z.object({
 });
 export const DeleteSourceRequest = z.object({ reason: z.string().max(2000).optional() });
 export const ListSourcesQuery = z.object({
+  /** Only these sources (at most 200), in the list's order; `archived` still applies (use `all` to get them whatever their state). */
+  ids: IdList.optional(),
   archived: z.enum(['true', 'false', 'all']).default('false'),
+  /** Only sources whose title holds every word of it, case ignored (a link's "find a source"; owner's page budget). */
+  title: z.string().trim().min(1).max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -1070,6 +1094,18 @@ export type RestoreJobResult = z.infer<typeof RestoreJobResult>;
 
 export type SearchHit = z.infer<typeof SearchHit>;
 export type ExportRunView = z.infer<typeof ExportRunView>;
+
+/**
+ * `GET /v1/exports`: newest first, `limit` at a time (owner's page budget: 50 by default, at most 100) from `offset`.
+ * `view=summary`: each list in the manifest (and in its `selection`) is given as how many it holds, a number, so a page
+ * that lists the exports carries no source lists; `GET /v1/exports/:id` has them in full.
+ */
+export const ListExportsQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+  view: z.enum(['full', 'summary']).default('full'),
+});
+export type ListExportsQuery = z.infer<typeof ListExportsQuery>;
 export type ManifestSource = z.infer<typeof ManifestSource>;
 
 // #13 AI ----------------------------------------------------------------------------------------------
@@ -2318,6 +2354,11 @@ export const ImportBatchView = z.object({
     id: z.string(), provider: ConversationProvider, name: z.string().nullable(), itemCount: z.number().int(),
     poiiProject: z.object({ id: Id, name: z.string() }).nullable(),
   })),
+  /**
+   * The assistant of the first conversation in the batch, by position, when the export has no projects to tell it by
+   * (the upload's name says which assistant it came from); null otherwise. Saves the web app one call per upload.
+   */
+  firstProvider: ConversationProvider.nullable(),
   /** Review progress: how many items are decided, chosen, imported and reviewed. */
   progress: z.object({
     total: z.number().int(), undecided: z.number().int(), bringIn: z.number().int(), skip: z.number().int(), later: z.number().int(),
@@ -2534,6 +2575,8 @@ export const SourceFiling = z.object({
   folders: z.array(z.object({ id: Id, name: z.string(), projectId: Id, path: z.array(z.string()) })),
 });
 export type SourceFiling = z.infer<typeof SourceFiling>;
+/** `GET /v1/filings?sourceIds=`: where each of several sources is filed, one `SourceFiling` each, in the order asked; unknown ids left out. */
+export const ListFilingsQuery = z.object({ sourceIds: IdList });
 
 /**
  * `GET /v1/folders`: every folder of the workspace in one call, for pages that show or name the folders of several
@@ -2545,15 +2588,35 @@ export const ListFoldersQuery = z.object({
   archived: z.enum(['true', 'false']).default('false'),
   limit: z.coerce.number().int().min(1).max(1000).default(1000),
   offset: z.coerce.number().int().min(0).default(0),
+  /** `projects`: the projects too, under the same `archived` filter (as `GET /v1/projects`), for pages that name both. */
+  include: z.enum(['projects']).optional(),
 });
 export const FolderListResponse = z.object({
   items: z.array(FolderView),
+  /** With `include=projects` only. */
+  projects: z.array(ProjectView).optional(),
   /** How many folders there are in all under the same filter; more than `offset + items.length` means another page. */
   total: z.number().int().nonnegative(),
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative(),
 });
 export type FolderListResponse = z.infer<typeof FolderListResponse>;
+
+/** `GET /v1/ai/setup`: `include=folders` adds what "Look in" offers (ADR-0024 §3). */
+export const AiSetupQuery = z.object({ include: z.enum(['folders']).optional() });
+/**
+ * `GET /v1/ai/setup`: what a page that asks with AI needs before it can offer to, in one call (owner's page budget, 21
+ * Dec 2026: at most 6 calls in 2 rounds a page). A page reads it beside its own data without knowing first who is
+ * asking: every part is null while AI is off, or for whoever may not use it (`ai_execute`). `GET /v1/ai/status`,
+ * `/v1/ai/consents` and `/v1/folders?include=projects` stay for any other caller.
+ */
+export const AiSetupResponse = z.object({
+  status: AiStatusResponse.nullable(),
+  consents: AiConsentsResponse.nullable(),
+  /** The first page of `GET /v1/folders?include=projects`; null unless asked for. */
+  folders: FolderListResponse.nullable(),
+});
+export type AiSetupResponse = z.infer<typeof AiSetupResponse>;
 
 /** What a passage row of the search page shows of its source, beyond the hit itself. */
 export const SearchPageSource = z.object({
@@ -2761,6 +2824,31 @@ export const RecentResponse = z.object({
 });
 export type RecentResponse = z.infer<typeof RecentResponse>;
 
+/** How many projects and recent items `POST /v1/frame` gives for the menu. */
+export const FRAME_PROJECTS = 5;
+export const FRAME_RECENT = 5;
+/**
+ * `POST /v1/frame`: everything the app's frame (the menu and the page's shell) needs for one page, in one call (owner's
+ * page budget, 21 Dec 2026: at most 6 calls in 2 rounds a page). It records the visit as `POST /v1/me/visit` does
+ * (the body is the same, `VisitRequest`) and then answers who is asking, how many records wait for review, the first projects in use,
+ * what the person opened last (this page's item included) and, for whoever may spend, what AI cost. A part that the
+ * caller may not read is null. `POST /v1/me/visit`, `GET /v1/me`, `/v1/records/count`, `/v1/me/recent` and `/v1/ai/usage`
+ * stay for any other caller.
+ */
+export const FrameResponse = z.object({
+  visit: VisitResponse,
+  me: MeResponse,
+  /** Records awaiting review, counted exactly as `GET /v1/records/count?reviewState=candidate`. */
+  waitingForReview: z.number().int().nonnegative(),
+  /** The first FRAME_PROJECTS projects in use, by name, and how many there are in all. */
+  projects: z.object({ items: z.array(z.object({ id: Id, name: z.string() })), total: z.number().int().nonnegative() }),
+  /** `GET /v1/me/recent?limit=FRAME_RECENT`, after this visit; null for a token, which keeps no such list. */
+  recent: RecentResponse.nullable(),
+  /** `GET /v1/ai/usage`; null for whoever may not spend (`ai_execute`). */
+  aiUsage: AiUsageResponse.nullable(),
+});
+export type FrameResponse = z.infer<typeof FrameResponse>;
+
 // ----- labels, assignments and rules (ADR-0015 §6) ------------------------------------------------
 // Topics (one shared tree with synonyms), tags (personal, mergeable, promotable to a topic) and mentions share one
 // table with a kind column. Assignments say what a label is attached to, who or what made it, and whether it is
@@ -2805,6 +2893,25 @@ export const ListLabelsQuery = z.object({
   q: z.string().max(200).optional(),
   archived: z.enum(['true', 'false']).default('false'),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  /**
+   * `used`: the most used first (confirmed assignments), then by name: a pick-list shows the first 100 and finds the
+   * rest by words (`q`; owner's page budget, 22 Dec 2026). `name`, the default: by name.
+   */
+  order: z.enum(['name', 'used']).default('name'),
+  /**
+   * Comma-separated. `ancestors`: after the labels listed, the broader topics of the topics among them, so a picker can
+   * show each path. `rules`: also every label a rule of the workspace adds, archived or merged ones too, so the rules'
+   * page can name them without a second call.
+   */
+  include: z.preprocess(
+    v => (typeof v === 'string' ? [...new Set(v.split(',').map(x => x.trim()).filter(Boolean))] : v),
+    z.array(z.enum(['ancestors', 'rules'])).max(2),
+  ).optional(),
+  /**
+   * Only these labels (at most 200), as `GET /v1/labels/:id` gives each: archived and merged ones included, whatever
+   * `archived` says, so a page can name labels a rule or a record still points at in one call.
+   */
+  ids: IdList.optional(),
 });
 export const CreateLabelRequest = z.object({
   kind: LabelKind,
@@ -2999,9 +3106,16 @@ export const ListSuggestionsQuery = z.object({
   state: AssignmentState.default('suggested'),
   limit: z.coerce.number().int().min(1).max(500).default(200),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  /** `actors`: the names of who made, asked for and decided the suggestions listed (owner's page budget: no /v1/actors). */
+  include: z.enum(['actors']).optional(),
 });
 /** Newest first; `total` counts every suggestion the filters match, without the ones left out in AI context. */
-export const SuggestionsResponse = z.object({ items: z.array(SuggestionView), total: z.number().int().nonnegative() });
+export const SuggestionsResponse = z.object({
+  items: z.array(SuggestionView),
+  total: z.number().int().nonnegative(),
+  /** With `include=actors` only. */
+  actors: z.array(z.object({ id: Id, displayName: z.string() })).optional(),
+});
 export type SuggestionsResponse = z.infer<typeof SuggestionsResponse>;
 export const DecideSuggestionRequest = z.object({ state: z.enum(['confirmed', 'rejected']) });
 export const SuggestionDecision = z.object({ kind: z.enum(['assignment', 'suggestion']), id: Id, state: z.enum(['confirmed', 'rejected']) });
@@ -3328,6 +3442,15 @@ export const CreateLinkRequest = z.object({
 }).refine(l => l.fromSourceId !== l.toSourceId, { message: 'A source does not link to itself', path: ['toSourceId'] });
 export const DecideLinkRequest = z.object({ state: z.enum(['confirmed', 'rejected']) });
 export const ListLinksQuery = z.object({ state: z.enum(['suggested', 'confirmed', 'rejected']).optional() });
+/**
+ * `GET /v1/links?sourceIds=`: the links of several sources in one call (a project's Connections), each link once,
+ * newest first, both ways, as `GET /v1/sources/:id/links` gives them for each. At most 200 sources; unknown ids are
+ * left out. In AI context, never-send sources are left out and so are links to them, counted in X-POII-Withheld.
+ */
+export const ListLinksForSourcesQuery = z.object({
+  sourceIds: IdList,
+  state: z.enum(['suggested', 'confirmed', 'rejected']).optional(),
+});
 
 // ADR-0016 slice 1: people, roles and invitations ----------------------------------------------------
 // The owner invites one more person by a one-time link (7 days, used once, revocable; only its SHA-256 is stored) as an
@@ -3778,290 +3901,6 @@ export const ConnectorGrantView = z.object({
   revokedByActorId: Id.nullable(),
 });
 export type ConnectorGrantView = z.infer<typeof ConnectorGrantView>;
-
-// ----- Saving chats from connected tools (ADR-0026 §11) -------------------------------------------
-// A chat in a tool the person connected is saved while it happens: each message when it arrives, the readable copy (one
-// source of kind `import`, rendered like an imported conversation, every message line quoted with "> ") in revisions
-// when the chat settles. Off unless POII_CAPTURE_ENABLED=true; then the routes below exist, otherwise each answers 404.
-// `POST /v1/captures/messages` takes a capture token only (scope `capture`); every other route needs a signed-in person
-// holding `manage_connectors`. Nothing POII returns to a tool carries saved text: replies hold counts, keys and ids.
-// docs/api.md, "Saving chats from connected tools (ADR-0026)".
-
-/**
- * ADR-0026 §3: the scope of a capture token, made only by a capture connection (`POST /v1/captures/connections`), never
- * by `POST /v1/tokens` (which offers `read` and `propose`). It adds messages to chats of its own connection and does
- * nothing else: it reads nothing, creates no other source and proposes nothing (every other route refuses it).
- */
-export const CAPTURE_TOKEN_SCOPE = 'capture';
-/** The tools a chat can be saved from (§1), in the order they are built. */
-export const CaptureTool = z.enum(['claude_code', 'claude', 'chatgpt']);
-export type CaptureTool = z.infer<typeof CaptureTool>;
-/** How a tool saves (§1): POII's hook on the person's computer, or the assistant's save tool through the connector. */
-export const CaptureWay = z.enum(['hook', 'connector']);
-export type CaptureWay = z.infer<typeof CaptureWay>;
-/** How faithful a saved chat's words are (§1): word for word (the hook), or as the assistant retells them. */
-export const CaptureFidelity = z.enum(['exact', 'retold']);
-export type CaptureFidelity = z.infer<typeof CaptureFidelity>;
-/**
- * Where a saved chat stands: `saving`; `ended` (the tool said it ended; a later message saves it again); `stopped`
- * (its connection stopped saving); `limit` (it reached POII's limit, §9: later messages are only counted); `deleted`
- * (its source was deleted in POII: later messages are only counted, never brought back, §8).
- */
-export const CaptureChatState = z.enum(['saving', 'ended', 'stopped', 'limit', 'deleted']);
-export type CaptureChatState = z.infer<typeof CaptureChatState>;
-/**
- * Why POII did not keep a message's text (§8, §9, §3): `changed` (its key was saved before with other text; the first
- * stays), `too_large` (over the per-message limit: saved as POII's note of its size), `deleted` (its chat was deleted in
- * POII), `alone` (an answer still without its prompt when the chat settled), `limit` (the chat had reached POII's limit).
- */
-export const CaptureRefusedReason = z.enum(['changed', 'too_large', 'deleted', 'alone', 'limit']);
-export type CaptureRefusedReason = z.infer<typeof CaptureRefusedReason>;
-/**
- * Why saving made a chat never-send (§6), when it did: the connection's choice for new chats, the tool's own request
- * (`neverSend: true`; the hook's `aiAllowed: false`), or a message copying a passage of a source marked never send to AI.
- */
-export const CaptureNeverSendReason = z.enum(['connection', 'tool', 'passage']);
-export type CaptureNeverSendReason = z.infer<typeof CaptureNeverSendReason>;
-/**
- * A connection as the screen states it (§5): `waiting` (no message yet), `saving`, or `stopped` (saving switched off,
- * or stopped for good: a hook's token revoked, a connector connection no longer saving).
- */
-export const CaptureConnectionState = z.enum(['waiting', 'saving', 'stopped']);
-export type CaptureConnectionState = z.infer<typeof CaptureConnectionState>;
-/** Who said a message: the person, or the assistant (stated by the connection's assistant actor, §7). */
-export const CaptureMessageRole = z.enum(['person', 'assistant']);
-export type CaptureMessageRole = z.infer<typeof CaptureMessageRole>;
-/**
- * The error codes of saving chats (§11). `capture_off` (403: saving is switched off for this connection, or it stopped),
- * `capture_scope_required` (403: the capture route takes a capture token only), `capture_chat_mismatch` (409: the
- * request names another tool than its connection's, or a chat key of another connection or conversation),
- * `capture_message_changed` (a key saved before arrived with other text: refused and counted per message, reason
- * `changed`; the first stays), `capture_chat_deleted` (409: the chat was deleted in POII; its new messages were dropped
- * and counted), `capture_chat_limit` (409: the chat reached POII's limit; its new messages were counted),
- * `capture_request_too_large` (413: more than 50 messages, 1,000,000 characters or a 2 MB body in one request; nothing of
- * it was saved).
- */
-export const CaptureErrorCode = z.enum([
-  'capture_off', 'capture_scope_required', 'capture_chat_mismatch', 'capture_message_changed', 'capture_chat_deleted',
-  'capture_chat_limit', 'capture_request_too_large',
-]);
-export type CaptureErrorCode = z.infer<typeof CaptureErrorCode>;
-
-/** §9: the most messages one capture request carries (a constant). */
-export const CAPTURE_MAX_MESSAGES_PER_REQUEST = 50;
-/** §9: the most characters (UTF-16 code units, as every locator) of message text in one capture request (a constant). */
-export const CAPTURE_MAX_REQUEST_CHARS = 1_000_000;
-/** §9: the largest request body the capture route reads; a larger one is refused before it is parsed (a constant). */
-export const CAPTURE_MAX_BODY_BYTES = 2 * 1024 * 1024;
-/** §9 (default, owner to confirm): characters per message (POII_CAPTURE_MAX_MESSAGE_CHARS). A longer one is saved as a note. */
-export const CAPTURE_DEFAULT_MAX_MESSAGE_CHARS = 200_000;
-/** §9 (default, owner to confirm): characters per saved chat (POII_CAPTURE_MAX_CHAT_CHARS), the hook's limit until now. */
-export const CAPTURE_DEFAULT_MAX_CHAT_CHARS = 5_000_000;
-/** §9 (default, owner to confirm): capture requests per connection per minute (POII_CAPTURE_RATE_LIMIT_PER_MINUTE). */
-export const CAPTURE_DEFAULT_RATE_LIMIT_PER_MINUTE = 120;
-/** §9: messages waiting to settle before a revision is written at once (a constant). */
-export const CAPTURE_MAX_WAITING_MESSAGES = 500;
-/** §2 (default, owner to confirm; open question 1): a chat with no new message for this long settles. */
-export const CAPTURE_QUIET_MINUTES = 10;
-/** §2 (default, owner to confirm; open question 1): while messages wait, a revision is written at least this often. */
-export const CAPTURE_SETTLE_EVERY_MINUTES = 30;
-
-/** The tool's own key of a message: the hook's `<prompt_id>/prompt` and `<prompt_id>/answer/<12 hex>`, or a position. */
-export const CaptureMessageKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,199}$/);
-/** The tool's own id of a conversation (Claude Code's `session_id`). */
-export const CaptureToolChatId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/);
-/** POII's own key of a saved chat, valid only for its connection (`C-4F2A90`). */
-export const CaptureChatKey = z.string().regex(/^C-[0-9A-Z]{5,12}$/);
-/** A redaction pattern's name as the tool reports it (`aws-access-key`, `project-pattern-1`); never the value it hit. */
-const CaptureRedactionName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/);
-/**
- * What a tool sends of a chat (ADR-0026 §3, the hook's `capture` setting): the person's prompts, the assistant's answers.
- * With answers only, an answer is kept without its prompt; with prompts only, a prompt without an answer is no gap.
- */
-export const CaptureSaves = z.enum(['prompts', 'answers']);
-export type CaptureSaves = z.infer<typeof CaptureSaves>;
-
-/** What the tool's own redaction did to a message (§3): how many lines it withheld, and the names of the patterns that hit. */
-export const CaptureRedaction = z.strictObject({
-  withheldLines: z.number().int().min(0).max(CAPTURE_MAX_REQUEST_CHARS),
-  patterns: z.array(CaptureRedactionName).max(50),
-});
-export type CaptureRedaction = z.infer<typeof CaptureRedaction>;
-
-/**
- * One message of `POST /v1/captures/messages`. `key`: the hook's `<prompt_id>/prompt` and
- * `<prompt_id>/answer/<first 12 hex of the text's sha256>`, or `transcript/<n>/prompt` and `transcript/<n>/answer/<hex>`
- * in the catch-up; an answer pairs with the prompt of its own turn (the key before `/answer/`). `text` is the message
- * after the tool's own redaction (§3: a line that looked like a secret is already replaced by the tool's withheld
- * marker), and `redaction` says what that did. `at`: when the tool saw it (the hook: when it ran). The length limits of
- * §9 are checked after parsing, so that they answer their own codes (the 2 MB body bounds what is parsed).
- */
-export const CaptureMessageInput = z.strictObject({
-  key: CaptureMessageKey,
-  role: CaptureMessageRole,
-  text: z.string().max(CAPTURE_MAX_BODY_BYTES),
-  at: IsoTime.optional(),
-  redaction: CaptureRedaction.optional(),
-});
-export type CaptureMessageInput = z.infer<typeof CaptureMessageInput>;
-
-/**
- * `POST /v1/captures/messages` (a capture token only, §3 and §11): messages of one chat, in the order the tool sent them.
- * `tool` must be the connection's. `chat`: the tool's id of the conversation (Claude Code's `session_id`). `project`: the
- * project folder's name only, never a path (empty is the same as none). `neverSend: true` (the hook sends it for the
- * opt-in file's `aiAllowed: false`) makes the chat never-send; it only tightens, and `false` changes nothing (§6).
- * `saves`: what the tool sends of this chat (the hook's `capture` setting; both when left out). `ended: true`: the tool
- * says the chat ended (Claude Code's `SessionEnd`); it settles at once, and a later message opens it again. `catchUp:
- * true`: these messages come from the end-of-session check, and each one is nothing new when the chat already holds a
- * message of the same role and text (§8), whatever its key. At most 50 messages and 1,000,000 characters (413
- * capture_request_too_large); `messages: []` only with `ended: true`.
- */
-export const CaptureMessagesRequest = z.strictObject({
-  tool: CaptureTool,
-  chat: CaptureToolChatId,
-  project: z.string().max(300).regex(/^[^\p{Cc}]*$/u, 'One line of text, without control characters').optional(),
-  hookVersion: z.number().int().min(1).max(1000).optional(),
-  neverSend: z.boolean().optional(),
-  saves: z.array(CaptureSaves).min(1).max(2).refine(list => new Set(list).size === list.length, 'Each value once').optional(),
-  ended: z.boolean().optional(),
-  catchUp: z.boolean().optional(),
-  messages: z.array(CaptureMessageInput),
-}).refine(body => body.messages.length > 0 || body.ended === true, { message: 'Send at least one message, or ended: true', path: ['messages'] });
-export type CaptureMessagesRequest = z.infer<typeof CaptureMessagesRequest>;
-
-/** A message whose text POII did not keep, by the tool's key. */
-export const CaptureRefusedMessage = z.strictObject({ key: CaptureMessageKey, reason: CaptureRefusedReason });
-export type CaptureRefusedMessage = z.infer<typeof CaptureRefusedMessage>;
-
-/**
- * The reply of `POST /v1/captures/messages`: counts, keys and ids, never text (§6, §10). `chat` is POII's key of the saved
- * chat and `sourceId` its source; both null only for `ended: true` with no messages for a chat POII never saw. `saved`:
- * messages this request added (a message over the size limit is saved as POII's note and is also listed in `refused`
- * with `too_large`); `skipped`: messages the chat already held (`already_saved`, §8); `refused`: messages whose text was
- * not kept; `waiting`: messages saved and not yet in the readable copy; `totalMessages`: messages the chat holds now.
- */
-export const CaptureMessagesResponse = z.strictObject({
-  chat: CaptureChatKey.nullable(),
-  sourceId: Id.nullable(),
-  state: CaptureChatState.nullable(),
-  saved: z.number().int().min(0),
-  skipped: z.number().int().min(0),
-  refused: z.array(CaptureRefusedMessage),
-  waiting: z.number().int().min(0),
-  totalMessages: z.number().int().min(0),
-});
-export type CaptureMessagesResponse = z.infer<typeof CaptureMessagesResponse>;
-
-/** A capture token as the connection screen shows it: never its secret. */
-export const CaptureTokenView = z.object({
-  id: Id,
-  /** First characters of the secret, for recognising it. */
-  secretPrefix: z.string(),
-  expiresAt: IsoTime,
-  lastUsedAt: IsoTime.nullable(),
-  revokedAt: IsoTime.nullable(),
-  status: z.enum(['active', 'expired', 'revoked']),
-});
-export type CaptureTokenView = z.infer<typeof CaptureTokenView>;
-
-/** A connected tool (§5), as the owner sees it (`GET /v1/captures/connections`, newest first). */
-export const CaptureConnectionView = z.object({
-  id: Id,
-  tool: CaptureTool,
-  way: CaptureWay,
-  fidelity: CaptureFidelity,
-  state: CaptureConnectionState,
-  saving: z.boolean(),
-  /** The never-send choice for new chats: false = kept away from AI. */
-  aiAllowed: z.boolean(),
-  /** The actor that states the assistant's messages ("Claude Code, through the POII hook"). */
-  assistantActorId: Id,
-  assistantDisplayName: z.string(),
-  /** The connector connection it saves through; null for a hook. */
-  connectorGrantId: Id.nullable(),
-  /** A hook's capture token; null for a connector connection. */
-  token: CaptureTokenView.nullable(),
-  chats: z.number().int().min(0),
-  messages: z.number().int().min(0),
-  lastMessageAt: IsoTime.nullable(),
-  createdByActorId: Id,
-  createdAt: IsoTime,
-  stoppedAt: IsoTime.nullable(),
-  stoppedByActorId: Id.nullable(),
-});
-export type CaptureConnectionView = z.infer<typeof CaptureConnectionView>;
-
-/**
- * `POST /v1/captures/connections` (`manage_connectors`): connect a tool. Claude Code makes a capture token (shown once, in
- * `secret`), which expires at `expiresAt` (within 366 days, as owner tokens; 90 days when not given). Claude and ChatGPT
- * name an active connector connection (`connectorGrantId`) whose saving this switches on. `aiAllowed`: the never-send
- * choice for new chats; a request that names none keeps them away from AI (§6, the API's default).
- */
-export const CreateCaptureConnectionRequest = z.discriminatedUnion('tool', [
-  z.strictObject({ tool: z.literal('claude_code'), aiAllowed: z.boolean().default(false), expiresAt: IsoTime.optional() }),
-  z.strictObject({ tool: z.enum(['claude', 'chatgpt']), aiAllowed: z.boolean().default(false), connectorGrantId: Id }),
-]);
-export type CreateCaptureConnectionRequest = z.infer<typeof CreateCaptureConnectionRequest>;
-/** The only reply that ever holds a capture token's secret (a hook connection); null for a connector connection. */
-export const CreatedCaptureConnectionResponse = z.object({ connection: CaptureConnectionView, secret: z.string().nullable() });
-export type CreatedCaptureConnectionResponse = z.infer<typeof CreatedCaptureConnectionResponse>;
-
-/**
- * `PATCH /v1/captures/connections/:id` (`manage_connectors`): saving on or off, and the never-send choice for new chats,
- * which only tightens here (`aiAllowed: false`). A stopped connection cannot be switched on again: connect again.
- */
-export const UpdateCaptureConnectionRequest = z.strictObject({
-  saving: z.boolean().optional(),
-  aiAllowed: z.literal(false).optional(),
-}).refine(body => body.saving !== undefined || body.aiAllowed !== undefined, { message: 'Nothing to change' });
-export type UpdateCaptureConnectionRequest = z.infer<typeof UpdateCaptureConnectionRequest>;
-
-/** `GET /v1/captures/chats?connection=<id>` (`manage_connectors`): the saved chats of one connection, newest first. */
-export const CaptureChatsQuery = z.object({ connection: Id });
-export type CaptureChatsQuery = z.infer<typeof CaptureChatsQuery>;
-
-/** How many messages POII did not keep, by reason (CaptureRefusedReason). */
-export const CaptureNotSavedCounts = z.object({
-  changed: z.number().int().min(0),
-  too_large: z.number().int().min(0),
-  deleted: z.number().int().min(0),
-  alone: z.number().int().min(0),
-  limit: z.number().int().min(0),
-});
-export type CaptureNotSavedCounts = z.infer<typeof CaptureNotSavedCounts>;
-
-/**
- * A saved chat (§2, §5): its counts and times, never its text (the source holds the readable copy). `waiting`: messages
- * saved and not yet in the readable copy; `settlesBy`: when they will show at the latest (null when none waits).
- * `promptsWithoutAnswer` and `notSaved.alone` are the gaps the screen names. `title` and `aiAllowed` are the source's
- * (null once it was deleted).
- */
-export const CaptureChatView = z.object({
-  id: Id,
-  connectionId: Id,
-  chat: CaptureChatKey,
-  tool: CaptureTool,
-  fidelity: CaptureFidelity,
-  state: CaptureChatState,
-  sourceId: Id.nullable(),
-  title: z.string().nullable(),
-  aiAllowed: z.boolean().nullable(),
-  neverSendReason: CaptureNeverSendReason.nullable(),
-  /** What the tool said it sends of this chat (its latest request). */
-  saves: z.array(CaptureSaves),
-  messages: z.number().int().min(0),
-  characters: z.number().int().min(0),
-  waiting: z.number().int().min(0),
-  promptsWithoutAnswer: z.number().int().min(0),
-  notSaved: CaptureNotSavedCounts,
-  firstMessageAt: IsoTime.nullable(),
-  lastMessageAt: IsoTime.nullable(),
-  lastSettledAt: IsoTime.nullable(),
-  settlesBy: IsoTime.nullable(),
-  endedAt: IsoTime.nullable(),
-  createdAt: IsoTime,
-});
-export type CaptureChatView = z.infer<typeof CaptureChatView>;
 
 // ----- Ask POII (ADR-0020 §10) -------------------------------------------------------------------
 // A chat is a source of kind `chat` whose id is the chat's id. Answers come from confirmed records first, with checked
@@ -5019,7 +4858,347 @@ export const ChatDetail = ChatView.extend({
    * never send to AI now and is no longer sent, with the answers that used it; null when neither.
    */
   neverSendNote: z.string().nullable(),
+  /**
+   * The one source a source chat is about, named so the chat page needs no call of its own (owner's page budget);
+   * null for a workspace chat, when that source was deleted, and in AI context when it is never send to AI.
+   */
+  scopeSource: z.object({ id: Id, title: z.string(), aiAllowed: z.boolean() }).nullable(),
   /** ADR-0024: the scope, "Your own instructions" and the attachments of a chat of "Work with a model"; null otherwise. */
   work: ChatWorkView.nullable(),
 });
 export type ChatDetail = z.infer<typeof ChatDetail>;
+
+// ----- Home in one call (owner's page budget, 21 Dec 2026) ------------------------------------------------------------
+
+/**
+ * `GET /v1/home` query. Home (ADR-0023 §4) reads its lists with these sizes: the files it shows (Files and folders' own
+ * list, newest first), the changes, the person's own chats, how many stale decisions it names, and for how many of the
+ * changed records it shows what replaced what. The files and changes are read in larger numbers when the person has
+ * been here before (`sinceVisit…`), to count what came since. The changes are those since the person's previous visit,
+ * or of the last seven days on a first visit.
+ */
+export const HomeQuery = z.strictObject({
+  sourcesLimit: z.coerce.number().int().min(1).max(50).default(24),
+  sinceVisitSourcesLimit: z.coerce.number().int().min(1).max(50).default(50),
+  changesLimit: z.coerce.number().int().min(1).max(100).default(30),
+  sinceVisitChangesLimit: z.coerce.number().int().min(1).max(100).default(100),
+  /** The person's own chats, last used first (`order=last_used`). */
+  chatsLimit: z.coerce.number().int().min(1).max(50).default(6),
+  staleLimit: z.coerce.number().int().min(0).max(10).default(2),
+  changedShown: z.coerce.number().int().min(0).max(20).default(5),
+  /** "Where you stopped": what the person opened last (`GET /v1/me/recent?extent=true`), at most ten. */
+  openedLimit: z.coerce.number().int().min(1).max(10).default(10),
+  /** "Where you stopped": the person's own changes to records over `workDays` days (`GET /v1/changes?mine=1`). */
+  workLimit: z.coerce.number().int().min(1).max(50).default(20),
+  workDays: z.coerce.number().int().min(1).max(90).default(30),
+});
+export type HomeQuery = z.infer<typeof HomeQuery>;
+/**
+ * `GET /v1/home`: everything Home reads besides the frame (`POST /v1/frame`), in one call and alongside it, each part
+ * as its own read answers it: `GET /v1/browse?limit=`, `GET /v1/changes?since=&limit=`, `GET /v1/chats?mine=1&limit=`,
+ * `GET /v1/import-batches` (null for whoever may not bring anything in), `GET /v1/ai/status` (null unless the caller
+ * may ask with AI: `propose`, `ai_execute` and AI on) and the total of `GET /v1/suggestions`. Of `GET /v1/decisions/current`
+ * only what Home shows: how many there are, the first `staleLimit` stale ones, and those of the first `changedShown`
+ * different records among the changes. `chatFilings`: where each listed chat is filed when its source is not among
+ * the files listed. A person's page: an AI context gets `409 ai_not_allowed`.
+ */
+export const HomeResponse = z.object({
+  version: z.string(),
+  /**
+   * When the person's previous visit ended, as `POST /v1/me/visit` (or the frame) answers it for this page, whichever
+   * of the two calls comes first; null on a first visit.
+   */
+  previousVisitAt: IsoTime.nullable(),
+  browse: BrowseResponse,
+  /**
+   * What changed (`GET /v1/changes`, at most the limit asked for, newest first), counted by record: how many different
+   * records and how many different decisions changed, and the newest change of each of the first `changedShown`.
+   */
+  changed: z.object({
+    records: z.number().int().nonnegative(),
+    decisions: z.number().int().nonnegative(),
+    latest: z.array(ChangeView),
+  }),
+  decisions: z.object({
+    total: z.number().int().nonnegative(),
+    stale: z.array(CurrentDecision),
+    forChanges: z.array(CurrentDecision),
+  }),
+  /** The person's own chats, last used first (`GET /v1/chats?mine=1&order=last_used`). */
+  chats: z.array(ChatView),
+  /** Where each listed chat, and each source the person opened, is filed when it is not among the files listed. */
+  chatFilings: z.array(SourceFiling),
+  importBatches: z.array(ImportBatchView).nullable(),
+  aiStatus: AiStatusResponse.nullable(),
+  suggestionsWaiting: z.number().int().nonnegative(),
+  /** What the person opened last, with how far they got (`GET /v1/me/recent?extent=true`); null for a token or the connector. */
+  opened: RecentResponse.nullable(),
+  /** The person's own changes to records (`GET /v1/changes?mine=1`); null for whoever may not propose. */
+  work: z.array(ChangeView).nullable(),
+  /**
+   * For the records the person opened: those among the current decisions, and those waiting for review (of the first
+   * 200), so "Where you stopped" can name each one's kind and place.
+   */
+  openedRecords: z.object({ decided: z.array(CurrentDecision), waiting: z.array(RecordSummary) }),
+});
+export type HomeResponse = z.infer<typeof HomeResponse>;
+
+// ----- Files and folders in one call (owner's page budget, 21 Dec 2026) -------------------------------------------------
+
+/**
+ * `GET /v1/files/page` query: the list's place as `GET /v1/browse` takes it, the item whose details show (`item`; the
+ * first one listed when left out), and how many of its waiting suggestions to give (`suggestionsLimit`).
+ */
+export const FilesPageQuery = BrowseQuery.extend({
+  item: Id.optional(),
+  suggestionsLimit: z.coerce.number().int().min(1).max(100).default(100),
+}).strict();
+export type FilesPageQuery = z.infer<typeof FilesPageQuery>;
+/** How many sources each saved view holds, and how many there are in all, under the same `archived` filter. */
+export const BrowseCounts = z.object({ everything: z.number().int().nonnegative(), views: z.record(BrowseView, z.number().int().nonnegative()) });
+export type BrowseCounts = z.infer<typeof BrowseCounts>;
+/**
+ * `GET /v1/files/page`: Files and folders in one call. `projects` as `GET /v1/projects?archived=true`; `folders`: every
+ * folder of a project in use, and of the archived project in view, as `GET /v1/folders?archived=true` gives them
+ * (at most 1,000); `browse` as `GET /v1/browse`; `counts` for the tree; `hiddenArchived`: with `archived=active`, on the
+ * first page of an empty place, how many archived files it holds (0 otherwise). `waiting`: the organising suggestions
+ * waiting in this place (`total`, as `GET /v1/suggestions` with the place's folder or project; every one in saved views
+ * and at the top) and for each listed source. `chosen`: the item whose details show, with where it is filed and its
+ * waiting suggestions; null when the list is empty and none was asked for, a problem when the one asked for cannot be
+ * read. `actors`: the names of everyone the chosen item's suggestions name. A person's page: an AI context gets
+ * `409 ai_not_allowed`.
+ */
+export const FilesPageResponse = z.object({
+  projects: z.array(ProjectView),
+  folders: z.array(FolderView),
+  browse: BrowseResponse,
+  counts: BrowseCounts,
+  hiddenArchived: z.number().int().nonnegative(),
+  waiting: z.object({ total: z.number().int().nonnegative(), bySource: z.array(z.object({ sourceId: Id, count: z.number().int().nonnegative() })) }),
+  chosen: z.union([
+    z.object({ source: SourceView, filing: SourceFiling, suggestions: SuggestionsResponse }),
+    z.object({ problem: z.object({ status: z.number().int(), error: z.string(), message: z.string() }) }),
+  ]).nullable(),
+  actors: z.array(z.object({ id: Id, displayName: z.string() })),
+});
+export type FilesPageResponse = z.infer<typeof FilesPageResponse>;
+
+// ----- the Reader's context in one call (owner's page budget, 21 Dec 2026) ----------------------------------------------
+
+/** How many current decisions a "Does it replace an earlier decision?" list shows with no words typed, and with words. */
+export const REPLACE_SHOWN = 5;
+export const REPLACE_FOUND = 20;
+/**
+ * `GET /v1/sources/:id/reader` query, alongside `GET /v1/sources/:id/reading`. `mark`: the open mark (its evidence id,
+ * as the Reader's address names it), whose record comes with the answer; `replace`: the words typed to find the decision it replaces. `labels=1`: the label choices, for labelling a picked
+ * passage; `find`: the words to find records to add it to; `addTo`: the record a passage is added to; `details=1`: what
+ * the open Details show (the label choices with them). `pictureShown`: how many of each heading the current-picture
+ * pane lists.
+ */
+/** How many sources found by title "Link to another source" offers. */
+export const LINK_FIND_TITLES = 10;
+export const ReaderQuery = z.strictObject({
+  /** The version read, when not the newest: what POII already holds is of that version. */
+  revisionId: Id.optional(),
+  mark: Id.optional(),
+  replace: z.string().max(200).optional(),
+  labels: z.enum(['0', '1']).default('0'),
+  find: z.string().max(200).optional(),
+  addTo: Id.optional(),
+  details: z.enum(['0', '1']).default('0'),
+  /**
+   * `0`: Details' source leaves out the newest version's text when that is the version read (`details.textLeftOut`),
+   * because the Reader has it from `GET /v1/sources/:id/reading` (owner's page budget: the text once a page).
+   */
+  text: z.enum(['0', '1']).default('1'),
+  pictureShown: z.coerce.number().int().min(0).max(10).default(3),
+  nearby: z.coerce.number().int().min(1).max(50).default(30),
+  /** Details' "Link to another source": words to find one by (its title, and the text by search), or the one chosen. */
+  linkq: z.string().trim().max(200).optional(),
+  linkTo: Id.optional(),
+});
+export type ReaderQuery = z.infer<typeof ReaderQuery>;
+/** A record a decision in force replaced, with that decision: only what a mark and its card say. */
+export const ReplacedByEntry = z.object({ recordId: Id, by: z.object({ id: Id, title: z.string() }) });
+export type ReplacedByEntry = z.infer<typeof ReplacedByEntry>;
+/** A problem with one part of a combined answer: the error the part's own endpoint would have answered. */
+export const PartProblem = z.object({ problem: z.object({ status: z.number().int(), error: z.string(), message: z.string() }) });
+export type PartProblem = z.infer<typeof PartProblem>;
+/**
+ * `GET /v1/sources/:id/reader`: everything the Reader shows besides the text and its marks, in one call. Each part as
+ * its own read answers it: `filing` (`GET /v1/sources/:id/filing`), `nearby` (`GET /v1/browse` of the place the source
+ * is read in, its home project's folder or project; null when filed nowhere), `assignments` (`GET /v1/assignments?
+ * sourceId=`), `suggestions` (`GET /v1/suggestions?sourceId=`, at most 100) with `actors`, the names they and the
+ * versions in Details give. Of the current decisions only what the Reader shows: how many and the first few, what each
+ * replaced (`replacedBy`), the open mark's record's own (`selected`) and the decisions it may replace (`replaceChoices`).
+ * Of the open questions and the week's changes, how many and the first few. Optional parts are null unless asked for.
+ * A person's page: an AI context gets `409 ai_not_allowed`.
+ */
+export const ReaderContextResponse = z.object({
+  filing: SourceFiling,
+  /** `GET /v1/sources/:id/links` and `GET /v1/sources/:id/recognition?revisionId=`, for the head's line and Details. */
+  links: z.array(LinkView),
+  recognition: z.union([RecognitionView, PartProblem]),
+  nearby: BrowseResponse.nullable(),
+  assignments: z.array(AssignmentView),
+  suggestions: SuggestionsResponse,
+  actors: z.array(z.object({ id: Id, displayName: z.string() })),
+  decisions: z.object({
+    total: z.number().int().nonnegative(),
+    shown: z.array(CurrentDecision),
+    replacedBy: z.array(ReplacedByEntry),
+    selected: CurrentDecision.nullable(),
+    replaceChoices: z.object({ total: z.number().int().nonnegative(), shown: z.array(CurrentDecision) }).nullable(),
+  }),
+  openQuestions: z.object({ total: z.number().int().nonnegative(), shown: z.array(RecordSummary) }),
+  changed: z.object({ records: z.number().int().nonnegative(), latest: z.array(ChangeView) }),
+  record: z.union([RecordDetail, PartProblem]).nullable(),
+  labels: z.array(LabelView).nullable(),
+  found: z.union([SearchResponse, PartProblem]).nullable(),
+  addTo: z.union([RecordDetail, PartProblem]).nullable(),
+  details: z.object({
+    source: SourceDetail,
+    quoting: z.array(RecordSummary),
+    replaceable: z.array(z.object({ id: Id, title: z.string(), kind: RecordKind })),
+    /** Everyone "Write a record" may name as having said it (`GET /v1/actors`). */
+    actors: z.array(ActorView),
+    /** With `text=0` when the version read is the newest: `source.currentRevision.contentText` is empty; it is the reading's text. */
+    textLeftOut: z.boolean(),
+  }).nullable(),
+  /**
+   * With `linkq`: the sources whose title holds its words (`GET /v1/sources?archived=all&title=`, LINK_FIND_TITLES) and
+   * the search's 20 best (`GET /v1/search?limit=20`). With `linkTo`: that source (`GET /v1/sources?ids=&archived=all`), or null.
+   */
+  linkFind: z.object({ byTitle: z.array(SourceView), byText: z.union([SearchResponse, PartProblem]) }).nullable(),
+  linkTo: SourceView.nullable(),
+});
+export type ReaderContextResponse = z.infer<typeof ReaderContextResponse>;
+
+// ----- A label's page in one call (owner's page budget, 21 Dec 2026) --------------------------------------------------
+
+/** `GET /v1/labels/:id/page` query: the page of sources tagged with it (`offset`, `sourcesLimit`). */
+export const LabelPageQuery = z.strictObject({
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  sourcesLimit: z.coerce.number().int().min(1).max(50).default(50),
+});
+export type LabelPageQuery = z.infer<typeof LabelPageQuery>;
+/**
+ * `GET /v1/labels/:id/page`: what a label's page shows, read at once on the server. `label` as `GET /v1/labels/:id`
+ * gives it; for a merged label only that (the page leads to the label it went into), the rest null. Otherwise the
+ * topics it may be moved under (every topic, archived ones included, up to 500), its assignments with what each is on
+ * (500, `include=targets`), the sources tagged with it (as `GET /v1/browse?labelId=`), its label suggestions (100), and
+ * the names of who made, asked for and decided them.
+ */
+export const LabelPageResponse = z.object({
+  label: LabelView,
+  topics: z.array(LabelView).nullable(),
+  assignments: z.array(AssignmentWithTarget).nullable(),
+  browse: BrowseResponse.nullable(),
+  suggestions: SuggestionsResponse.nullable(),
+  actors: z.array(z.object({ id: Id, displayName: z.string() })),
+});
+export type LabelPageResponse = z.infer<typeof LabelPageResponse>;
+
+// ----- A project's page in one call (owner's page budget, 21 Dec 2026) ------------------------------------------------
+
+export const ProjectSection = z.enum(['overview', 'chats', 'files', 'records', 'connections']);
+export type ProjectSection = z.infer<typeof ProjectSection>;
+/** How many of each list a project's Overview shows. */
+export const PROJECT_OVERVIEW_ROWS = 3;
+/**
+ * `GET /v1/projects/:id/page` query: the section shown, the sources it reads (`sourcesLimit`; Records reads only their
+ * count) and, in Files and folders, their page (`offset`).
+ */
+export const ProjectPageQuery = z.strictObject({
+  section: ProjectSection.default('overview'),
+  sourcesLimit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  linksRead: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type ProjectPageQuery = z.infer<typeof ProjectPageQuery>;
+/**
+ * `GET /v1/projects/:id/page`: what a project's page shows in its section, read at once. `project` as in
+ * `GET /v1/projects?archived=true` (404 when it is not there). Overview: the first PROJECT_OVERVIEW_ROWS current
+ * decisions and open questions of the project and how many suggestions wait there; Records: all of them. Every section:
+ * the project's sources (`GET /v1/browse?projectId=&scope=all`). Files and folders: its folders. Connections: the import
+ * batches (null for someone who may not bring things in), the connected assistants (actors that came through the
+ * connector) and the links of the first `linksRead` sources (`GET /v1/links?sourceIds=`).
+ */
+export const ProjectPageResponse = z.object({
+  project: ProjectView,
+  decisions: z.array(CurrentDecision).nullable(),
+  questions: z.array(RecordSummary).nullable(),
+  browse: BrowseResponse,
+  folders: z.array(FolderView).nullable(),
+  waiting: z.number().int().nonnegative().nullable(),
+  connections: z.object({
+    batches: z.array(ImportBatchView).nullable(),
+    connectors: z.array(ActorView),
+    links: z.array(LinkView),
+  }).nullable(),
+});
+export type ProjectPageResponse = z.infer<typeof ProjectPageResponse>;
+
+// ----- A record's page in one call (owner's page budget, 21 Dec 2026) -------------------------------------------------
+
+/** `GET /v1/records/:id/page` query: words to find among the decisions it may replace (`?replace=` on the page). */
+export const RecordPageQuery = z.strictObject({ replace: z.string().trim().max(200).optional() });
+export type RecordPageQuery = z.infer<typeof RecordPageQuery>;
+/**
+ * `GET /v1/records/:id/page`: what a record's page shows, read at once. `record` as `GET /v1/records/:id` (404 when it
+ * is not there); every actor (the edit form names who said it); the other records quoting the source of its first
+ * passage (`around`); for a confirmed record "Do your AI tools know?" (`knownBy`). For a decision that is not
+ * rejected, of the decisions in force only what the page uses: this one's entry (`selected`), the decision that took its
+ * place when an approval replaced it (`replacedBy`), and, when it names none it replaces, the decisions it may replace
+ * (REPLACE_SHOWN of them, or REPLACE_FOUND matching `replace`), with how many there are.
+ */
+export const RecordPageResponse = z.object({
+  record: RecordDetail,
+  actors: z.array(ActorView),
+  around: z.array(RecordSummary).nullable(),
+  knownBy: z.union([RecordKnownBy, PartProblem]).nullable(),
+  decisions: z.object({
+    selected: CurrentDecision.nullable(),
+    replacedBy: ReplacedByEntry.nullable(),
+    replaceChoices: z.object({ total: z.number().int().nonnegative(), shown: z.array(CurrentDecision) }).nullable(),
+  }).nullable(),
+});
+export type RecordPageResponse = z.infer<typeof RecordPageResponse>;
+
+// ----- The current picture in one call (owner's page budget, 21 Dec 2026) ---------------------------------------------
+
+/**
+ * `GET /v1/picture/page` query: the area (`projectId`; one not in use counts as none) and the moment (`asOf`, as
+ * `GET /v1/decisions/current`), the changes since (`since`, a moment, or `visit` for the end of the previous visit as
+ * Home counts it), and how many of each list it sends (50 by default, at most 100).
+ */
+export const PicturePageQuery = z.strictObject({
+  projectId: Id.optional(),
+  asOf: IsoTime.optional(),
+  since: z.union([IsoTime, z.literal('visit')]),
+  decisionsLimit: z.coerce.number().int().min(1).max(100).default(50),
+  questionsLimit: z.coerce.number().int().min(1).max(100).default(50),
+  waitingShown: z.coerce.number().int().min(0).max(20).default(10),
+  changesLimit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type PicturePageQuery = z.infer<typeof PicturePageQuery>;
+const Counted = <T extends z.ZodTypeAny>(item: T) => z.object({ total: z.number().int().nonnegative(), items: z.array(item) });
+/**
+ * `GET /v1/picture/page`: the current picture as its page shows it. `projects`: the areas to choose from (in use, by
+ * name); `areaId`: the one shown, or null for all. The first of the decisions in force and the open questions (with how
+ * many there are), the first records waiting for review (with the exact count), the changes since `sinceAt`, and
+ * `involved`: the decisions in force now that the page names as replacements, those that replaced a decision shown as it
+ * was on a day and those a shown confirmation made current, in the order of `GET /v1/decisions/current`; for today and
+ * every area, without those already among `decisions` (the same entries).
+ */
+export const PicturePageResponse = z.object({
+  projects: z.array(z.object({ id: Id, name: z.string() })),
+  areaId: Id.nullable(),
+  sinceAt: IsoTime,
+  decisions: Counted(CurrentDecision),
+  questions: Counted(RecordSummary),
+  waiting: Counted(RecordSummary),
+  changes: z.array(ChangeView),
+  involved: z.array(CurrentDecision),
+});
+export type PicturePageResponse = z.infer<typeof PicturePageResponse>;

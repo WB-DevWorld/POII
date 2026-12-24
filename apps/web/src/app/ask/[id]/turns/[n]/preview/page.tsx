@@ -14,20 +14,21 @@
 // sends and later steps are checked on the round check page.
 import type { Metadata } from 'next';
 import {
-  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_WORK_CONSENT_CEILING_USD, type AiConsentsResponse, type AiUsageResponse, type ChatDetail,
-  type ChatTurnPreviewResponse, type ChatTurnView, type ChatWorkPreviewResponse,
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_WORK_CONSENT_CEILING_USD, type AiUsageResponse, type ChatDetail,
+  type ChatTurnPreviewResponse, type ChatWorkPreviewResponse,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { explainAiCode } from '@/app/ai/logic';
+import { frameCall } from '@/lib/frame';
 import { expiryChoices } from '@/lib/ai-consent';
 import { meTry } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
 import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
-import { apiTry, query } from '@/lib/api';
+import { apiTry, query, type Result } from '@/lib/api';
 import { formatTime, modelName } from '@/lib/format';
 import { aiTaskTerms, aiTierTerms, chatLeftOutTerms, codeTitle, labelOf } from '@/lib/labels';
 import { sendTurnAction } from '../../../../actions';
@@ -45,9 +46,13 @@ export default async function TurnPreviewPage({ params, searchParams }: { params
   const sp = await searchParams;
   const turnNo = turnParam(n);
   const valid = isId(id) && turnNo !== null;
-  const [chat, me] = await Promise.all([
+  // The chat, who is asking and the preview at once (owner's page budget: two rounds). Making a preview sends nothing:
+  // it stores the request's sha256 and estimate, never its text, and the API refuses it for a chat that is not there.
+  const [chat, me, made, frame] = await Promise.all([
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
     meTry(),
+    valid ? apiTry<ChatTurnPreviewResponse | ChatWorkPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }) : null,
+    frameCall(),
   ]);
   // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
   const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';
@@ -69,14 +74,16 @@ export default async function TurnPreviewPage({ params, searchParams }: { params
     );
   }
 
-  // Making a preview sends nothing: it stores the request's sha256 and estimate, never its text.
-  const isWork = chat.data.mode === 'model';
-  const [preview, usage, consents, turn] = await Promise.all([
-    apiTry<ChatTurnPreviewResponse | ChatWorkPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }),
-    apiTry<AiUsageResponse>('/v1/ai/usage'),
-    isWork ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
-    isWork ? apiTry<ChatTurnView>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}`) : null,
-  ]);
+  const preview = made!;
+  // The spending left comes with the menu's own call when it is there (lib/frame).
+  // (null there for someone who may not use AI, whom the API would refuse as well).
+  const usageRead: Promise<Result<AiUsageResponse>> | Result<AiUsageResponse> | null = frame?.ok
+    ? frame.data.aiUsage ? { ok: true, data: frame.data.aiUsage } : null
+    : apiTry<AiUsageResponse>('/v1/ai/usage');
+  const usage = await usageRead;
+  const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
+  // Only the chat's newest question can be sent, and the chat's answer holds it.
+  const turn = chat.data.turns.find(t => t.turnNo === turnNo);
 
   if (!preview.ok) {
     const explanation = explainAiCode(preview.problem.code);
@@ -105,10 +112,10 @@ export default async function TurnPreviewPage({ params, searchParams }: { params
           back={back}
           work={chat.data.work}
           how={first(sp.how) === 'approve' ? 'approve' : 'every_request'}
-          canGrant={consents?.ok ? consents.data.canGrant : false}
-          mayUseAi={me.ok && (me.data.allowed?.includes('ai_execute') ?? false)}
-          resets={{ daily: usage.ok ? usage.data.dayResetsAt : null, monthly: usage.ok ? usage.data.monthResetsAt : null }}
-          drawnJob={turn?.ok ? turn.data.jobId ?? '' : ''}
+          canGrant={mayUseAi && me.ok && me.data.aiEnabled}
+          mayUseAi={mayUseAi}
+          resets={{ daily: usage?.ok ? usage.data.dayResetsAt : null, monthly: usage?.ok ? usage.data.monthResetsAt : null }}
+          drawnJob={turn?.jobId ?? ''}
           approval={{
             ceilingDefault: CHAT_WORK_CONSENT_CEILING_USD.toFixed(2),
             maxCeiling: formatUsd(AI_CONSENT_MAX_CEILING_USD),
@@ -121,10 +128,9 @@ export default async function TurnPreviewPage({ params, searchParams }: { params
 
   const p = preview.data;
   const blocked = capWarning(p);
-  const resets = usage.ok ? (blocked === 'daily' ? usage.data.dayResetsAt : usage.data.monthResetsAt) : null;
+  const resets = usage?.ok ? (blocked === 'daily' ? usage.data.dayResetsAt : usage.data.monthResetsAt) : null;
   const newItems = { confirmed: 0, replaced: 0, candidate: 0, source: 0 };
   for (const item of p.items) newItems[item.label] += 1;
-  const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
 
   return (
     <section className={c.check} data-testid="ask-preview-page">

@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Headers, Inject, Param, Post, Res } from '@nestjs/common';
-import { ContextPackRequest, type ContextPackResponse, ExportRunView } from '@poii/contracts';
+import { Body, Controller, Get, Headers, Inject, Param, Post, Query, Res } from '@nestjs/common';
+import { ContextPackRequest, type ContextPackResponse, ExportRunView, ListExportsQuery } from '@poii/contracts';
 import { AI_CONTEXT_HEADER, WITHHELD_HEADER } from '@poii/contracts';
 import { aiContextRequested, aiNotAllowed } from '../../ai/disclosure.js';
 import type { z } from 'zod';
@@ -8,6 +8,16 @@ import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
 import { ExportsService } from './exports.service.js';
+
+/** `view=summary`: every list in the manifest, and in its selection, as how many it holds. */
+function summarised(run: z.infer<typeof ExportRunView>): z.infer<typeof ExportRunView> {
+  const counted = (value: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(value).map(([k, v]) => [k, Array.isArray(v) ? v.length : v]));
+  const manifest = counted(run.manifest);
+  const selection = run.manifest.selection;
+  if (selection && typeof selection === 'object' && !Array.isArray(selection)) manifest.selection = counted(selection as Record<string, unknown>);
+  return { ...run, manifest };
+}
 
 @Controller('v1/exports')
 export class ExportsController {
@@ -27,13 +37,15 @@ export class ExportsController {
   /** #18: in AI context only packs an AI may read are listed; the rest are counted in X-POII-Withheld. */
   @Get()
   async list(
-    @Ctx() ctx: RequestContext, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined, @Res({ passthrough: true }) res: PoiiResponse,
+    @Ctx() ctx: RequestContext, @Query() raw: unknown, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined, @Res({ passthrough: true }) res: PoiiResponse,
   ): Promise<z.infer<typeof ExportRunView>[]> {
     requireCapability(ctx.actor, 'read');
-    if (!aiContextRequested(aiContext)) return this.exportsService.list(ctx);
-    const { runs, withheld } = await this.exportsService.listForAi(ctx);
+    const query = parse(ListExportsQuery, raw);
+    const shown = (runs: z.infer<typeof ExportRunView>[]) => (query.view === 'summary' ? runs.map(summarised) : runs);
+    if (!aiContextRequested(aiContext)) return shown(await this.exportsService.list(ctx, query));
+    const { runs, withheld } = await this.exportsService.listForAi(ctx, query);
     res.setHeader(WITHHELD_HEADER, String(withheld));
-    return runs;
+    return shown(runs);
   }
 
   @Get(':id')

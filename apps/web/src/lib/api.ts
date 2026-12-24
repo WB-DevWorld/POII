@@ -133,6 +133,14 @@ function failure(error: unknown, call: Call): unknown {
 }
 
 export async function apiJson<T>(path: string, init: JsonInit = {}): Promise<T> {
+  return (await apiJsonReply<T>(path, init)).body;
+}
+
+/**
+ * Like apiJson, and says whether POII answered with the stored reply of an earlier request with the same
+ * Idempotency-Key (its `idempotent-replay` header) rather than running this one.
+ */
+export async function apiJsonReply<T>(path: string, init: JsonInit = {}): Promise<{ body: T; replayed: boolean }> {
   const url = apiUrl(path);
   if (!url) throw unreachablePath();
   const call = await buildCall(init);
@@ -153,7 +161,7 @@ export async function apiJson<T>(path: string, init: JsonInit = {}): Promise<T> 
     }
   }
   if (!response.ok) throw new ApiError(response.status, body);
-  return body as T;
+  return { body: body as T, replayed: response.headers.get('idempotent-replay') === 'true' };
 }
 
 /**

@@ -23,7 +23,7 @@ async function post(request: APIRequestContext, path: string, body: unknown, sta
 const reading = async (request: APIRequestContext, sourceId: string, revisionId?: string): Promise<ReadingView> =>
   (await request.get(`${api}/v1/sources/${sourceId}/reading${revisionId ? `?revisionId=${revisionId}` : ''}`)).json();
 
-/** White space as one space: the two pages break lines differently, the words are what is compared. */
+/** White space as one space: the Reader and the raw text break lines differently, the words are what is compared. */
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 function between(text: string, from: string, to: string = from) {
@@ -31,13 +31,6 @@ function between(text: string, from: string, to: string = from) {
   const end = text.indexOf(to, start) + to.length;
   if (start < 0 || end <= start) throw new Error(`not found: ${from} … ${to}`);
   return { start, end };
-}
-
-/** What the details page highlights: the words in its `<mark>`s over the original text, line by line. */
-async function detailsHighlight(page: Page, sourceId: string, revisionId: string | null, span: { start: number; end: number }): Promise<string> {
-  await page.goto(spanHref(sourceId, revisionId, span.start, span.end));
-  await expect(page.getByTestId('span-notice')).toBeVisible();
-  return (await page.locator('#source-text mark').allTextContents()).join('\n');
 }
 
 type Stretch = { o: number; text: string; message: string | null; folded: boolean };
@@ -118,7 +111,7 @@ const FIXTURES: Array<{ file: string; passages: Array<[what: string, from: strin
 ];
 
 for (const fixture of FIXTURES) {
-  test(`${fixture.file}: the Reader opens the same passage the details page highlights`, async ({ page, request }) => {
+  test(`${fixture.file}: the Reader opens at the passage, from its own address and from the old details page’s`, async ({ page, request }) => {
     // The fixture, with a last line of this run's so the source is this run's own; the fixture's offsets stay.
     const content = `${readFileSync(join(__dirname, '..', '..', '..', 'fixtures', fixture.file), 'utf8')}\n\nRun ${runId}\n`;
     const source = await post(request, '/v1/sources', { title: `${fixture.file} at a passage ${runId}`, kind: 'paste', content, mediaType: 'text/markdown' });
@@ -128,17 +121,20 @@ for (const fixture of FIXTURES) {
       const span = between(content, from, to);
       const raw = content.slice(span.start, span.end);
 
-      // The details page: the passage, line by line.
-      const details = await detailsHighlight(page, source.id, revisionId, span);
-      expect(flat(details), `${what}: the details page highlights the passage`).toBe(flat(raw));
-
-      // The Reader, by the second helper: the same words, without a heading's "# " (drawn as a heading, not as text).
+      // The old address of the details page leads to the Reader at the same passage.
       const href = readerPassageHref(source.id, revisionId, span.start, span.end);
+      const at = new RegExp(`/sources/${source.id}/read\\?revision=${revisionId}&start=${span.start}&end=${span.end}#span$`);
+      await page.goto(spanHref(source.id, revisionId, span.start, span.end));
+      await expect(page).toHaveURL(at);
+      const old = await readerHighlight(page);
+
+      // The Reader highlights the words, without a heading's "# " (drawn as a heading, not as text).
       await page.goto(href);
-      await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read\\?revision=${revisionId}&start=${span.start}&end=${span.end}#span$`));
+      await expect(page).toHaveURL(at);
       const stretches = await readerHighlight(page);
       expectExactOffsets(stretches, content, span, what);
-      expect(flat(wordsOf(stretches)), `${what}: the Reader highlights what the details page highlights`).toBe(flat(details.replace(/^#{1,6} /gm, '')));
+      expect(flat(wordsOf(stretches)), `${what}: the Reader highlights the passage`).toBe(flat(raw.replace(/^#{1,6} /gm, '')));
+      expect(old, `${what}: the same from the old address`).toEqual(stretches);
       await expectAtPassage(page, what);
       // Nothing else carries the marker.
       await expect(page.locator('[data-testid="reading-text"] mark:not([data-passage]):not([data-evidence])')).toHaveCount(0);
@@ -211,14 +207,12 @@ test('an imported conversation: a passage starting in the "> " marker, one acros
   const [s0, e0] = one.ranges[0]!;
   expect(text.slice(s0 - 2, s0)).toBe('> ');
   const inMarker = { start: s0 - 2, end: Math.min(e0, s0 + 24) };
-  const details = await detailsHighlight(page, sourceId, null, inMarker);
-  expect(details).toBe(text.slice(inMarker.start, inMarker.end));
   await page.goto(readerPassageHref(sourceId, null, inMarker.start, inMarker.end));
   await expect(page.getByTestId('reading-text')).toHaveAttribute('data-kind', 'conversation');
   let stretches = await readerHighlight(page);
   expectExactOffsets(stretches, text, inMarker, 'from the quote marker');
   expect(stretches[0]!.o, 'the highlight starts at the words, not at the marker').toBe(s0);
-  expect(wordsOf(stretches)).toBe(details.replace(/^> /, ''));
+  expect(wordsOf(stretches)).toBe(text.slice(inMarker.start, inMarker.end).replace(/^> /, ''));
   await expectAtPassage(page, 'from the quote marker');
   await expect(page.getByTestId('passage-notice')).toHaveAttribute('data-exact', 'true');
   await expect(page.getByTestId('passage-notice')).toContainText('in message 1');
@@ -239,9 +233,8 @@ test('an imported conversation: a passage starting in the "> " marker, one acros
   await expect(page.getByTestId('passage-note')).toHaveText(
     'The passage runs from message 1 into message 2. The lines between them that name who is speaking are part of it; the Reader shows those as message headings, so they are not highlighted.',
   );
-  // The details page highlights the speaker line too: that is the difference, and the Reader said so.
-  const acrossDetails = await detailsHighlight(page, sourceId, null, across);
-  expect(acrossDetails).toContain('### Message 2 · ');
+  // The raw passage holds the speaker line too: that is the difference, and the Reader said so.
+  expect(text.slice(across.start, across.end)).toContain('### Message 2 · ');
 
   // 3. Only the line naming the speaker of message 2: nothing to highlight; the message's first words are flagged.
   const header = { start: two.start, end: text.indexOf('\n', two.start) };
@@ -338,14 +331,11 @@ test('an earlier version: the passage is opened in the version the link names; i
   const span = between(first, sentence);
   expect(span.start).toBeGreaterThan(second.length);
 
-  // The details page and the Reader, both at version 1.
-  const details = await detailsHighlight(page, source.id, firstRevision, span);
-  expect(details).toBe(sentence);
   await page.goto(readerPassageHref(source.id, firstRevision, span.start, span.end));
   await expect(page.getByTestId('reader-summary')).toContainText('Version 1 (an earlier version)');
   const stretches = await readerHighlight(page);
   expectExactOffsets(stretches, first, span, 'version 1');
-  expect(wordsOf(stretches)).toBe(details);
+  expect(wordsOf(stretches)).toBe(sentence);
   await expectAtPassage(page, 'version 1');
   await expect(page.getByTestId('passage-notice')).toHaveAttribute('data-exact', 'true');
   // Links inside the Reader stay in that version.

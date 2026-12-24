@@ -5,8 +5,7 @@
 // what the model already read. Only the person who started the chat changes it. A server page: one form post.
 import type { Metadata } from 'next';
 import {
-  CHAT_SCOPE_MAX_CHATS, CHAT_WORK_TURN_LIMIT_MAX_USD, CHAT_WORK_TURN_LIMIT_USD, type ChatDetail, type ChatView, type FolderView, type MeResponse,
-  type ProjectView,
+  CHAT_SCOPE_MAX_CHATS, CHAT_WORK_TURN_LIMIT_MAX_USD, CHAT_WORK_TURN_LIMIT_USD, type ChatDetail, type ChatView, type FolderView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskWorkFields } from '@/components/ai/AskWorkFields';
@@ -15,6 +14,8 @@ import { chatHref, isId } from '@/lib/ai-ask';
 import { formatUsd } from '@/lib/ai-spending';
 import { lookInGroups, lookInValue } from '@/lib/ai-work';
 import { apiTry, query } from '@/lib/api';
+import { foldersAndProjects } from '@/lib/folders';
+import { meTry } from '@/lib/me';
 import { setScopeAction } from '../../actions';
 import s from '../../ask.module.css';
 
@@ -27,9 +28,12 @@ type Params = Promise<{ id: string }>;
 export default async function ChatScopePage({ params }: { params: Params }) {
   const { id } = await params;
   const valid = isId(id);
-  const [chat, me] = await Promise.all([
+  // Everything at once (owner's page budget: two rounds, the sign-in check being the first).
+  const [chat, me, filing, chats] = await Promise.all([
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
-    apiTry<MeResponse>('/v1/me'),
+    meTry(),
+    foldersAndProjects(),
+    apiTry<ChatView[]>(`/v1/chats${query({ mine: '1', limit: 50 })}`),
   ]);
   const back = valid ? chatHref(id) : '/ask';
   const work = chat?.ok && chat.data.mode === 'model' ? chat.data.work : null;
@@ -51,16 +55,8 @@ export default async function ChatScopePage({ params }: { params: Params }) {
     );
   }
 
-  const [projects, chats] = await Promise.all([
-    apiTry<ProjectView[]>('/v1/projects'),
-    apiTry<ChatView[]>(`/v1/chats${query({ mine: '1', limit: 50 })}`),
-  ]);
-  const live = projects.ok ? projects.data.filter(p => !p.archivedAt).slice(0, 50) : [];
-  const folderLists = await Promise.all(live.map(p => apiTry<FolderView[]>(`/v1/projects/${encodeURIComponent(p.id)}/folders`)));
-  const folders = new Map(live.map((p, i) => {
-    const list = folderLists[i]!;
-    return [p.id, list.ok ? list.data : []] as const;
-  }));
+  const live = filing.projects.ok ? filing.projects.data.filter(p => !p.archivedAt).slice(0, 50) : [];
+  const folders = filing.folders.ok ? filing.folders.data : new Map<string, FolderView[]>();
   const scope = work.scope.scope;
   const named = work.scope.items.filter(i => i.kind === 'source').map(i => ({ id: i.id, title: i.title ?? 'A file that is no longer there' }));
   const namedChats = scope.chats.kind === 'named' ? scope.chats.chatIds : [];

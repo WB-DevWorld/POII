@@ -1,9 +1,0 @@
-{
-  "enabled": true,
-  "version": 2,
-  "events": ["UserPromptSubmit", "Stop", "SessionEnd"],
-  "capture": ["prompts", "answers"],
-  "redact": ["LNT-[0-9]{6}"],
-  "aiAllowed": false,
-  "envFile": ".poii/capture.env.local"
-}

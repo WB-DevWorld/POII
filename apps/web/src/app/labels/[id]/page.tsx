@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import type {
-  ActorView, AssignmentView, AssignmentWithTarget, BrowseResponse, LabelView, SuggestionsResponse,
+  AssignmentView, BrowseResponse, LabelPageResponse, LabelView, SuggestionsResponse,
 } from '@poii/contracts';
 import { CodeTag } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
@@ -11,13 +11,14 @@ import { meTry } from '@/lib/me';
 import { apiTry, query, type Problem, type Result } from '@/lib/api';
 import { idOrUndefined } from '@/lib/files';
 import { formatDay } from '@/lib/format';
-import { LABEL_LIMIT, broaderLine, byTarget, labelsHref, passageHref, plural } from '@/lib/labelling';
+import { broaderLine, byTarget, labelsHref, passageHref, plural } from '@/lib/labelling';
 import {
   assignmentMadeByTerms, assignmentStateTerms, codeTitle, labelKindTerms, labelOf, mentionTypeTerms, sourceKindTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { readerFoldHref } from '@/lib/folds';
 import { rowQuote } from '@/lib/rows';
-import { SOURCE_SUGGESTIONS, actorNames, suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
+import { actorNames, suggestionsHref } from '@/lib/suggestions';
 import s from '../labels.module.css';
 import { Crumbs } from '@/components/Crumbs';
 
@@ -40,7 +41,13 @@ export default async function LabelPage({ params, searchParams }: { params: Para
   const { id: raw } = await params;
   const sp = await searchParams;
   const id = idOrUndefined(raw);
-  const result = id ? await apiTry<LabelView>(`/v1/labels/${id}`) : null;
+  const offset = Math.max(0, Math.floor(Number(first(sp.offset)) || 0));
+  // Everything the page shows in one call, with who is asking beside it (owner's page budget, GET /v1/labels/:id/page).
+  const [pageResult, meResult] = await Promise.all([
+    id ? apiTry<LabelPageResponse>(`/v1/labels/${id}/page${query({ offset: offset || undefined, sourcesLimit: SOURCES_PAGE })}`) : null,
+    meTry(),
+  ]);
+  const result: Result<LabelView> | null = pageResult && (pageResult.ok ? { ok: true, data: pageResult.data.label } : pageResult);
 
   if (!id || !result?.ok) {
     const gone = !id || result?.ok === false && result.problem.status === 404;
@@ -62,16 +69,14 @@ export default async function LabelPage({ params, searchParams }: { params: Para
   const label = result.data;
   if (label.mergedIntoLabelId) return <MergedLabel label={label} notice={sp.notice} />;
 
-  const offset = Math.max(0, Math.floor(Number(first(sp.offset)) || 0));
-  const [allResult, meResult, assignmentsResult, browseResult, suggestionsResult, actorsResult] = await Promise.all([
-    apiTry<LabelView[]>(`/v1/labels${query({ kind: 'topic', limit: LABEL_LIMIT, archived: 'true' })}`),
-    meTry(),
-    // Each with what it is on (a source's title, a passage's words, a record with its quote), in the same answer.
-    apiTry<AssignmentWithTarget[]>(`/v1/assignments${query({ labelId: label.id, limit: 500, include: 'targets' })}`),
-    apiTry<BrowseResponse>(`/v1/browse${query({ labelId: label.id, limit: SOURCES_PAGE, offset: offset || undefined })}`),
-    apiTry<SuggestionsResponse>(suggestionsApiPath({ label: label.id, kind: 'label', limit: SOURCE_SUGGESTIONS })),
-    apiTry<ActorView[]>('/v1/actors'),
-  ]);
+  const page = (pageResult as { ok: true; data: LabelPageResponse }).data;
+  const partOf = <T,>(value: T | null): Result<T> =>
+    value === null ? { ok: false, problem: { code: 'not_loaded', message: 'Not loaded.' } } : { ok: true, data: value };
+  const allResult = partOf(page.topics);
+  const assignmentsResult = partOf(page.assignments);
+  const browseResult = partOf<BrowseResponse>(page.browse);
+  const suggestionsResult = partOf<SuggestionsResponse>(page.suggestions);
+  const actorsResult = partOf(page.actors);
   const topics = allResult.ok ? allResult.data : [];
   const canConfirm = meResult.ok ? meResult.data.capabilities.canConfirm : true;
   const assignments = assignmentsResult.ok ? assignmentsResult.data : [];
@@ -123,14 +128,14 @@ export default async function LabelPage({ params, searchParams }: { params: Para
             {words ? `“${words}”` : 'A passage'}
           </a>
           <span className={s.meta}>
-            In <a href={`/sources/${a.sourceId}`}>{title}</a>
+            In <a href={`/sources/${a.sourceId}/read`}>{title}</a>
           </span>
         </span>
       );
     }
     return (
       <span className={s.target}>
-        <a href={`/sources/${a.sourceId}`} className={s.targetTitle}>
+        <a href={`/sources/${a.sourceId}/read`} className={s.targetTitle}>
           {title}
         </a>
       </span>
@@ -335,7 +340,7 @@ function SourcesCarrying({ label, browse, problem, offset }: { label: LabelView;
                   <span data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)}>
                     {labelOf(sourceKindTerms, source.kind)}
                   </span>{' '}
-                  · {formatDay(source.createdAt)} · <a href={`/sources/${source.id}#labels`}>Its labels</a>
+                  · {formatDay(source.createdAt)} · <a href={readerFoldHref(source.id, 'labels')}>Its labels</a>
                 </span>
               </span>
             </li>
