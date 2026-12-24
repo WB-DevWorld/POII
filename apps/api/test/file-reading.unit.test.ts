@@ -224,6 +224,19 @@ test('the child refuses the modules that reach the network, other processes, cod
   }
 });
 
+test('a PDF page\'s text: its items in order, a line break where PDF.js ends a line, no trailing spaces, one blank line at most', async () => {
+  // Loads PDF.js into this test process, which the API never does; the extractor itself runs only in the child.
+  const { pageText } = await import('../src/file-reading/pdf.js');
+  const item = (str: string, hasEOL = false) => ({ str, hasEOL, dir: 'ltr', transform: [], width: 0, height: 0, fontName: 'f' });
+  assert.equal(
+    pageText([item('Title  ', true), item('', true), item('', true), item('', true), item('Body'), item(' text', true), { type: 'beginMarkedContent' }, item('End\u0000')]),
+    'Title\n\nBody text\nEnd\uFFFD',
+  );
+  assert.equal(pageText([item('', true), item('  Indented', true), item('', true)]), '  Indented', 'blank lines at the ends go, indents stay');
+  assert.equal(pageText([item('   ', true), item('', true)]), '', 'a page of spaces holds no text');
+  assert.equal(pageText([]), '');
+});
+
 test('on Linux the child starts through limit-data.sh and never without its kernel limit; elsewhere Node starts itself', () => {
   const nodeArguments = ['--permission', 'child-main.js', 'test.echo', '{}'];
   for (const platform of ['win32', 'darwin'] as const) {
