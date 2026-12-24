@@ -11,9 +11,9 @@
 // shows (a run takes them all), and the count says so. Without the count, N is what the place says of itself where
 // that is the same list (a folder without folders inside, a project, "Not in a folder yet" unfiltered); otherwise
 // neither N nor the link shows: never a guess.
-import type { BrowseResponse, FolderView, OrganisePending, OrganiseRunFrom, ProjectView } from '@poii/contracts';
+import type { FolderView, OrganisePending, OrganiseRunFrom, ProjectView } from '@poii/contracts';
 import { OrganiseLink, forTheseSources } from '@/components/OrganiseLink';
-import { apiTry, type Result } from '@/lib/api';
+import { apiTry } from '@/lib/api';
 import type { FilesPlace, FolderNode } from '@/lib/files';
 import { currentMe } from '@/lib/me';
 import { listedCount, mayOrganise, pendingApiPath, type PendingPlace } from '@/lib/organise-pending';
@@ -33,8 +33,8 @@ export async function OrganiseHere({ place, folder, project, tree, unfiled }: {
   project: ProjectView | undefined;
   /** The project's folders as a tree (the place's folder is found in it). */
   tree: FolderNode[];
-  /** The saved view "Not in a folder yet" as the page counted it (`limit=1`, with the page's "Which sources" filter). */
-  unfiled: Result<BrowseResponse> | undefined;
+  /** The saved view "Not in a folder yet" as the page's one answer counted it (with the page's "Which sources" filter). */
+  unfiled: number | undefined;
 }) {
   if (place.q) return null;
   if (!mayOrganise(await currentMe())) return null;
@@ -44,7 +44,7 @@ export async function OrganiseHere({ place, folder, project, tree, unfiled }: {
   let folders: PendingPlace['folders'];
   if (place.view === 'unfiled') {
     from = { kind: 'view', view: 'unfiled' };
-    own = !place.archived && unfiled?.ok ? unfiled.data.total : null;
+    own = place.archived ? null : unfiled ?? null;
   } else if (!place.view && folder && !project?.neverSendDefault) {
     const inside = !!findNode(tree, folder.id)?.children.length;
     from = { kind: 'folder', id: folder.id };

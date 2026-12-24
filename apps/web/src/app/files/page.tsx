@@ -516,7 +516,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             </p>
           ) : null}
 
-          <OrganiseHere place={place} folder={folder} project={project} tree={tree} unfiled={viewResults[BROWSE_VIEWS.indexOf('unfiled')]} />
+          <OrganiseHere place={place} folder={folder} project={project} tree={tree} unfiled={pageData?.counts.views.unfiled} />
 
           {listGone ? (
             <p className="notice warn" role="status" data-testid="files-gone">
