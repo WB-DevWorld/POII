@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import type { ReadingPart } from '@poii/contracts';
+import type { ReadingLayout, ReadingPart } from '@poii/contracts';
 import {
   broughtInNotice, citationWhere, columnName, downloadWords, fileKindWords, fileLayout, filePageWords, filePages, fileStateSentences, noTextSentence,
   numbersWords, originalHref, partHeading, placeOf, placeWords, tooLargeSentence,
@@ -10,6 +11,13 @@ import { placePassage } from '../src/lib/reader-passage';
 
 // ADR-0025 §1, §3 and §4: the words of a file's states, the places a passage of a file is cited by, and the Reader's
 // pages of a file, part by part. Every text here is made up in this file.
+
+// The API's own layout code, so the Reader's layout of a file is checked against the one the API sends to every other
+// screen. A pure file with no imports; nothing of the API runs here. Loaded by a path worked out at run time, not
+// imported, because the web app's image is built from apps/web alone (as in reader-passage.test.ts).
+const { readingLayout } = require(join(__dirname, '..', '..', 'api', 'src', 'domain', 'reading-layout')) as {
+  readingLayout: (text: string, origin?: Record<string, unknown>, parts?: readonly ReadingPart[] | null) => ReadingLayout;
+};
 
 const part = (p: Partial<ReadingPart> & Pick<ReadingPart, 'kind' | 'number' | 'startChar' | 'endChar'>): ReadingPart => ({
   name: null, level: null, hidden: false, state: p.endChar > p.startChar ? 'read' : 'no_text', lineRuns: null, ...p,
@@ -231,4 +239,43 @@ test('after a file is brought in, the Reader opens with the notice that fits', (
   assert.equal(broughtInNotice({ ...base, outcome: 'same_content', deduplicated: true, neverSendTightened: true }), 'deduplicated-never-send');
   assert.equal(broughtInNotice({ ...base, outcome: 'revision_added' }, true), 'file-revision');
   assert.equal(broughtInNotice({ ...base, outcome: 'same_content', deduplicated: true }, true), 'file-same');
+});
+
+test('ADR-0025 §4: the Reader lays a file out with exactly the API\'s blocks, so every screen reads its "# " lines as text', () => {
+  const words = (text: string, layout: ReadingLayout) => layout.blocks.map(b => [b.type, b.ranges.map(([a, z]) => text.slice(a, z)).join('\n')]);
+  const markup = pdf(['# Not a heading\nIts second line.', null, '## Not a heading either', '### Message 1 · user · Someone · time unknown', '> Looks quoted.']);
+  const prices = '# Item\tPrice\nTea\t4.5\n\t\tnote';
+  const word = '# Invented title\n\nPricing\n\nTea costs more.';
+  const slides = '# Slide one\n\nIts notes.\n\nSlide two.';
+  const two = '# Not one\n\nFirst heading\n\n# Body one.\n\nSecond heading\n\nBody two.';
+  const cases: Array<{ name: string; text: string; parts: ReadingPart[] }> = [
+    { name: 'a PDF with "# " lines and a page with no text', ...markup },
+    { name: 'a sheet', text: prices, parts: [part({ kind: 'sheet', number: 1, name: 'Prices', startChar: 0, endChar: prices.length, lineRuns: [[2, 2, 2], [9, 1, 1]] })] },
+    { name: 'a Word file with a heading in its map', text: word, parts: [part({ kind: 'heading', number: 2, name: 'Pricing', level: 2, startChar: 18, endChar: 25 })] },
+    { name: 'a Word file with no headings', text: word, parts: [] },
+    {
+      name: 'a Word file with two headings and "# " lines between', text: two, parts: [
+        part({ kind: 'heading', number: 2, name: 'First heading', level: 1, startChar: two.indexOf('First heading'), endChar: two.indexOf('First heading') + 13 }),
+        part({ kind: 'heading', number: 4, name: 'Second heading', level: 3, startChar: two.indexOf('Second heading'), endChar: two.indexOf('Second heading') + 14 }),
+      ],
+    },
+    {
+      name: 'slides and notes', text: slides, parts: [
+        part({ kind: 'slide', number: 1, startChar: 0, endChar: 11 }), part({ kind: 'notes', number: 1, startChar: 13, endChar: 23 }),
+        part({ kind: 'slide', number: 2, startChar: 25, endChar: slides.length }),
+      ],
+    },
+    { name: 'a file that was not read', text: '', parts: [] },
+  ];
+  for (const { name, text, parts } of cases) {
+    const api = readingLayout(text, {}, parts);
+    assert.deepEqual(fileLayout(parts, text).layout, api, name);
+    assert.ok(api.blocks.every(b => b.type !== 'message' && !(b.type === 'heading' && text.slice(b.start, b.end).startsWith('#'))), `${name}: no "# " line is a heading`);
+  }
+  assert.deepEqual(words(markup.text, readingLayout(markup.text, {}, markup.parts)), [
+    ['paragraph', '# Not a heading\nIts second line.'], ['paragraph', '## Not a heading either'],
+    ['paragraph', '### Message 1 · user · Someone · time unknown'], ['paragraph', '> Looks quoted.'],
+  ]);
+  // A text or Markdown source, which has no map, keeps its headings as before.
+  assert.deepEqual(words(word, readingLayout(word)), [['heading', 'Invented title'], ['paragraph', 'Pricing'], ['paragraph', 'Tea costs more.']]);
 });
