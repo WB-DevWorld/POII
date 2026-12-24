@@ -14,6 +14,7 @@ import { formatUsd } from './ai-spending';
 import { formatDay, modelName } from './format';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
 import { AI_TIERS, leftOf, providerLabel, tierLabel } from './ai-spending';
+import { placeSuffix } from './file-parts';
 import { readerPassageHref } from './offsets';
 
 /** ADR-0020 §1 (default, owner to confirm): the longest message. The contract's CHAT_MESSAGE_MAX_CHARS, repeated here so the client field needs no schema. */
@@ -565,11 +566,15 @@ export function placeHref(p: Pick<ChatCitationView, 'recordId' | 'sourceId' | 'r
   return null;
 }
 
-/** ADR-0020 §9: a citation names the source and revision ("Meeting notes, revision 2"), or the record and the version cited. */
-export function placeName(p: Pick<ChatCitationView, 'recordId' | 'recordVersionNo' | 'revisionNo' | 'title' | 'available'>): string {
+/**
+ * ADR-0020 §9: a citation names the source and revision ("Meeting notes, revision 2"), or the record and the version
+ * cited. ADR-0025 §3: a passage of a file also names where it lies, in the words the Reader and a record's evidence use
+ * ("Harbour report, revision 1, page 3").
+ */
+export function placeName(p: Pick<ChatCitationView, 'recordId' | 'recordVersionNo' | 'revisionNo' | 'title' | 'available' | 'place'>): string {
   if (!p.available || !p.title) return 'No longer available';
   if (p.recordId) return p.recordVersionNo ? `${p.title}, version ${p.recordVersionNo}` : p.title;
-  return p.revisionNo ? `${p.title}, revision ${p.revisionNo}` : p.title;
+  return `${p.revisionNo ? `${p.title}, revision ${p.revisionNo}` : p.title}${placeSuffix(p)}`;
 }
 
 /** An item's name, as a citation's. */
