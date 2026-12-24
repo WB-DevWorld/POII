@@ -8,6 +8,8 @@
 // label and keeps the code in `data-code` (and in the tooltip), so a test, a script or a curious reader can
 // still see exactly which code a word stands for. Change a label here and in docs/glossary.md together.
 import type {
+  ReviewDueReason,
+  ReviewOutcome,
   AiAllowanceState,
   AiCapScope,
   AiOrganiseReply,
@@ -199,6 +201,20 @@ export const anchorResultTerms: Vocabulary<AnchorResult> = {
   exact: { label: 'Passage unchanged', meaning: 'The quoted passage is still in the source exactly as cited.' },
   moved: { label: 'Passage moved', meaning: 'The source changed; the passage was found at a new place.' },
   lost: { label: 'Passage not found', meaning: 'The source changed and the passage is no longer in it. Check the record.' },
+};
+
+/** How a record held up when someone checked it again (`outcome`; off unless POII_REVIEWS_ENABLED=true). */
+export const reviewOutcomeTerms: Vocabulary<ReviewOutcome> = {
+  still_holds: { label: 'Still holds', meaning: 'Checked again: it is still true and still followed.' },
+  partly_holds: { label: 'Partly holds', meaning: 'Checked again: some of it is still true; the note says what changed.' },
+  did_not_hold: { label: 'Did not hold', meaning: 'Checked again: it is no longer true or no longer followed. Replace it if something else was decided.' },
+  could_not_tell: { label: 'Could not tell', meaning: 'Looked again but could not tell whether it still holds. It stays due for a check.' },
+};
+
+/** Why a record is due for a check (`reason`). */
+export const reviewDueReasonTerms: Vocabulary<ReviewDueReason> = {
+  review_date: { label: 'Check date reached', meaning: 'The date someone set to check it again has come.' },
+  unchecked: { label: 'Not checked for a while', meaning: 'Nobody has confirmed or checked it for the chosen number of days.' },
 };
 
 /** Record history entries (`changeKind`). Not a contract enum export, so listed here with the API's values. */
@@ -1084,6 +1100,8 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Times', field: 'effectiveAtStatus, observedAtStatus', terms: timeStatusTerms },
   { heading: 'Evidence', field: 'evidence role', terms: evidenceRoleTerms },
   { heading: 'Quoted passage after a source changes', field: 'anchorResult', terms: anchorResultTerms },
+  { heading: 'Checked again', field: 'outcome', terms: reviewOutcomeTerms },
+  { heading: 'Due for a check', field: 'reason', terms: reviewDueReasonTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
   { heading: 'The current picture: still open', field: 'open questions', terms: questionStateTerms },
