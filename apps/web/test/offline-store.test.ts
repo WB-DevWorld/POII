@@ -9,9 +9,10 @@ import { isOfflinePage } from '../src/lib/offline';
 import { personKey } from '../src/lib/offline-person';
 import { SIGNED_OUT_CLEAR_SITE_DATA, SIGNED_OUT_HEADER_RULE } from '../src/lib/offline-sign-out';
 import {
-  checkRecord, checkSource, copyPath, decodeKept, encodeMeta, itemFromKey, itemHref, itemOfPath, keptMarks, MAX_ITEMS, MAX_TEXT_CHARS, parseCheckRequest,
-  READING_CACHE, recordDerived, recordMeta, sourceMeta, whatWords, type CheckItem,
+  checkRecord, checkSource, copyPath, decodeKept, encodeMeta, itemFromKey, itemHref, itemOfPath, keptMarks, locatorPrint, MAX_ITEMS, MAX_TEXT_CHARS,
+  parseCheckRequest, READING_CACHE, recordDerived, recordDigest, recordMeta, sourceMeta, whatWords, type CheckItem,
 } from '../src/lib/offline-store';
+import { readerPassageHref, spanHref } from '../src/lib/offsets';
 import { pageMessage } from '../src/lib/service-worker';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -159,6 +160,49 @@ test('checking a kept record: deleted, derived since, a quoted source deleted si
   assert.equal(checkRecord(item, { ...record, evidence: [evidence(1, { sourceId: null, available: false, sourceAiAllowed: null })] }), 'withheld', 'its quoted source was deleted');
   assert.equal(checkRecord(item, { ...record, versionNo: 2 }), 'changed');
   assert.equal(checkRecord(item, { ...record, supersededBy: [{ id: id(150), title: 'Newer', reviewState: 'candidate' }] }), 'changed');
+});
+
+test('a kept record is made again when a quoted passage moves or a file\'s passage is given its place (ADR-0025 §3)', () => {
+  const record = detail();
+  const meta = recordMeta(record, PERSON, NOW);
+  if (!meta.keep) throw new Error('not kept');
+  const item: CheckItem = { item: meta.item, digest: meta.digest, records: meta.records, sources: meta.sources };
+  const at = (locator: Partial<EvidenceView['locator']>) => ({ ...record, evidence: [evidence(1, { locator: { ...evidence(1).locator, ...locator } })] });
+  assert.equal(checkRecord(item, at({})), 'same');
+  assert.equal(checkRecord(item, at({ startLine: 2, endLine: 3 })), 'changed', 'its lines moved');
+  assert.equal(checkRecord(item, at({ revisionId: id(51) })), 'changed', 'found again in a newer version');
+  assert.equal(checkRecord(item, at({ excerptSha256: 'b'.repeat(64) })), 'changed', 'other words');
+  assert.equal(checkRecord(item, at({ place: { kind: 'page', from: 5, to: 5 } })), 'changed', 'given its place');
+  // Its characters are in the passage's link on the copy.
+  assert.equal(checkRecord(item, at({ startChar: 1, endChar: 5 })), 'changed', 'other characters');
+
+  // A print is short, and the same place prints the same whatever the order of its fields.
+  const page = { ...evidence(1).locator, place: { kind: 'page' as const, from: 5, to: 5 } };
+  assert.match(locatorPrint(page), /^[0-9a-f]{8}$/);
+  assert.equal(locatorPrint(page), locatorPrint({ ...page, place: { to: 5, from: 5, kind: 'page' as const } }));
+  assert.notEqual(locatorPrint(page), locatorPrint({ ...page, place: { kind: 'page', from: 4, to: 5 } }));
+  assert.notEqual(locatorPrint({ ...page, place: { kind: 'sheet', sheet: 'Prices', range: 'B2' } }), locatorPrint({ ...page, place: { kind: 'sheet', sheet: 'Prices', range: 'B3' } }));
+
+  // A copy kept before this digest named its passages is 'changed' once, never 'gone' or 'withheld': the worker makes
+  // it again (public/sw.js `reconcile`), and from then on it is the same.
+  const earlier = [record.title, record.versionNo, '-', 0, ...record.evidence.map(e => `${e.id}.1`)].join('|');
+  assert.notEqual(earlier, recordDigest(record));
+  assert.equal(checkRecord({ ...item, digest: earlier }, record), 'changed');
+
+  // A record quoting thousands of passages still fits a check request.
+  const many = detail({ evidence: Array.from({ length: 4000 }, (_, i) => evidence(1000 + i)) });
+  const big = recordDigest(many);
+  assert.ok(big.length < 200_000, `${big.length} characters`);
+  assert.ok(parseCheckRequest({ person: PERSON, items: [{ item: meta.item, digest: big, records: [], sources: [] }] }));
+});
+
+test('a passage link on a record\'s copy has the path of its source\'s copy: offline it opens that copy, as the source\'s own address does', () => {
+  for (const href of [spanHref(SOURCE, id(50), 3, 9), readerPassageHref(SOURCE, id(50), 3, 9), readerPassageHref(SOURCE, null, 0, 4)]) {
+    const url = new URL(href, 'https://poii.test');
+    assert.match(url.search, /start=\d+&end=\d+$/, href);
+    assert.equal(url.hash, '#span');
+    assert.deepEqual(itemOfPath(url.pathname), { kind: 'source', id: SOURCE }, href);
+  }
 });
 
 test('a check request is the person and at most twice MAX_ITEMS well-formed items; anything else is refused', () => {

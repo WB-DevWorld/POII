@@ -8,6 +8,7 @@ import { formatTime } from '@/lib/format';
 import { authorityTerms, changeKindTerms, evidenceRoleTerms, labelOf, reviewStateTerms } from '@/lib/labels';
 import { offlinePerson } from '@/lib/offline-person';
 import { itemOfPath, recordMeta } from '@/lib/offline-store';
+import { readerPassageHref } from '@/lib/offsets';
 import { CopyMetaTag, CopyNotice, NotKeptPage } from '../../CopyParts';
 import s from '../../offline.module.css';
 
@@ -22,6 +23,10 @@ import s from '../../offline.module.css';
 // ADR-0025 §3, §9: a passage of a file is cited by its place ("page 4", "sheet Prices, B2:D9"), as the record page
 // cites it; a passage of a text source by its lines, as before. The place is on the evidence's own locator, so it is
 // still named once the file is deleted.
+// A quoted passage links to that passage in the Reader, as the record page links it: a file's under its page, sheet or
+// slide, a text source's at its lines. Offline, the service worker matches the address's path, not its query:
+// the link opens the source's kept copy (the whole text, not the passage), or the offline page when none is kept, as a
+// link to the source itself would.
 
 export const metadata: Metadata = { title: 'Offline copy' };
 
@@ -115,7 +120,12 @@ export default async function RecordCopyPage({ params }: { params: Promise<{ id:
                 <>
                   <blockquote>{e.locator.excerpt}</blockquote>
                   <p className="row tags">
-                    <a href={`/sources/${encodeURIComponent(e.sourceId)}/read`}>{e.sourceTitle ?? 'A source'}</a>
+                    <a
+                      href={readerPassageHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)}
+                      data-testid="offline-evidence-link"
+                    >
+                      {e.sourceTitle ?? 'A source'}
+                    </a>
                     <span className="hint" data-testid="offline-evidence-where">{citationWhere(e.locator)}</span>
                     {e.revisionNo ? <span className="hint">version {e.revisionNo}</span> : null}
                     <CodeTag terms={evidenceRoleTerms} code={e.role} />

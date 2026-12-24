@@ -472,16 +472,28 @@ test('the offline copy of a record names the page it quotes a PDF from, as the r
 
   /** The `offline-evidence-where` words of the passage quoting `words` on the record's offline copy. */
   const whereOf = (words: string) => page.getByTestId('offline-evidence').locator('li').filter({ hasText: words }).getByTestId('offline-evidence-where');
+  /** The link of the passage quoting `words` on the record's offline copy. */
+  const linkOf = (words: string) => page.getByTestId('offline-evidence').locator('li').filter({ hasText: words }).getByTestId('offline-evidence-link');
 
   // The record page names the page, and so does its offline copy; the text source keeps its line.
   await page.goto(`/records/${recordId}`);
   await expect(page.getByTestId('evidence-link').filter({ hasText: `Depot plan cited ${runId}` })).toHaveText(`Depot plan cited ${runId}, page 5`);
   await expect(page.getByTestId('evidence-link').filter({ hasText: `Depot notes ${runId}` })).toHaveText(`Depot notes ${runId}, line 3`);
+  const pdfHref = await page.getByTestId('evidence-link').filter({ hasText: `Depot plan cited ${runId}` }).getAttribute('href');
+  const textHref = await page.getByTestId('evidence-link').filter({ hasText: `Depot notes ${runId}` }).getAttribute('href');
+  expect(pdfHref).toMatch(new RegExp(`^/sources/${pdfId}/read\\?(.+&)?start=${start}&end=${start + onPage5.length}#span$`));
+  expect(textHref).toMatch(new RegExp(`^/sources/${textId}/read\\?(.+&)?start=${notes.indexOf(quote)}&end=${notes.indexOf(quote) + quote.length}#span$`));
   await page.goto(`/offline/record/${recordId}`);
   await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `record:${recordId}`);
   await expect(whereOf(onPage5)).toHaveText('page 5');
   await expect(whereOf(quote)).toHaveText('line 3');
+  // Each passage links to itself in the Reader, as on the record page (the text source's too).
+  await expect(linkOf(onPage5)).toHaveAttribute('href', pdfHref!);
+  await expect(linkOf(quote)).toHaveAttribute('href', textHref!);
   await expectNoSeriousAxeFindings(page, 'the offline copy of a record quoting a PDF and a text source', testInfo);
+  // Followed while connected, the PDF's link opens the passage highlighted on page 5.
+  await linkOf(onPage5).click();
+  await expect(page.getByTestId('passage-notice')).toContainText('The passage this link points to is highlighted on page 5:', READ_WAIT);
 
   // The PDF deleted: its passage is no longer shown, and its place is still named, as on the record page.
   const deleted = await request.delete(`${api}/v1/sources/${pdfId}`, { data: {} });
