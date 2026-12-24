@@ -197,13 +197,15 @@ export function passageReadings(content: string, startChar: number): { plain: { 
  * Any span of a revision as a reader sees it: the reading layout's shown slices within [start, end), lines of one block
  * joined by a line break, blocks by a blank line, white space trimmed at both ends. Message headers (with their speaker's
  * name and time) and quote markers are in no slice, so they are never part of the text. `parts`: the map of a file that
- * is not text (ADR-0025 §3), laid out as the Reader shows it, so a "# " line of its text is sent as it is read.
+ * is not text (ADR-0025 §3), laid out as the Reader shows it, so a "# " line of its text is sent as it is read. `layout`
+ * is the revision's, when the caller reads several spans of one revision (a read of an earlier chat, ADR-0024 §7).
  */
 export function spanReaderText(
   revisionText: string, origin: Record<string, unknown>, start: number, end: number, parts?: readonly MapPart[] | null,
+  layout: ReturnType<typeof readingLayout> = readingLayout(revisionText, origin, parts),
 ): { text: string; segments: Segment[] } {
   const pieces: Array<{ from: number; to: number; sep: string }> = [];
-  for (const block of readingLayout(revisionText, origin, parts).blocks) {
+  for (const block of layout.blocks) {
     let first = true;
     for (const [s, e] of block.ranges) {
       const a = Math.max(s, start);

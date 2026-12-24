@@ -24,8 +24,8 @@ export const MAX_STATEMENTS = 20;
 export const MAX_CITATIONS = 5;
 export const MAX_PROPOSALS = 5;
 export const MAX_QUOTE_CHARS = 1_000;
-const MAX_PROPOSAL_TITLE = 500;
-const MAX_PROPOSAL_BODY = 20_000;
+export const MAX_PROPOSAL_TITLE = 500;
+export const MAX_PROPOSAL_BODY = 20_000;
 
 export type AskCoverage = 'answered' | 'partly' | 'not_covered';
 const coverages = ['answered', 'partly', 'not_covered'] as const;
