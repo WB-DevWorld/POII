@@ -1,11 +1,18 @@
 // ADR-0025 §4 and §11 PR 5: the reading view of a file that is not text carries its map, so the Reader shows the text
 // layer part by part and says which parts held no text. Through the real HTTP API on a fresh, migrated database, with
 // the real job and the real reading child; every file is invented by test/file-reading/pdf-fixtures.ts.
+// A file's layout is made from its map, so its text is never read as Markdown or as a conversation: in the reading
+// view, in its passages (and again when they are rebuilt), in a share link and in a span pinned for Ask POII. A text or
+// Markdown source keeps its headings.
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { ReadingView } from '@poii/contracts';
-import { READABLE, NOT_READ } from './file-reading/pdf-fixtures.js';
+import { CreatedShareLinkResponse, ReadingView, SharedItem, type ReadingLayout } from '@poii/contracts';
+import { asc, eq } from 'drizzle-orm';
+import { source, sourceIdentifier, sourcePassage, sourceRevision } from '../src/db/schema/index.js';
+import { pinnedPassage } from '../src/modules/chats/retrieval.js';
+import { backfillPassages } from '../src/modules/sources/passages.js';
+import { makePdf, READABLE, NOT_READ } from './file-reading/pdf-fixtures.js';
 import { bringIn, type Install } from './files-helpers.js';
 import { client, createFreshDatabase, skipIntegration, startApi, type TestApi } from './helpers.js';
 
@@ -46,6 +53,82 @@ describe('the reading view of a file (integration, fresh database)', { skip: ski
     // The same map for the revision asked for by its id.
     assert.deepEqual((await reading(result!.sourceId, `?revisionId=${view.revision.id}`)).parts, view.parts);
     assert.deepEqual([view.revision.reading?.state, view.revision.reading?.reason], ['read_in_part', null]);
+  });
+
+  /** Each block of a layout as [its type, the text a reader sees in it]. */
+  const shownBlocks = (layout: ReadingLayout, text: string) => layout.blocks.map(b => [b.type, b.ranges.map(([s, e]) => text.slice(s, e)).join('\n')]);
+  const passagesOf = async (revisionId: string) => (await one.api.db.orm.select().from(sourcePassage)
+    .where(eq(sourcePassage.revisionId, revisionId)).orderBy(asc(sourcePassage.ordinal))).map(p => [p.kind, p.contentText, p.startChar, p.endChar]);
+  /** The item a guest reads through a new share link to the source. */
+  async function shared(sourceId: string) {
+    const made = await one.c.post('/v1/share-links', { kind: 'conversation', targetId: sourceId });
+    assert.equal(made.status, 201, 'a share link is made');
+    const secret = CreatedShareLinkResponse.parse(made.body).path.slice('/s/'.length);
+    const reply = await fetch(`${one.api.base}/v1/shared/${secret}`, { headers: { accept: 'application/json' } });
+    assert.equal(reply.status, 200);
+    const item = SharedItem.parse(await reply.json());
+    assert.equal(item.kind, 'conversation');
+    return item as Extract<SharedItem, { kind: 'conversation' }>;
+  }
+
+  test('a PDF whose text has "# " lines and lines like a conversation\'s: the reading view, its passages, a share link and a pinned span read them as text', async () => {
+    // One line a page, so that each would be a block of its own if the text were read as Markdown.
+    const lines = [
+      '# Not a heading', 'The first invented page of a report.', '## Not a heading either',
+      '### Message 1 · user · Someone · time unknown', '> A line that looks quoted.', '### Message 2 · assistant · Else · time unknown',
+    ];
+    const { result } = await bringIn(one, 'markup.pdf', makePdf({ pages: lines.map(line => ({ lines: [line] })) }), { aiAllowed: true });
+    const view = await reading(result!.sourceId);
+    const text = view.revision.contentText;
+    assert.equal(text, lines.join('\n\n'), 'the text layer is the lines, a page each');
+    assert.equal(view.parts?.length, lines.length);
+
+    // The reading view: a document of plain paragraphs, each line shown whole, its "# " or "> " included.
+    assert.deepEqual([view.layout.kind, view.layout.format], ['document', 'plain']);
+    assert.deepEqual(shownBlocks(view.layout, text), lines.map(line => ['paragraph', line]));
+
+    // Its passages are the same blocks, and are cut the same way again when rebuilt (after a restore, from the map).
+    const passages = await passagesOf(view.revision.id);
+    assert.deepEqual(passages.map(([kind, words]) => [kind, words]), lines.map(line => ['paragraph', line]));
+    await one.api.db.orm.transaction(async tx => {
+      await tx.delete(sourcePassage).where(eq(sourcePassage.revisionId, view.revision.id));
+      await tx.delete(sourceIdentifier).where(eq(sourceIdentifier.revisionId, view.revision.id));
+      await tx.update(sourceRevision).set({ normalisedSha256: null }).where(eq(sourceRevision.id, view.revision.id));
+    });
+    const rebuilt = await backfillPassages(one.api.db.orm);
+    assert.equal(rebuilt.failed, 0);
+    assert.deepEqual(await passagesOf(view.revision.id), passages);
+
+    // A share link lays it out as the reading view does.
+    const item = await shared(result!.sourceId);
+    assert.equal(item.revision.contentText, text);
+    assert.deepEqual(item.layout, view.layout);
+
+    // A span pinned for Ask POII is sent as the Reader shows it: "# Not a heading", not "Not a heading".
+    const workspaceId = (await one.api.db.orm.select({ id: source.workspaceId }).from(source).where(eq(source.id, result!.sourceId)))[0]!.id;
+    const end = text.indexOf('The first invented page of a report.') + 'The first invented page of a report.'.length;
+    const pinned = await pinnedPassage(one.api.db.orm, workspaceId, { sourceId: result!.sourceId, revisionId: view.revision.id, startChar: 0, endChar: end }, { kind: 'source', sourceId: result!.sourceId });
+    assert.equal(pinned.readerText, '# Not a heading\n\nThe first invented page of a report.');
+  });
+
+  test('a Markdown source keeps its headings: in the reading view, its passages, a share link and a pinned span', async () => {
+    const content = '# A real heading\n\nA paragraph under it.\n\n## A second heading\n\nThe last paragraph.\n';
+    const made = await one.c.post('/v1/sources', { title: 'Markdown notes', kind: 'paste', content, mediaType: 'text/markdown' });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const view = await reading(made.body.id);
+    assert.equal('parts' in view, false, 'a text source carries no map');
+    assert.deepEqual(shownBlocks(view.layout, content), [
+      ['heading', 'A real heading'], ['paragraph', 'A paragraph under it.'], ['heading', 'A second heading'], ['paragraph', 'The last paragraph.'],
+    ]);
+    assert.deepEqual(view.layout.blocks.map(b => (b.type === 'heading' ? b.level : 0)), [1, 0, 2, 0]);
+    assert.deepEqual((await passagesOf(view.revision.id)).map(([kind, words]) => [kind, words]), [
+      ['heading', 'A real heading'], ['paragraph', 'A paragraph under it.'], ['heading', 'A second heading'], ['paragraph', 'The last paragraph.'],
+    ]);
+    assert.deepEqual((await shared(made.body.id)).layout, view.layout);
+    const workspaceId = (await one.api.db.orm.select({ id: source.workspaceId }).from(source).where(eq(source.id, made.body.id)))[0]!.id;
+    const end = content.indexOf('A paragraph under it.') + 'A paragraph under it.'.length;
+    const pinned = await pinnedPassage(one.api.db.orm, workspaceId, { sourceId: made.body.id, revisionId: view.revision.id, startChar: 0, endChar: end }, { kind: 'source', sourceId: made.body.id });
+    assert.equal(pinned.readerText, 'A real heading\n\nA paragraph under it.', 'the heading\'s "# " is layout');
   });
 
   test('a scan has every page and no text; a locked PDF has no parts; a text source has no map at all', async () => {

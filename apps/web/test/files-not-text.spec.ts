@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import type { FileBroughtIn, ReadingView } from '@poii/contracts';
 import { makePdf, NOT_READ } from '../../../packages/contracts/test/files/pdf-fixtures';
 import { bringInFile, READ_WAIT, tenPagePdf } from './files-api';
@@ -221,4 +221,82 @@ test('a scanned PDF says it was not read and how it can be found; its original d
     await expect(plain.getByTestId('file-state-tag')).toHaveText('Read');
     await expect(plain.getByTestId('file-part-heading')).toHaveText(['Page 1 of 2', 'Page 2 of 2']);
   });
+});
+
+/** Makes a share link on the Shared links page the owner is on (`/sharing?kind=…&target=…`), and returns it as shown (once). */
+async function makeShareLink(page: Page): Promise<string> {
+  await page.getByRole('button', { name: 'Make a link', exact: true }).click();
+  const shown = page.getByTestId('share-link');
+  await expect(shown).toBeVisible();
+  return shown.getByRole('textbox', { name: 'Share link' }).inputValue();
+}
+
+test('a PDF\'s "# " lines are text wherever it is laid out: the Reader, the offline copy and a share link; a Markdown source keeps its headings', async ({
+  page,
+  request,
+  browser,
+  baseURL,
+}) => {
+  // One line a page, so that each line would be a heading of its own if the text were read as Markdown, and the last
+  // two would make it a conversation if it were read as one.
+  const lines = [
+    `# Not a heading ${runId}`, 'The first invented page of a report.', `## Not a heading either ${runId}`,
+    '### Message 1 · user · Someone · time unknown', '### Message 2 · assistant · Else · time unknown',
+  ];
+  const job = await bringInFile(request, api, {
+    bytes: makePdf({ pages: lines.map(line => ({ lines: [line] })) }), fileName: 'markup.pdf', title: `Markup in a PDF ${runId}`,
+  });
+  expect(job.status, JSON.stringify(job.error)).toBe('succeeded');
+  const pdfId = (job.result as unknown as FileBroughtIn).sourceId;
+  const markdown = `# A real heading ${runId}\n\nA paragraph under it.\n\n## A second heading ${runId}\n\nThe last paragraph.\n`;
+  const made = await request.post(`${api}/v1/sources`, { data: { title: `Markdown notes ${runId}`, kind: 'paste', content: markdown, mediaType: 'text/markdown' } });
+  expect(made.status(), await made.text()).toBe(201);
+  const mdId = ((await made.json()) as { id: string }).id;
+
+  /** In `text`: a document, each "# " line of the PDF shown with its "# ", and no heading made of the PDF's words. */
+  const pdfAsText = async (text: Locator, where: string) => {
+    await expect(text, `${where}: a document, not a conversation`).toHaveAttribute('data-kind', 'document');
+    for (const line of lines) await expect(text, `${where}: "${line}" is shown with its "#"`).toContainText(line);
+    await expect(text.getByRole('heading', { name: /Not a heading/ }), `${where}: none of it is a heading`).toHaveCount(0);
+  };
+  /** In `text`: the Markdown source's headings are headings. */
+  const markdownHeadings = async (text: Locator, where: string) => {
+    await expect(text.getByRole('heading', { name: `A real heading ${runId}`, exact: true }), where).toBeVisible();
+    await expect(text.getByRole('heading', { name: `A second heading ${runId}`, exact: true }), where).toBeVisible();
+  };
+
+  // The Reader, part by part.
+  await page.goto(`/sources/${pdfId}/read`);
+  await expect(page.getByTestId('file-part-heading')).toHaveText(lines.map((_, i) => `Page ${i + 1} of ${lines.length}`));
+  await pdfAsText(page.getByTestId('reading-text'), 'the Reader');
+  await page.goto(`/sources/${mdId}/read`);
+  await markdownHeadings(page.getByTestId('reading-text'), 'the Reader of the Markdown source');
+
+  // The copy a device keeps for reading offline (ADR-0015 §10), as the server makes it.
+  await page.goto(`/offline/source/${pdfId}`);
+  await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `source:${pdfId}`);
+  await pdfAsText(page.getByTestId('offline-text'), 'the offline copy');
+  await page.goto(`/offline/source/${mdId}`);
+  await markdownHeadings(page.getByTestId('offline-text'), 'the offline copy of the Markdown source');
+
+  // A share link, read by a guest in a browser of their own.
+  const links: string[] = [];
+  for (const id of [pdfId, mdId]) {
+    await page.goto(`/sharing?kind=conversation&target=${id}`);
+    links.push(await makeShareLink(page));
+  }
+  // As an ordinary browser says it is: the test browser calls itself HeadlessChrome, which POII counts as a robot.
+  const guest = await browser.newContext({
+    baseURL, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  });
+  try {
+    const shared = await guest.newPage();
+    await shared.goto(links[0]!);
+    await expect(shared.getByTestId('shared-page')).toHaveAttribute('data-kind', 'conversation');
+    await pdfAsText(shared.getByTestId('shared-text'), 'the shared page');
+    await shared.goto(links[1]!);
+    await markdownHeadings(shared.getByTestId('shared-text'), 'the shared page of the Markdown source');
+  } finally {
+    await guest.close();
+  }
 });
