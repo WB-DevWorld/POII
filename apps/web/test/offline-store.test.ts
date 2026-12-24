@@ -9,8 +9,8 @@ import { isOfflinePage } from '../src/lib/offline';
 import { personKey } from '../src/lib/offline-person';
 import { SIGNED_OUT_CLEAR_SITE_DATA, SIGNED_OUT_HEADER_RULE } from '../src/lib/offline-sign-out';
 import {
-  checkRecord, checkSource, copyPath, decodeKept, encodeMeta, itemFromKey, itemHref, itemOfPath, keptMarks, locatorPrint, MAX_ITEMS, MAX_TEXT_CHARS,
-  parseCheckRequest, READING_CACHE, recordDerived, recordDigest, recordMeta, sourceMeta, whatWords, type CheckItem,
+  checkRecord, checkSource, copyPath, decodeKept, encodeMeta, itemFromKey, itemHref, itemOfPath, keptMarks, MAX_ITEMS, MAX_TEXT_CHARS, parseCheckRequest,
+  print64, READING_CACHE, recordDerived, recordDigest, recordMeta, sourceMeta, whatWords, type CheckItem,
 } from '../src/lib/offline-store';
 import { readerPassageHref, spanHref } from '../src/lib/offsets';
 import { pageMessage } from '../src/lib/service-worker';
@@ -175,25 +175,59 @@ test('a kept record is made again when a quoted passage moves or a file\'s passa
   assert.equal(checkRecord(item, at({ place: { kind: 'page', from: 5, to: 5 } })), 'changed', 'given its place');
   // Its characters are in the passage's link on the copy.
   assert.equal(checkRecord(item, at({ startChar: 1, endChar: 5 })), 'changed', 'other characters');
+  // The order passages come in, and the order of a place's fields, are not a change.
+  const two = detail({ evidence: [evidence(1), evidence(2, { locator: { ...evidence(2).locator, place: { kind: 'page', from: 5, to: 5 } } })] });
+  const twoMeta = recordMeta(two, PERSON, NOW);
+  if (!twoMeta.keep) throw new Error('not kept');
+  const twoItem: CheckItem = { item: twoMeta.item, digest: twoMeta.digest, records: twoMeta.records, sources: twoMeta.sources };
+  assert.equal(checkRecord(twoItem, { ...two, evidence: [...two.evidence].reverse() }), 'same');
+  const pageOf = (place: object) => ({ ...two, evidence: [two.evidence[0]!, { ...two.evidence[1]!, locator: { ...two.evidence[1]!.locator, place } }] }) as RecordDetail;
+  assert.equal(checkRecord(twoItem, pageOf({ to: 5, from: 5, kind: 'page' })), 'same');
+  assert.equal(checkRecord(twoItem, pageOf({ kind: 'page', from: 4, to: 5 })), 'changed', 'another page');
+  assert.equal(checkRecord(twoItem, pageOf({ kind: 'sheet', sheet: 'Prices', range: 'B2' })), 'changed', 'a sheet');
+  // One of two passages of the same source no longer there: the source is still quoted, so it is a change, not withheld.
+  assert.equal(checkRecord(twoItem, { ...two, evidence: [two.evidence[0]!, { ...two.evidence[1]!, available: false }] }), 'changed', 'availability');
+  // And what was always in it.
+  assert.equal(checkRecord(item, { ...record, title: 'Another title' }), 'changed');
+  assert.equal(checkRecord(item, { ...record, supersedes: { id: id(149), title: 'Older' } } as RecordDetail), 'changed');
+  assert.equal(checkRecord(item, { ...record, approvals: [{}] } as unknown as RecordDetail), 'changed');
 
-  // A print is short, and the same place prints the same whatever the order of its fields.
-  const page = { ...evidence(1).locator, place: { kind: 'page' as const, from: 5, to: 5 } };
-  assert.match(locatorPrint(page), /^[0-9a-f]{8}$/);
-  assert.equal(locatorPrint(page), locatorPrint({ ...page, place: { to: 5, from: 5, kind: 'page' as const } }));
-  assert.notEqual(locatorPrint(page), locatorPrint({ ...page, place: { kind: 'page', from: 4, to: 5 } }));
-  assert.notEqual(locatorPrint({ ...page, place: { kind: 'sheet', sheet: 'Prices', range: 'B2' } }), locatorPrint({ ...page, place: { kind: 'sheet', sheet: 'Prices', range: 'B3' } }));
-
-  // A copy kept before this digest named its passages is 'changed' once, never 'gone' or 'withheld': the worker makes
-  // it again (public/sw.js `reconcile`), and from then on it is the same.
+  // A copy kept with the digest of before (POII before this change: words joined by "|") is 'changed' once, never
+  // 'gone' or 'withheld': the worker makes it again (public/sw.js `reconcile`), and from then on it is the same.
   const earlier = [record.title, record.versionNo, '-', 0, ...record.evidence.map(e => `${e.id}.1`)].join('|');
-  assert.notEqual(earlier, recordDigest(record));
+  assert.match(recordDigest(record), /^[0-9a-f]{16}$/, 'a digest is 16 hex characters, never with a "|"');
   assert.equal(checkRecord({ ...item, digest: earlier }, record), 'changed');
+});
 
-  // A record quoting thousands of passages still fits a check request.
-  const many = detail({ evidence: Array.from({ length: 4000 }, (_, i) => evidence(1000 + i)) });
-  const big = recordDigest(many);
-  assert.ok(big.length < 200_000, `${big.length} characters`);
-  assert.ok(parseCheckRequest({ person: PERSON, items: [{ item: meta.item, digest: big, records: [], sources: [] }] }));
+test('a record digest has one length however many passages: a record of 10,000 passages is checked beside 19 other copies', () => {
+  const many = detail({ evidence: Array.from({ length: 10_000 }, (_, i) => evidence(1000 + i, { sourceId: id(20 + (i % 50)), originalSourceId: id(20 + (i % 50)) })) });
+  const big = recordMeta(many, PERSON, NOW);
+  if (!big.keep) throw new Error('not kept');
+  assert.equal(big.digest.length, recordDigest(detail()).length);
+  assert.equal(big.sources.length, 50);
+  const others: CheckItem[] = [];
+  for (let n = 0; n < 19; n++) {
+    const meta = n % 2 ? recordMeta(detail({ id: id(500 + n) }), PERSON, NOW) : sourceMeta(reading([summary(1)], { id: id(600 + n) }), [summary(1)], PERSON, NOW);
+    others.push(kept(meta));
+  }
+  const items: CheckItem[] = [{ item: big.item, digest: big.digest, records: big.records, sources: big.sources }, ...others];
+  assert.equal(items.length, MAX_ITEMS);
+  // As the worker sends it: JSON over the wire.
+  const parsed = parseCheckRequest(JSON.parse(JSON.stringify({ person: PERSON, items })));
+  assert.ok(parsed, 'the check request is accepted');
+  assert.deepEqual(parsed.items, items);
+  assert.equal(checkRecord(parsed.items[0]!, many), 'same');
+  const moved = { ...many, evidence: many.evidence.map((e, i) => (i === 9_999 ? { ...e, locator: { ...e.locator, startLine: 7, endLine: 7 } } : e)) };
+  assert.equal(checkRecord(parsed.items[0]!, moved), 'changed', 'one passage of 10,000 moved');
+});
+
+test('a print has 16 hex characters and tells texts apart', () => {
+  const prints = new Set<string>();
+  for (let n = 0; n < 5000; n++) prints.add(print64(`passage ${n}`));
+  assert.equal(prints.size, 5000);
+  for (const p of prints) assert.match(p, /^[0-9a-f]{16}$/);
+  assert.equal(print64(''), print64(''));
+  assert.notEqual(print64('ab'), print64('ba'));
 });
 
 test('a passage link on a record\'s copy has the path of its source\'s copy: offline it opens that copy, as the source\'s own address does', () => {
@@ -208,6 +242,11 @@ test('a passage link on a record\'s copy has the path of its source\'s copy: off
 test('a check request is the person and at most twice MAX_ITEMS well-formed items; anything else is refused', () => {
   const item = { item: `source:${SOURCE}`, digest: 'd', records: [id(101)], sources: [] };
   assert.deepEqual(parseCheckRequest({ person: PERSON, items: [item] }), { person: PERSON, items: [item] });
+  // A digest too long to compare (a record copy kept before digests had a fixed length) is checked as changed, and
+  // the other copies are checked as ever.
+  const long = { item: `record:${id(101)}`, digest: 'x'.repeat(200_001), records: [], sources: [SOURCE] };
+  assert.deepEqual(parseCheckRequest({ person: PERSON, items: [long, item] }), { person: PERSON, items: [{ ...long, digest: '' }, item] });
+  assert.equal(checkRecord({ ...long, digest: '' }, detail()), 'changed');
   for (const body of [
     null, 'x', {}, { person: 'nobody', items: [] }, { person: PERSON, items: 'x' }, { person: PERSON, items: Array(MAX_ITEMS * 2 + 1).fill(item) },
     { person: PERSON, items: [{ ...item, item: 'picture:x' }] }, { person: PERSON, items: [{ ...item, records: ['not-an-id'] }] },
