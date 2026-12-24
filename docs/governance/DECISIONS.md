@@ -32,8 +32,9 @@ Every decision record, and what became of it. The records in [docs/adr/](../adr/
 | [ADR-0024](../adr/0024-ask-poii-work-with-a-model.md) | Ask POII, "Work with a model" | [#285](https://github.com/WB-DevWorld/POII/pull/285) | Port and provider clients only |
 | [ADR-0025](../adr/0025-files-that-are-not-text.md) | Files that are not text | [#283](https://github.com/WB-DevWorld/POII/pull/283) | The locked-down reader only. No format yet |
 | [ADR-0026](../adr/0026-capture-from-connected-tools.md) | Saving chats from connected tools | [#305](https://github.com/WB-DevWorld/POII/pull/305) | Design only |
+| [ADR-0027](../adr/0027-features-beyond-release-one-off-by-default.md) | Features beyond release one are built now, each off by default; release one is accepted with all of them off | [#403](https://github.com/WB-DevWorld/POII/pull/403) | The rule only. The features are open pull requests |
 
-Records 0027 to 0029 exist only on open pull requests: extra features off by default ([#403](https://github.com/WB-DevWorld/POII/pull/403)), search by meaning ([#409](https://github.com/WB-DevWorld/POII/pull/409)), and meetings and past chats ([#415](https://github.com/WB-DevWorld/POII/pull/415)).
+Records 0028 and 0029 exist only on open pull requests: search by meaning ([#409](https://github.com/WB-DevWorld/POII/pull/409)), and meetings and past chats ([#415](https://github.com/WB-DevWorld/POII/pull/415)).
 
 ## The owner's decisions behind them
 

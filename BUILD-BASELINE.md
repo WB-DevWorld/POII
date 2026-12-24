@@ -1,6 +1,6 @@
 # BUILD-BASELINE — POII
 
-Version 1 · 2026-10-09 · Amended 2026-11-30 (ADR-0015) and 2026-12-06 (ADR-0023) · Status: active baseline for release one.
+Version 1 · 2026-10-09 · Amended 2026-11-30 (ADR-0015), 2026-12-06 (ADR-0023) and 2026-12-23 (ADR-0027) · Status: active baseline for release one.
 
 This file is the single baseline. Every agent (Claude Code, Codex, Cursor, ChatGPT) and every person works from it and from the ADRs in `docs/adr/`. Nobody keeps a parallel plan. Changes to this file go through a PR; see [the release policy](docs/release-policy.md) for which changes are gated.
 
@@ -50,6 +50,8 @@ Release one = M1 + M2 below, plus R1 (§4.4), which the owner added on 2026-11-3
 - **Memory, context and decisions together (N1):** each imported conversation's raw export kept byte for byte as an original; JSON files read as Read, Structure, Raw and Side by side; "Where you stopped" and "Since your last visit" on Home; a second Ask POII mode, "Work with a model"; files that are not text (PDF, office files) kept as originals with a derived text layer; and chats saved from connected tools as they happen, one tool at a time.
 
 Until the owner accepts release one, these stay out: automatic or background import of past chats, automatic ChatGPT sync (saving a chat from a tool the person connected, as it happens, is in since 2026-12-06; fetching past chats by itself is not), scheduled drift detection, organization administration, a separate KnowledgeMesh, research workflows (ResearchFlow's job), native mobile apps, offline changes and sync, billing, and recognition by meaning (AI). Also avoided until the core journey is in daily use: speculative services, generic frameworks, graph canvases, vector search.
+
+**Amended 2026-12-23 ([ADR-0027](docs/adr/0027-features-beyond-release-one-off-by-default.md)):** the features a competitor comparison found missing (connectors to work apps, meeting capture and import of past chats, search by meaning, team sign-in and administration, checking records again, group proposals and votes, a view of how records relate) may be built and merged before release one is accepted, each behind its own API setting that is off by default. With a setting off, its routes do not exist and no job of it runs. Release one is accepted, and launched, with all of them off; the exclusions above describe what release one is.
 
 Order (ADR-0015 §2): urgent fixes; the reading-first screens; the import library with files and folders; backups, monitoring and production; sharing; offline reading; spending controls and consent; Ask POII; the connector; acceptance. Since 2026-12-06 the New look and the memory items come before acceptance, in the order of ADR-0023 §10. "Built for many users, switched on later" applies to every new table and check.
 
