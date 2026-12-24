@@ -8,7 +8,7 @@ import {
   consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, howOf, leftOutWords, leftWordsAll, mayChooseTier, modelChoices,
   modelsLeftOut, offersTopModel, sentSinceDrawn, shortModelName,
   turnPageBefore, evidenceHref, evidenceParam, evidenceTurn,
-  formKeyOf, howChoice, howChoices, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
+  formKeyOf, howChoice, howChoices, itemName, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
   pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, scopeHref, sentHref, startingHow, taskOfMode, turnAnchor, turnParam,
   type HowContext,
 } from '../src/lib/ai-ask';
@@ -234,6 +234,21 @@ test('a citation names the source and revision, or the record and version, and o
   assert.equal(placeHref(record), `/records/${CHAT}`);
   assert.equal(placeName({ ...passage, available: false }), 'No longer available');
   assert.equal(placeHref({ ...passage, available: false }), null);
+});
+
+test('ADR-0025 §3: a cited passage of a file, and a turn\'s passage item, also name where it lies, in the Reader\'s words', () => {
+  const passage = {
+    recordId: null, recordVersionNo: null, sourceId: SOURCE, revisionId: REVISION, revisionNo: 1, startChar: 5, endChar: 30, title: 'Harbour report', available: true,
+  };
+  assert.equal(placeName({ ...passage, place: { kind: 'page', from: 3, to: 3 } }), 'Harbour report, revision 1, page 3');
+  assert.equal(placeName({ ...passage, place: { kind: 'page', from: 4, to: 5 } }), 'Harbour report, revision 1, pages 4 to 5');
+  assert.equal(placeName({ ...passage, place: { kind: 'sheet', sheet: 'Prices', range: 'B2:D9' } }), 'Harbour report, revision 1, sheet Prices, B2:D9');
+  assert.equal(placeName({ ...passage, place: { kind: 'slide', from: 7, to: 7, notes: true } }), 'Harbour report, revision 1, slide 7, notes');
+  assert.equal(placeName({ ...passage, place: { kind: 'paragraph', from: 12, to: 12, heading: 'Pricing' } }), "Harbour report, revision 1, paragraph 12, under 'Pricing'");
+  const item = { ...passage, key: 'M2', kind: 'passage' as const, label: 'source' as const, place: { kind: 'page' as const, from: 3, to: 3 } };
+  assert.equal(itemName(item), 'Harbour report, revision 1, page 3');
+  // Once gone, nothing of where it was.
+  assert.equal(placeName({ ...passage, available: false, place: { kind: 'page', from: 3, to: 3 } }), 'No longer available');
 });
 
 const counts = (over: Partial<ChatTurnView['counts']> = {}): ChatTurnView['counts'] => ({
