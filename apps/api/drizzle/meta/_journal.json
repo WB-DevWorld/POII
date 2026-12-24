@@ -239,6 +239,13 @@
       "when": 1798153550852,
       "tag": "0033_audit_event_time",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798153613906,
+      "tag": "0034_admin_role",
+      "breakpoints": true
     }
   ]
 }

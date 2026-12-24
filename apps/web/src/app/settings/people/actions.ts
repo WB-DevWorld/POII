@@ -29,7 +29,7 @@ function peopleProblem(problem: Problem): Problem {
           'Invitations need POII’s own sign-in, where each person has a login and a password. This POII runs without sign-in, so it has one person: you.',
       };
     case 'role_not_allowed':
-      return { ...problem, message: 'Only the owner invites and removes people.' };
+      return { ...problem, message: 'Your role does not allow this. Only the owner can remove an admin.' };
     case 'invitation_used':
       return { ...problem, message: 'That link has been used: the person has joined. To take their access away, remove them below.' };
     case 'owner_cannot_be_removed':

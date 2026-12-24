@@ -153,6 +153,8 @@ jobs:
           POII_CAPTURE_ENABLED: "true"
           # ADR-0016 §4: the audit log too (audit-log.signin.spec.ts).
           POII_AUDIT_LOG_ENABLED: "true"
+          # ADR-0016 Amendment 1, part B: and team admin (team-admin.signin.spec.ts).
+          POII_TEAM_ADMIN_ENABLED: "true"
           DATABASE_URL: postgres://poii:test-only-password@127.0.0.1:5432/poii_e2e_signin
           SMOKE_API_PORT: "3101"
           SMOKE_WEB_PORT: "3100"

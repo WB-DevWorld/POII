@@ -146,6 +146,16 @@ export const peopleNav: NavItem = {
   needs: 'manage_people',
 };
 
+/** Team admin (ADR-0016 Amendment 1): `manage_roles` (the owner, an admin), which /v1/me offers only while it is on. */
+export const teamNav: NavItem = {
+  href: '/settings/team',
+  label: 'Team admin',
+  short: 'Team',
+  icon: 'people',
+  current: section('/settings/team'),
+  needs: 'manage_roles',
+};
+
 /** The audit log (ADR-0016 §4): `view_audit` (the owner), which /v1/me offers only while POII_AUDIT_LOG_ENABLED=true. */
 export const auditNav: NavItem = {
   href: '/settings/audit',
