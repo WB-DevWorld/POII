@@ -4,15 +4,17 @@
 // (ADR-0021 §8) the cost of organising, and (ADR-0021 §2) the count of sources with passages not organised yet.
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Req, Res } from '@nestjs/common';
 import {
-  AiCapChangeRequest, AiConsentGrantRequest, AiExecuteRequest, AiPreviewRequest, AiRunRequest, OrganisePendingQuery, type AiCapsResponse,
+  AiCapChangeRequest, AiConsentGrantRequest, AiExecuteRequest, AiPreviewRequest, AiRunRequest, AiSetupQuery, ListFoldersQuery, OrganisePendingQuery,
+  type AiCapsResponse, type AiSetupResponse,
   type AiConsentDetail, type AiConsentsResponse, type AiConsentView, type AiExecuteResponse, type AiPreviewResponse, type AiSentView,
   type AiOrganiseCostResponse, type AiStatusResponse, type AiUsageResponse, type MyAiAllowanceResponse, type OrganisePending,
   type OrganiseRunEstimate, type OrganiseRunStarted,
 } from '@poii/contracts';
-import { requireCapability } from '../../authorization/authorization.js';
+import { can, requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, headerValue, type PoiiRequest, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
+import { OrganiseService } from '../organise/organise.service.js';
 import { AiAllowanceService } from '../people/ai-allowance.service.js';
 import { AiCapsService, CapPasswordRateLimited } from './ai-caps.service.js';
 import { AiConsentService } from './ai-consent.service.js';
@@ -27,12 +29,31 @@ export class AiController {
     @Inject(AiConsentService) private readonly consents: AiConsentService,
     @Inject(AiAllowanceService) private readonly allowance: AiAllowanceService,
     @Inject(OrganiseRunService) private readonly runs: OrganiseRunService,
+    @Inject(OrganiseService) private readonly organise: OrganiseService,
   ) {}
 
   @Get('status')
   status(@Ctx() ctx: RequestContext): Promise<AiStatusResponse> {
     requireCapability(ctx.actor, 'read');
     return this.ai.status(ctx);
+  }
+
+  /**
+   * What a page that asks with AI needs, in one call (AiSetupResponse): the status, the caller's consents and, asked for,
+   * the projects and folders. Every part is null with AI off or without `ai_execute`; it never refuses a reader.
+   */
+  @Get('setup')
+  async setup(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<AiSetupResponse> {
+    requireCapability(ctx.actor, 'read');
+    const { include } = parse(AiSetupQuery, query);
+    if (!this.ai.enabled || !can(ctx.actor, 'ai_execute')) return { status: null, consents: null, folders: null };
+    const [status, consents, folders, projects] = await Promise.all([
+      this.ai.status(ctx),
+      this.consents.list(ctx),
+      include ? this.organise.listAllFolders(ctx, parse(ListFoldersQuery, {})) : null,
+      include ? this.organise.listProjects(ctx) : null,
+    ]);
+    return { status, consents, folders: folders && projects ? { ...folders, projects } : null };
   }
 
   /** ADR-0015 §11: every cap in force, stored or from the settings. Answers with AI off too. */
