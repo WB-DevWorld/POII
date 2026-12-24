@@ -168,7 +168,7 @@ export class JobRunner implements OnModuleDestroy {
     if (!who || !where || who.workspaceId !== where.id) throw new JobFailed('actor_gone', 'The person or token that asked for this job no longer exists');
     if (who.revokedAt) throw new JobFailed('actor_revoked', 'The access that asked for this job was revoked');
     // ADR-0016: a person's membership is checked again, as on every request; a removed person's jobs stop.
-    const acting = await withMembership(this.db.orm, who, where.id).catch((error: unknown) => {
+    const acting = await withMembership(this.db.orm, who, where.id, this.settings.teamAdmin).catch((error: unknown) => {
       if (error instanceof AppError) throw new JobFailed(error.code, 'The person who asked for this job is no longer a member of this workspace');
       throw error;
     });

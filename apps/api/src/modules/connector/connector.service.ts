@@ -387,7 +387,7 @@ export class ConnectorService {
     // The person who allowed the connection must still be an active member who may allow connections.
     let personActor;
     try {
-      personActor = await withMembership(this.db.orm, found.person, found.grant.workspaceId);
+      personActor = await withMembership(this.db.orm, found.person, found.grant.workspaceId, this.settings.teamAdmin);
     } catch {
       throw new ConnectorUnauthorized('invalid_token', 'The person who connected this assistant is no longer a member');
     }

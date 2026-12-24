@@ -87,6 +87,7 @@ export const PAGE_ROUTES = [
   '/settings/audit',
   '/settings/connector',
   '/settings/people',
+  '/settings/team',
   '/sharing',
   '/sharing/[id]',
   '/sources',

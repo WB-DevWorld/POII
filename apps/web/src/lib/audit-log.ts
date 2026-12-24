@@ -21,6 +21,7 @@ const ACTION_WORDS: Record<string, string> = {
   'identity.credential_reattached': 'Sign-in attached to the owner again',
   'identity.owner_password_bootstrapped': 'Owner password set up',
   'member.role_set': 'Role set',
+  'member.sessions_ended': 'Signed out everywhere by an admin or the owner',
   'workspace.backup': 'Backup made',
 };
 

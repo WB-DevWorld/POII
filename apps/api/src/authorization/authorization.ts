@@ -34,22 +34,31 @@ export type Capability =
   // approver only when the owner's AI allowance for them is on and allows the top tier.
   | 'ai_top_tier'
   // ADR-0016 §4: read and export the audit log (modules/identity/audit-log), only while POII_AUDIT_LOG_ENABLED=true. Owner only for now.
-  | 'view_audit';
+  | 'view_audit'
+  // ADR-0016 Amendment 1, part B, only while POII_TEAM_ADMIN_ENABLED=true. manage_roles: change a person's role, end their
+  // sign-ins and see the Team admin page (the owner, an admin). manage_admins: the same for an admin, and making or
+  // removing one (the owner alone), so an admin never makes, changes or removes another.
+  | 'manage_roles' | 'manage_admins';
 export const capabilities: readonly Capability[] = [
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
   'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'ai_top_tier',
-  'view_audit',
+  'view_audit', 'manage_roles', 'manage_admins',
 ];
 
 /**
- * Release one's roles (ADR-0016 §4). Admin and contributor are designed but off: adding one is a value of the
- * `member_role` enum and a line in ROLE_CAPABILITIES and ROLE_AUTHORITY.
+ * The roles (ADR-0016 §4). Admin counts only while POII_TEAM_ADMIN_ENABLED=true: otherwise common/membership.ts gives a
+ * stored admin the approver's role. Contributor is designed but off: adding it is a value of the `member_role` enum and a
+ * line in ROLE_CAPABILITIES and ROLE_AUTHORITY.
  */
-export type MemberRole = 'owner' | 'approver' | 'viewer';
-export const memberRoles: readonly MemberRole[] = ['owner', 'approver', 'viewer'];
+export type MemberRole = 'owner' | 'admin' | 'approver' | 'viewer';
+export const memberRoles: readonly MemberRole[] = ['owner', 'admin', 'approver', 'viewer'];
 
 const ROLE_CAPABILITIES: Record<MemberRole, ReadonlySet<Capability>> = {
   owner: new Set(capabilities),
+  // ADR-0016 Amendment 1, part B: an approver who also runs the team: people, invitations, roles (not an admin's), the
+  // audit log, everyone's jobs and the organising rules. No delete, tokens, caps, AI, connectors, share links, backup or
+  // restore: those stay the owner's.
+  admin: new Set<Capability>(['read', 'propose', 'confirm', 'manage_people', 'manage_roles', 'view_audit', 'oversee_work', 'manage_organising']),
   // Read; propose; confirm, reject and replace records, and confirm or reject label and link suggestions. No delete,
   // caps, tokens, settings, backup, restore, people, rules, label merges or archiving, share links, or anyone else's
   // jobs, uploads and import batches. AI only through the owner's allowance (APPROVER_AI below), never from the role.
@@ -73,8 +82,8 @@ export interface AiAllowanceGrant {
   topTier: boolean;
 }
 
-/** The authority an approval carries (ADR-0005): the owner's own, or delegated to an approver. */
-const ROLE_AUTHORITY: Record<MemberRole, 'owner' | 'delegated' | null> = { owner: 'owner', approver: 'delegated', viewer: null };
+/** The authority an approval carries (ADR-0005): the owner's own, or delegated to an admin or an approver. */
+const ROLE_AUTHORITY: Record<MemberRole, 'owner' | 'delegated' | null> = { owner: 'owner', admin: 'delegated', approver: 'delegated', viewer: null };
 
 /** Owner-token scopes. `propose` implies `read`. */
 export type TokenScope = 'read' | 'propose';

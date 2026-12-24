@@ -168,6 +168,10 @@ export const authorityTerms: Vocabulary<Authority> = {
 /** A person's role in the workspace (ADR-0016): fixed when they join; to change it, remove them and invite them again. */
 export const memberRoleTerms: Vocabulary<MemberRole> = {
   owner: { label: 'Owner', meaning: 'Can do everything, including inviting and removing people. There is one owner, who cannot be removed.' },
+  admin: {
+    label: 'Admin',
+    meaning: 'Does what an approver does and runs the team: invites and removes people, changes roles and reads the audit log. Cannot delete, back up, share links, use AI or change limits, and cannot make or change another admin.',
+  },
   approver: {
     label: 'Approver',
     meaning: 'Reads everything, adds sources and records, and confirms or rejects them. Their confirmations are recorded as delegated and name them. Uses AI only when the owner allows it.',
