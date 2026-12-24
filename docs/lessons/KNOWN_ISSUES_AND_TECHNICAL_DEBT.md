@@ -29,7 +29,7 @@ Numbers are kept when an item is closed. Closed items move to the end with the c
 
 | | Issue | What is known | Evidence | Suggested next step |
 | --- | --- | --- | --- | --- |
-| <a id="ki-12"></a>KI-12 | What deletion leaves behind | Earlier exports and stored replies can still hold deleted text. | [#83](https://github.com/WB-DevWorld/POII/pull/83), [release-one-status.md](../release-one-status.md) | Decide: remove, expire or keep, and say so on screen |
+| <a id="ki-12"></a>KI-12 | What deletion leaves behind | Earlier exports and stored replies can still hold deleted text. `GET /v1/deletions/reach`, off by default, lists the exports and chat answers. | [#83](https://github.com/WB-DevWorld/POII/pull/83), [release-one-status.md](../release-one-status.md) | Decide: remove, expire or keep, and say so on screen |
 | <a id="ki-13"></a>KI-13 | One rule of the change policy | A hardening point. The detail is held privately until it is settled. | [Open points](../security/SECURITY_AND_PRIVACY.md#open-points) | Decide, then update the policy |
 | <a id="ki-14"></a>KI-14 | How deploy records are classed | Recording a manifest is a gated change and makes the next promotion wait. | [#391](https://github.com/WB-DevWorld/POII/pull/391), [ADR-0013](../adr/0013-production-promotion-mechanics.md) | Let the workflow store them, or give them a class of their own |
 | <a id="ki-15"></a>KI-15 | One step of the web image build | A hardening point, not a leaked secret. The detail is held privately until it is settled. | [Open points](../security/SECURITY_AND_PRIVACY.md#open-points) | Accept it in writing, or change the build |

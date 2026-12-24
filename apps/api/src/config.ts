@@ -62,6 +62,8 @@ export interface Settings {
    * POII_RULED_OUT_ENABLED=true; while off, the route does not exist (404) and the tool is not offered.
    */
   ruledOutEnabled: boolean;
+  /** ADR-0027, KI-12: the list of what a deletion could not reach. */
+  deletionReachEnabled: boolean;
   /** ADR-0027: a rejection may say what would reopen it. */
   reopenWhenEnabled: boolean;
   /** ADR-0027: a time may say how exact it is. */
@@ -151,6 +153,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
     capture: captureSettings(env), // ADR-0026, read in auth/settings.ts
     ruledOutEnabled: flagSetting(env, 'POII_RULED_OUT_ENABLED'),
+    deletionReachEnabled: flagSetting(env, 'POII_DELETION_REACH_ENABLED'),
     reopenWhenEnabled: flagSetting(env, 'POII_REOPEN_WHEN_ENABLED'),
     datePrecisionEnabled: flagSetting(env, 'POII_DATE_PRECISION_ENABLED'),
     deletionsListEnabled: flagSetting(env, 'POII_DELETIONS_LIST_ENABLED'),

@@ -85,6 +85,12 @@ Off by default: while off, its routes answer 404 ([ADR-0026](../adr/0026-capture
 | `POII_CAPTURE_MAX_CHAT_CHARS` | 5000000 | Yes | Saving a chat stops here |
 | `POII_CAPTURE_RATE_LIMIT_PER_MINUTE` | 120 | Yes | Requests from one connection |
 
+## What a deletion could not reach
+
+| Setting | Default | On the server | Meaning |
+| --- | --- | --- | --- |
+| `POII_DELETION_REACH_ENABLED` | `false` | Yes | `GET /v1/deletions/reach` exists for whoever may delete ([API](../api.md)). It lists and removes nothing |
+
 ## Two optional fields of a record
 
 | Setting | Default | On the server | Meaning |
