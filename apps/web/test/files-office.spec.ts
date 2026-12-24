@@ -1,6 +1,7 @@
 import type { Browser, Page } from '@playwright/test';
 import type { FileBroughtIn, ReadingView } from '@poii/contracts';
 import { aRun, docx, pptx, shape, WORD_STYLES, wordWithMacrosFixture, xc, xlsx, xrow } from '../../api/test/office-fixtures';
+import { kb, READING_HTML_BUDGET_BYTES } from '../scripts/page-weight';
 import { bringInFile, READ_WAIT } from './files-api';
 import { expectNoSeriousAxeFindings, expectSoundLayout, openScreen, sizeOptions, type ScreenSize } from './screens';
 import { expect, test } from './security-guard';
@@ -252,4 +253,32 @@ test('axe finds nothing serious on the three Readers', async ({ page }, testInfo
     await openScreen(page, reader.path, reader.name);
     await expectNoSeriousAxeFindings(page, reader.name, testInfo);
   }
+});
+
+test("a big sheet is paged so that each page of the Reader keeps to the reading view's HTML budget (ADR-0015 Targets)", async ({ request }) => {
+  const letters = Array.from({ length: 12 }, (_, i) => String.fromCharCode(65 + i));
+  const sheets = [
+    { name: 'Dense', rows: Array.from({ length: 400 }, (_, r) => xrow(r + 1, ...letters.map(c => inline(`${c}${r + 1}`, `${c}${r + 1}`)))).join('') },
+    // Two filled cells a row, 49 columns apart: the table draws every empty cell between them.
+    { name: 'Sparse', rows: Array.from({ length: 200 }, (_, r) => xrow(r + 1, inline(`A${r + 1}`, `Plot ${r + 1}`), inline(`AX${r + 1}`, 'paid'))).join('') },
+    // Rows that each reach further right than the one above, so the table widens as the page fills.
+    { name: 'Stairs', rows: Array.from({ length: 200 }, (_, r) => xrow(r + 1, inline(`${letters[r % 12]}${r + 1}`, 'one step'))).join('') },
+    { name: 'Words', rows: Array.from({ length: 200 }, (_, r) => xrow(r + 1, inline(`A${r + 1}`, 'The society\u2019s \u201cnorth\u201d hedge &amp; path. '.repeat(12)))).join('') },
+  ];
+  const job = await bringInFile(request, api, { bytes: xlsx({ sheets }), fileName: `big-sheets-${runId}.xlsx`, mediaType: TYPE.xlsx, title: `Big sheets ${runId}` });
+  expect(job.status, JSON.stringify(job.error)).toBe('succeeded');
+  const id = (job.result as unknown as FileBroughtIn).sourceId;
+  const over: string[] = [];
+  const sizes: string[] = [];
+  let pages = 1;
+  for (let n = 1; n <= pages; n++) {
+    const html = await (await request.get(`/sources/${id}/read?page=${n}`)).text();
+    pages = Math.max(pages, ...[...html.matchAll(/[?&](?:amp;)?page=(\d+)/g)].map(m => Number(m[1])));
+    const line = `page ${n}: ${kb(Buffer.byteLength(html))} KB`;
+    sizes.push(line);
+    if (Buffer.byteLength(html) > READING_HTML_BUDGET_BYTES) over.push(line);
+  }
+  console.log(sizes.join('; '));
+  expect(pages, 'the sheets run over several pages').toBeGreaterThan(4);
+  expect(over).toEqual([]);
 });
