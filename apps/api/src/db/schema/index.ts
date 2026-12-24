@@ -108,7 +108,7 @@ export const sourceRevision = pgTable('source_revision', {
    */
   normalisedSha256: text('normalised_sha256'),
   /**
-   * A revision whose text was made from held bytes (migration 0024). One shape for every such revision: the raw export
+   * A revision whose text was made from held bytes (migration 0025). One shape for every such revision: the raw export
    * of an imported conversation (ADR-0023 §8), and later a file that is not text (PDF, office files). All null for a
    * revision that is its own original (a paste, a text upload, a chat). The original: SHA-256 (hex) of the held bytes,
    * their size and their media type; `storage_key` says where they are. `content_sha256`, `byte_length` and

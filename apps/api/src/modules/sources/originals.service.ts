@@ -1,4 +1,4 @@
-// A revision whose text was made from held bytes (migration 0024): the original is kept byte for byte in the storage
+// A revision whose text was made from held bytes (migration 0025): the original is kept byte for byte in the storage
 // port and named on the revision (its SHA-256, size and media type), with how the text was made from it.
 //
 // ADR-0023 §8 is the first of these: the raw export of an imported conversation. Its bytes are written here by the
