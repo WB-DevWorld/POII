@@ -80,6 +80,7 @@ export const PAGE_ROUTES = [
   '/records/[id]',
   '/records/[id]/supersede',
   '/reviews',
+  '/related',
   '/rules',
   '/search',
   '/settings',
