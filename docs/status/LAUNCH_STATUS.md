@@ -1,8 +1,8 @@
 # POII launch status
 
-**Last update: 2026-12-24 10:04 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-24 10:14 UTC.** Launch day: 26 December 2026.
 
-The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
+The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
 ## Readiness: not ready
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `c6d5c75`; `main` is ahead of it, at `ac0db5d`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 10:04 UTC |
+| Staging serves `c6d5c75`; `main` is ahead of it, at `ac0db5d`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 10:14 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). Not on staging yet: the full checks of `ac0db5d` are running | GitHub |
@@ -44,7 +44,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 24 December 10:04 UTC |
+| Pull request | State at 24 December 10:14 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI; #391 staging release manifests | Every check passes and the owner approved them on GitHub; ready to merge |
 | #392 dependency updates | `verify` passes; gated, **waits for the owner's review on GitHub** |
@@ -121,7 +121,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-24 07:19 UTC: no change in POII's pull requests; the merging machine is still offline. AccessLobby plans no more staging installs before 18:00 UTC. No other team has started a production release. Issue 343 has no answer yet. Staging healthy.
 - 2026-12-24 07:34 UTC: no other team has started a production release; all of them still wait for the owner. No change in POII's pull requests; the merging machine is still offline. Forty-third cross-team review, nothing needs work in POII; issue 343 has no answer yet. Staging healthy.
 - 2026-12-24 07:49 UTC: no change in POII's pull requests; the merging machine is still offline. No other team has started a production release. Issue 343 has no answer yet. Staging healthy.
 - 2026-12-24 08:04 UTC: no other team has started a production release; all of them still wait for the owner. No change in POII's pull requests; the merging machine is still offline. Forty-fourth cross-team review, nothing needs work in POII; issue 343 has no answer yet. Staging healthy.
@@ -133,3 +132,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-24 09:34 UTC: #398, #420 and #405 are merged too, so a group of five is waiting for its full checks on main and then staging. Staging still serves the version before them and is healthy. No other team has started a production release. Forty-seventh cross-team review, nothing needs work in POII; issue 343 has no answer yet.
 - 2026-12-24 09:49 UTC: Medusa's production update started at 09:34 UTC on the owner's approval; it runs from another Dokploy, so POII does not pause. POII's group of five merges is still in its full checks on main; staging serves the version before them and is healthy. Issue 343 has no answer yet.
 - 2026-12-24 10:04 UTC: Medusa reports its production update finished (09:49 UTC) and tested; Matlao's release and ERPNext's update still wait for the owner. #401, #404 and #408 are brought up to date and in their checks, and #421 is ready. The group of five is still in its full checks on main; staging serves the version before them and is healthy. Forty-eighth cross-team review, nothing needs work in POII.
+- 2026-12-24 10:14 UTC: this record is now also kept as an identical copy in the owner's local POII folder. Staging healthy.
