@@ -10,6 +10,10 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@types/node@24.19.2'
 overrides:
+  # ADR-0025 §8: PDF.js is used for text only and never draws, so its one optional dependency, a native canvas add-on,
+  # is never installed (the API image already leaves optional dependencies out, and the reading child may load no
+  # native add-on).
+  'pdfjs-dist>@napi-rs/canvas': '-'
   # GHSA-67mh-4wv8-2f99: drizzle-kit 0.31 still declares the deprecated @esbuild-kit loader, which pins esbuild ~0.18.20.
   # Remove when drizzle-kit no longer depends on @esbuild-kit (1.0 does not).
   '@esbuild-kit/core-utils>esbuild': 0.25.12
