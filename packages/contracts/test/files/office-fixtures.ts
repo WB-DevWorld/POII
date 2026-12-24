@@ -375,6 +375,189 @@ export const SLIDES_FIXTURE_PARTS = [
 ] as const;
 
 // ---------------------------------------------------------------------------------------------------------------
+// Excel
+
+export const S_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const SHEET_TYPES = {
+  worksheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml',
+  chartsheet: 'application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml',
+  sharedStrings: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml',
+  styles: 'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml',
+} as const;
+
+export interface SheetSpec {
+  name: string;
+  /** The inside of sheetData. A sheet with no `rows` is a chart sheet. */
+  rows?: string;
+  state?: 'hidden' | 'veryHidden';
+  /** What follows sheetData in the worksheet (a headerFooter, …). */
+  after?: string;
+}
+
+export interface XlsxOptions {
+  sheets: SheetSpec[];
+  /** The inside of each si of the shared strings part; no part when absent. */
+  sharedStrings?: string[];
+  /** The inside of styleSheet; no part when absent. */
+  styles?: string;
+  date1904?: boolean;
+  mainType?: string;
+  /** More entries, as they are, after the usual ones. */
+  extra?: ZipEntry[];
+  overrides?: Record<string, string>;
+  /** Changes to an entry by name (a declared size, another body), for hostile files. */
+  entryChanges?: Record<string, Partial<ZipEntry>>;
+}
+
+const escapeAttr = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+export function xlsx(options: XlsxOptions): Buffer {
+  const overrides: Record<string, string> = { '/xl/workbook.xml': options.mainType ?? TYPES.xlsx, ...options.overrides };
+  const entries: ZipEntry[] = [];
+  const add = (name: string, data: string | Uint8Array) => entries.push({ name, data, deflate: true });
+  const workbookRels: Rel[] = [];
+  const list: string[] = [];
+  let worksheets = 0;
+  let chartsheets = 0;
+  options.sheets.forEach((sheet, i) => {
+    const id = `rId${i + 1}`;
+    const state = sheet.state ? ` state="${sheet.state}"` : '';
+    list.push(`<sheet name="${escapeAttr(sheet.name)}" sheetId="${i + 1}"${state} r:id="${id}"/>`);
+    if (sheet.rows === undefined) {
+      const name = `chartsheets/sheet${++chartsheets}.xml`;
+      overrides[`/xl/${name}`] = SHEET_TYPES.chartsheet;
+      // Stored with a compression method nobody reads: opening a chart sheet would fail the whole file as damaged.
+      entries.push({ name: `xl/${name}`, data: '<chartsheet/>', method: 99 });
+      workbookRels.push({ id, type: 'chartsheet', target: name });
+      return;
+    }
+    const name = `worksheets/sheet${++worksheets}.xml`;
+    overrides[`/xl/${name}`] = SHEET_TYPES.worksheet;
+    add(`xl/${name}`, `${XML_HEAD}<worksheet xmlns="${S_NS}" xmlns:r="${OFFICE_RELS}"><sheetData>${sheet.rows}</sheetData>${sheet.after ?? ''}</worksheet>`);
+    workbookRels.push({ id, type: 'worksheet', target: name });
+  });
+  if (options.sharedStrings) {
+    const items = options.sharedStrings.map(si => `<si>${si}</si>`).join('');
+    add('xl/sharedStrings.xml', `${XML_HEAD}<sst xmlns="${S_NS}" count="${options.sharedStrings.length}" uniqueCount="${options.sharedStrings.length}">${items}</sst>`);
+    overrides['/xl/sharedStrings.xml'] = SHEET_TYPES.sharedStrings;
+    workbookRels.push({ id: 'rId100', type: 'sharedStrings', target: 'sharedStrings.xml' });
+  }
+  if (options.styles !== undefined) {
+    add('xl/styles.xml', `${XML_HEAD}<styleSheet xmlns="${S_NS}">${options.styles}</styleSheet>`);
+    overrides['/xl/styles.xml'] = SHEET_TYPES.styles;
+    workbookRels.push({ id: 'rId101', type: 'styles', target: 'styles.xml' });
+  }
+  const workbook =
+    `${XML_HEAD}<workbook xmlns="${S_NS}" xmlns:r="${OFFICE_RELS}">` +
+    `<workbookPr${options.date1904 ? ' date1904="1"' : ''}/><sheets>${list.join('')}</sheets></workbook>`;
+  const all: ZipEntry[] = [
+    { name: '[Content_Types].xml', data: contentTypesXml(overrides, { png: 'image/png' }), deflate: true },
+    { name: '_rels/.rels', data: relsXml([{ id: 'rId1', type: 'officeDocument', target: 'xl/workbook.xml' }]), deflate: true },
+    { name: 'xl/workbook.xml', data: workbook, deflate: true },
+    { name: 'xl/_rels/workbook.xml.rels', data: relsXml(workbookRels), deflate: true },
+    ...entries,
+    ...(options.extra ?? []),
+  ];
+  return makeZip(all.map(entry => ({ ...entry, ...options.entryChanges?.[entry.name] })));
+}
+
+/** A cell: `value` goes in v (or is, for an inline string); `attrs` as written ('t="s"', 's="1"'). */
+export const xc = (ref: string, value: string | null, attrs = '', formula?: string) =>
+  `<c r="${ref}"${attrs ? ` ${attrs}` : ''}>${formula === undefined ? '' : `<f>${formula}</f>`}${
+    value === null ? '' : attrs.includes('inlineStr') ? `<is><t>${value}</t></is>` : `<v>${value}</v>`
+  }</c>`;
+export const xrow = (r: number | null, ...cells: string[]) => `<row${r === null ? '' : ` r="${r}"`}>${cells.join('')}</row>`;
+
+/**
+ * Number formats: style 1 is the built-in date format 14, style 2 a date and time of the file's own, style 3 a number
+ * with a quoted "days" (no date). The cell style list comes after a list of base styles whose first one is a date:
+ * only the cell styles count.
+ */
+export const WORKBOOK_STYLES =
+  '<numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy-mm-dd hh:mm"/><numFmt numFmtId="165" formatCode="0&quot; days&quot;"/></numFmts>' +
+  '<cellStyleXfs count="1"><xf numFmtId="14"/></cellStyleXfs>' +
+  '<cellXfs count="4"><xf numFmtId="0" xfId="0"/><xf numFmtId="14" xfId="0" applyNumberFormat="1"/>' +
+  '<xf numFmtId="164" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" xfId="0" applyNumberFormat="1"/></cellXfs>';
+
+/** The Excel fixture: the society's plot prices, a hidden rota, an empty sheet and a chart sheet. */
+export function workbookFixture(): Buffer {
+  const s = (ref: string, index: number) => xc(ref, String(index), 't="s"');
+  const prices = [
+    xrow(1, s('A1', 0), s('B1', 1), s('C1', 2), s('D1', 3)),
+    xrow(2, s('A2', 4), xc('B2', '10'), xc('C2', '4.5'), xc('D2', '46082', 's="1"')),
+    xrow(3, s('A3', 5), xc('B3', '12.5'), xc('C3', '6'), xc('D3', '46083.5', 's="2"')),
+    // A formula Excel never worked out, and an empty cell with a style.
+    xrow(4, s('A4', 6), xc('B4', '8'), xc('C4', null, '', 'B4*0.5'), xc('D4', null, 's="1"')),
+    xrow(6, xc('B6', 'shared shed', 't="inlineStr"'), xc('D6', '1', 't="b"')),
+    xrow(7, s('A7', 7), xc('C7', '10.5', '', 'SUM(C2:C4)')),
+    xrow(8, xc('A8', '#DIV/0!', 't="e"', '1/0'), xc('B8', 'ok', 't="str"', '"o"&amp;"k"')),
+    xrow(9, s('B9', 8), xc('C9', '3', 's="3"'), s('D9', 9)),
+    xrow(10, s('A10', 10)),
+    // A row and cells written without their references: they follow the ones before.
+    xrow(null, '<c t="s"><v>4</v></c>', '<c><v>2</v></c>'),
+  ].join('');
+  const rota = [xrow(1, xc('A1', 'Watering rota', 't="inlineStr"')), xrow(2, xc('A2', 'Monday', 't="inlineStr"'), xc('B2', 'Plot A', 't="inlineStr"'))].join('');
+  return xlsx({
+    sheets: [
+      { name: 'Prices', rows: prices },
+      { name: 'Rota', rows: rota, state: 'hidden' },
+      { name: 'Empty', rows: xrow(1, xc('A1', null, 's="1"')), after: '<headerFooter><oddHeader>&amp;CAllotment society</oddHeader></headerFooter>' },
+      { name: 'Chart' },
+    ],
+    sharedStrings: [
+      '<t>Plot</t>',
+      '<t>Size (m²)</t>',
+      '<t>Price</t>',
+      '<t>Paid on</t>',
+      '<t>A</t>',
+      '<t>B</t>',
+      '<t>C</t>',
+      '<t>Total</t>',
+      // Rich text with a line break written as Excel writes it, and a phonetic guide that is not read.
+      '<r><t>Line one</t></r><r><rPr><b/></rPr><t xml:space="preserve">_x000D_\nline two</t></r><rPh sb="0" eb="4"><t>RAIN</t></rPh><phoneticPr fontId="1"/>',
+      '<t>end_x0009_tab</t>',
+      '<t>Literal _x005F_x000D_ kept</t>',
+    ],
+    styles: WORKBOOK_STYLES,
+    extra: [
+      // Never opened: stored with a compression method nobody reads.
+      { name: 'xl/charts/chart1.xml', data: '<chartSpace/>', method: 99 },
+      { name: 'xl/comments1.xml', data: '<comments/>', method: 99 },
+    ],
+  });
+}
+
+/** The text the Excel fixture's extractor version 1 gives, sheet by sheet ('' for a sheet with no text). */
+export const WORKBOOK_FIXTURE_SHEETS = [
+  {
+    name: 'Prices',
+    text: [
+      'Plot\tSize (m²)\tPrice\tPaid on',
+      'A\t10\t4.5\t2026-03-01',
+      'B\t12.5\t6\t2026-03-02T12:00:00',
+      'C\t8\t[not calculated]',
+      'shared shed\t\tTRUE',
+      'Total\t\t10.5',
+      '#DIV/0!\tok',
+      'Line one line two\t3\tend tab',
+      'Literal _x000D_ kept',
+      'A\t2',
+    ].join('\n'),
+    lineRuns: [
+      [1, 1, 4],
+      [6, 2, 1],
+      [7, 1, 2],
+      [9, 2, 1],
+      [10, 1, 2],
+    ],
+    hidden: false,
+  },
+  { name: 'Rota', text: 'Watering rota\nMonday\tPlot A', lineRuns: [[1, 1, 2]], hidden: true },
+  { name: 'Empty', text: '', lineRuns: null, hidden: false },
+  { name: 'Chart', text: '', lineRuns: null, hidden: false },
+] as const;
+
+// ---------------------------------------------------------------------------------------------------------------
 
 /** Writes every fixture to a folder, to open them in an office program. */
 export function writeFixtures(folder: string): string[] {
@@ -383,6 +566,7 @@ export function writeFixtures(folder: string): string[] {
     ['allotment-notes.docx', wordFixture()],
     ['planting-rota.docm', wordWithMacrosFixture()],
     ['seed-swap.pptx', slidesFixture()],
+    ['plot-prices.xlsx', workbookFixture()],
   ];
   for (const [name, bytes] of files) writeFileSync(join(folder, name), bytes);
   return files.map(([name]) => name);
