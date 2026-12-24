@@ -157,7 +157,7 @@ export const sourceRevision = pgTable('source_revision', {
   textMadeWith: jsonb('text_made_with').$type<Record<string, string>>(),
   /**
    * ADR-0025 §1 and §8: what the file holds that POII did not read or open, as a count per code (packages/contracts
-   * `fileLeftOutKinds`: pictures, charts, embedded files, macros, headers and footers, tracked deletions, form fields),
+   * `fileLeftOutKinds`: pictures, charts, embedded files, macros, headers and footers, tracked deletions, form fields, content linked from outside the file),
    * so the Reader can say so. Null on a file that holds none of them.
    */
   readLeftOut: jsonb('read_left_out').$type<Record<string, number>>(),
@@ -166,6 +166,12 @@ export const sourceRevision = pgTable('source_revision', {
    * the details panel. A name from the person's device: data, never instructions, and never the title by itself.
    */
   originalFileName: text('original_file_name'),
+  /**
+   * ADR-0025 §1, `too_large`: the limit the file passed, so the Reader can name it and the file's own figure:
+   * `{ name, allowed, found }` (file-reading/extractor.ts `PassedLimit`; `found` null when the file's own figure was not
+   * known). Only with `read_reason` `too_large`; null otherwise.
+   */
+  readLimit: jsonb('read_limit').$type<{ name: string; allowed: number; found: number | null }>(),
 }, table => [
   check('source_revision_original', sql`${table.originalSha256} IS NULL OR (${table.originalByteLength} > 0 AND ${table.originalMediaType} IS NOT NULL AND ${table.storageKey} IS NOT NULL)`),
   check('source_revision_original_parts', sql`${table.originalSha256} IS NOT NULL OR (${table.originalByteLength} IS NULL AND ${table.originalMediaType} IS NULL AND ${table.originalFrom} IS NULL)`),
@@ -177,6 +183,7 @@ export const sourceRevision = pgTable('source_revision', {
   check('source_revision_file_only', sql`${table.readState} IS NOT NULL OR ${table.readLeftOut} IS NULL`),
   check('source_revision_text_made_with', sql`${table.textMadeWith} IS NULL OR ${table.textMadeBy} IS NOT NULL`),
   check('source_revision_original_file_name', sql`${table.originalFileName} IS NULL OR ${table.originalSha256} IS NOT NULL`),
+  check('source_revision_read_limit', sql`${table.readLimit} IS NULL OR ${table.readReason} IS NOT DISTINCT FROM 'too_large'`),
   uniqueIndex('source_revision_no_unique').on(table.sourceId, table.revisionNo),
   uniqueIndex('source_revision_hash_unique').on(table.sourceId, table.contentSha256),
   // ADR-0025 §2, expand (ADR-0003): one revision per text in a source holds for every revision that is not a file

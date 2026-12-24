@@ -309,7 +309,15 @@ describe('files that are not text in a v2 backup (integration, fresh databases)'
     assert.deepEqual(locator.place, { kind: 'page', from: 3, to: 3 }, 'the citation still names its page');
   });
 
-  test('a v1 document carries none of a file’s own columns', async () => {
+  test('a v1 document refuses a workspace that holds files, and carries none of a file’s own columns', async () => {
+    // ADR-0025 §9 (default, owner to confirm, built with PR 4): a workspace that holds a file is refused, pointed at v2.
+    const refused = await c1.post('/v1/backup', {});
+    assert.deepEqual([refused.status, refused.body.error], [409, 'backup_v1_holds_files'], JSON.stringify(refused.body));
+    assert.ok(String(refused.body.message).includes('POST /v1/backups'));
+    // Its reading undone (the columns a revision may hold without being a file stay), v1 is made and still leaves out
+    // every file column, the name the file arrived under and the libraries' versions included.
+    await api1.db.orm.execute(sql`UPDATE source_revision SET read_state = NULL, read_reason = NULL, read_left_out = NULL, read_limit = NULL
+      WHERE source_id IN (SELECT id FROM source WHERE workspace_id = ${workspaceId})`);
     const reply = await c1.post('/v1/backup', {});
     assert.equal(reply.status, 200, JSON.stringify(reply.body));
     const doc = BackupDocument.parse(reply.body);
