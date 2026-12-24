@@ -32,6 +32,8 @@ test('API error codes become safe lower-case codes with plain messages', async (
   assert.equal(await errorCode(reply(502, null)), 'http_502');
   assert.equal(await errorCode(new Response('', { status: 429 })), 'too_many_attempts');
   assert.match(accessLobbyMessage('not_linked')!, /Connect AccessLobby/);
+  assert.match(accessLobbyMessage('no_access')!, /ask the owner for a grant/);
+  assert.match(accessLobbyMessage('no_access')!, /password still works/);
   assert.match(accessLobbyMessage('accesslobby_unavailable')!, /cannot be reached/);
   assert.equal(accessLobbyMessage('something_else'), null);
 });

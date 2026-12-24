@@ -2,6 +2,15 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## AccessLobby on staging: client secret set on POII's side, refusal wording — 2026-12-24 UTC
+
+Staging `2eb1984`, client `poii-staging`. Owner in a browser; no tokens or personal data recorded.
+
+- **Client secret, POII side (AccessLobby's register-poii step 7):** the owner set `POII_ACCESSLOBBY_CLIENT_SECRET` (and `POII_API_MEMORY_LIMIT=1536m`; the server had 9.4 GB available) in Dokploy and redeployed at about 19:19 UTC. `/health/version` afterwards: ready, `accesslobby: on`. AccessLobby's side (step 8, making the client confidential) is AccessLobby's IAM administrator's, tracked on AccessLobby issue 343; then one sign-in, one renewal (15-minute access tokens) and one sign-out are to be checked. Sessions from before the secret renew only after one more sign-in.
+- **Passed:** the owner's AccessLobby sign-in after the redeploy (about 19:25 UTC); an AccessLobby account without a POII grant is refused (`no_access`), nothing created.
+- **Changed:** the `no_access` message now says why (no grant), what to do (ask the owner for a grant, or use another account) and that the password still works; after `no_access` or `not_linked` the AccessLobby button reads "Use a different AccessLobby account" and asks AccessLobby for a new login (`prompt=login`), so it no longer reuses the refused account. Web `accesslobby.test.ts` 3/3, web typecheck passed. Playwright not run.
+- **Still open:** Disconnect at AccessLobby, rollback; renewal after step 8.
+
 ## Launch pull requests merged one group at a time — 2026-12-23 to 2026-12-24 UTC
 
 Docs only: this entry. The facts come from GitHub (merge commits, reviews on the merged heads, workflow runs) and from `/health/version` on staging. Every number of tests is the pull request's own report and is not repeated here.
