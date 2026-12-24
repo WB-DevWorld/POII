@@ -4,12 +4,12 @@ import type { AiConsentView, ChatCitationLabel, ChatCitationView, ChatTurnView, 
 import {
   announcement, answerEnd, answerHeading, answerModel, approvalBody, carriedWords, checkSheetHref, checkSummary, citedByWords, citeParam, itemCodeNames,
   numberedPlaces, passageContext, replyCostLine,
-  shortTime, sourcesWords, withoutItemCodes, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
-  consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, howOf, leftOutWords, leftWordsAll, mayChooseTier, modelChoices,
-  modelsLeftOut, offersTopModel, sentSinceDrawn, shortModelName,
+  shortTime, sourcesWords, withoutItemCodes, ASK_MESSAGE_MAX, askHref, attachmentFailureCode, beforeParam, chatHref, chatReadingHref, consentCovers,
+  consentModelWords, consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, howOf, leftOutWords, leftWordsAll, mayChooseTier,
+  modelChoices, modelsLeftOut, offersTopModel, sentSinceDrawn, shortModelName,
   turnPageBefore, evidenceHref, evidenceParam, evidenceTurn,
   formKeyOf, howChoice, howChoices, itemName, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
-  pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, scopeHref, sentHref, startingHow, taskOfMode, turnAnchor, turnParam,
+  pinnedOf, placeHref, placeName, previewHref, readingParam, removedWords, replacedConsent, scopeHref, sentHref, startingHow, taskOfMode, turnAnchor, turnParam,
   type HowContext,
 } from '../src/lib/ai-ask';
 import { enterSends } from '../src/lib/ai-ask-enter';
@@ -198,6 +198,18 @@ test('the addresses: /ask, a chat at a turn, its preview and what was sent, and 
   assert.equal(chatHref(CHAT, { again: 2, notice: 'ask-top' }, 'ask-message'), `/ask/${CHAT}?again=2&notice=ask-top#ask-message`);
   // Only a code goes into the address, never text.
   assert.equal(chatHref(CHAT, { failed: 'cap_reached' }), `/ask/${CHAT}?failed=cap_reached`);
+  // The jobs reading files attached (ADR-0024 §6 with ADR-0025): only ids, at most five.
+  const J = (n: number) => `01a27669-6794-706c-a7a8-6eedf74ef4${String(n).padStart(2, '0')}`;
+  assert.equal(chatHref(CHAT, { reading: [J(1), 'nope', J(2)] }, turnAnchor(1)), `/ask/${CHAT}?reading=${J(1)}%2C${J(2)}#turn-1`);
+  assert.equal(chatHref(CHAT, { reading: [] }), `/ask/${CHAT}`);
+  assert.deepEqual(readingParam(`${J(1)},${J(1)},x,${J(2)}`), [J(1), J(2)]);
+  assert.equal(readingParam([1, 2, 3, 4, 5, 6].map(J).join(',')).length, 5);
+  assert.deepEqual(readingParam(undefined), []);
+  // A reading that ended without attaching: its refusal, or POII's own failure.
+  assert.equal(attachmentFailureCode('attachment_never_send'), 'attachment_never_send');
+  assert.equal(attachmentFailureCode('attachment_too_large'), 'attachment_too_large');
+  assert.equal(attachmentFailureCode('reading_failed'), 'attachment_failed');
+  assert.equal(attachmentFailureCode(null), 'attachment_failed');
   assert.equal(chatHref(CHAT, { failed: 'Your message contains…', notice: '<b>' }), `/ask/${CHAT}`);
   assert.equal(previewHref(CHAT, 4), `/ask/${CHAT}/turns/4/preview`);
   // Owner decision 34: with JavaScript, "Ask every time" opens the check as a sheet over the chat.
@@ -628,10 +640,12 @@ test('ADR-0024 §13: the addresses of the scope page, of asking once, and of Go 
 });
 
 test('ADR-0024: each refusal of this mode is told in words, and says that nothing was sent where nothing was', () => {
-  for (const code of ['attachment_not_text', 'attachment_never_send', 'attachment_too_large', 'attachment_limit', 'attachment_failed', 'instructions_never_send', 'turn_limit_too_low', 'chat_scope_too_large', 'chat_mode_fixed']) {
+  for (const code of ['attachment_not_text', 'attachment_never_send', 'attachment_too_large', 'attachment_limit', 'attachment_failed', 'attachment_reading', 'instructions_never_send', 'turn_limit_too_low', 'chat_scope_too_large', 'chat_mode_fixed']) {
     const words = failureWords(code);
     assert.ok(words && !words.includes(code), `${code} has words of its own`);
   }
   assert.match(failureWords('attachment_not_text'), /Nothing was attached and nothing was sent/);
+  assert.match(failureWords('attachment_not_text'), /PDFs, Word, PowerPoint and Excel files/, 'it no longer says only text is taken');
+  assert.match(failureWords('attachment_reading'), /still reading a file you attached/);
   assert.match(failureWords('turn_limit_too_low'), /What the model may read/);
 });

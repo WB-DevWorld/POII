@@ -15,7 +15,10 @@
 //
 // ADR-0024 §13, "Work with a model": the same actions take a chat of the second mode (the form's `mode`). Its files are
 // attached after the message is saved (each uploaded, then attached to the turn: the API recognises it by its content and
-// may refuse it, and nothing is sent then); "Your own instructions" are saved before the message they go with. Asking
+// may refuse it, and nothing is sent then). A PDF, an office file or a picture is read by a job of the API's before it is
+// attached (the owner's decision of 2026-12-14): the action waits for it as it waits for an answer, and when it takes
+// longer the chat says "Reading the file…" and the question is sent with Send once it is read. "Your own instructions"
+// are saved before the message they go with. Asking
 // once and asking every time both open the question's "Check before it is sent" (§3): asking once approves there, for
 // the chat, and sends (approveWorkAction). The scope is changed on its own page (setScopeAction).
 import { refresh } from 'next/cache';
@@ -23,15 +26,15 @@ import { redirect } from 'next/navigation';
 import {
   AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_INSTRUCTIONS_MAX_CHARS,
   CHAT_SCOPE_MAX_CHATS, CHAT_SCOPE_MAX_FILES, CHAT_WORK_TURN_LIMIT_MAX_USD, type AiConsentsResponse, type AiConsentView, type AiProvider, type AiTier,
-  type ChatAttachmentSavedResponse, type ChatCreatedResponse, type ChatInstructionsSavedResponse, type ChatProposalSavedResponse,
-  type ChatScopeSavedResponse, type ChatTurnSavedResponse, type ChatTurnSentResponse, type ChatTurnView, type ChatUpdatedResponse, type MeResponse,
-  type UploadView,
+  type ChatAttachmentAcceptedResponse, type ChatAttachmentSavedResponse, type ChatCreatedResponse, type ChatInstructionsSavedResponse, type ChatProposalSavedResponse,
+  type ChatScopeSavedResponse, type ChatTurnSavedResponse, type ChatTurnSentResponse, type ChatTurnView, type ChatUpdatedResponse, type JobView,
+  type MeResponse, type UploadView,
 } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
 import {
-  approvalBody, ASK_POLL_MS, ASK_WAIT_MS, beforeParam, chatHref, checkSheetHref, coversNewChat, failureOpening, failureWords, formKeyOf, howOf, isId,
-  mayChooseTier, parseMessage, parseModel, parseStartForm, previewHref, sentSinceDrawn, turnAnchor, turnParam, type ApprovalBody, type AskHow,
-  type ChatTask,
+  approvalBody, ASK_POLL_MS, ASK_WAIT_MS, attachmentFailureCode, beforeParam, chatHref, checkSheetHref, coversNewChat, failureOpening, failureWords,
+  formKeyOf, howOf, isId, mayChooseTier, parseMessage, parseModel, parseStartForm, previewHref, sentSinceDrawn, turnAnchor, turnParam,
+  type ApprovalBody, type AskHow, type ChatTask,
 } from '@/lib/ai-ask';
 import { attachedFiles, modeOf, parseInstructions, parseScope, parseTurnLimit, parseWorkStart, roundCheckHref, type WorkLimits } from '@/lib/ai-work';
 import { apiJson, toProblem } from '@/lib/api';
@@ -47,6 +50,8 @@ const WORK_LIMITS: WorkLimits = {
 };
 /** How long attaching waits for an upload to be put together (a job of the API's) before it gives up. */
 const UPLOAD_WAIT_MS = 15_000;
+/** How long sending waits for the files attached to be read (the API's jobs), as long as it waits for an answer. */
+const ATTACH_READ_WAIT_MS = ASK_WAIT_MS;
 /** A chat id that names no chat, to check an approval's fields before anything is saved. */
 const NO_CHAT = '00000000-0000-4000-8000-000000000000';
 
@@ -298,10 +303,11 @@ export async function didNotHelpAction(_state: ActionState, fd: FormData): Promi
 
 /**
  * Uploads one file the person attached (POST /v1/uploads, its parts, complete; a job of the API's puts it together) and
- * attaches it to the turn (ADR-0024 §6). The API recognises it by its content: not text, a passage of a never-send
- * source, too large or one too many is refused, and nothing is sent. The refusal's code, or null when it is attached.
+ * attaches it to the turn (ADR-0024 §6). The API recognises it by its content: a kind it does not take, a passage of a
+ * never-send source, too large or one too many is refused, and nothing is sent. Text is attached at once (null); a PDF,
+ * an office file or a picture is read by a job first (its id); a refusal gives its code.
  */
-async function attachFile(chatId: string, turnNo: number, file: File): Promise<string | null> {
+async function attachFile(chatId: string, turnNo: number, file: File): Promise<{ refused: string } | { jobId: string } | null> {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const upload = await apiJson<UploadView>('/v1/uploads', {
@@ -317,23 +323,41 @@ async function attachFile(chatId: string, turnNo: number, file: File): Promise<s
     for (;;) {
       const now = await apiJson<UploadView>(`/v1/uploads/${encodeURIComponent(upload.id)}`);
       if (now.status === 'complete') break;
-      if (now.status === 'failed' || now.status === 'cancelled' || Date.now() >= until) return 'attachment_failed';
+      if (now.status === 'failed' || now.status === 'cancelled' || Date.now() >= until) return { refused: 'attachment_failed' };
       await new Promise(resolve => setTimeout(resolve, ASK_POLL_MS));
     }
-    await apiJson<ChatAttachmentSavedResponse>(`${chatPath(chatId)}/attachments`, { method: 'POST', body: { turnNo, uploadId: upload.id } });
-    return null;
+    const reply = await apiJson<ChatAttachmentSavedResponse | ChatAttachmentAcceptedResponse>(`${chatPath(chatId)}/attachments`, {
+      method: 'POST', body: { turnNo, uploadId: upload.id },
+    });
+    return 'jobId' in reply ? { jobId: reply.jobId } : null;
   } catch (error) {
-    return toProblem(error).code;
+    return { refused: toProblem(error).code };
   }
 }
 
-/** Attaches every file the person chose to the turn, in order; the first refusal's code, or null. */
+/**
+ * Attaches every file the person chose to the turn, in order, then waits (at most ATTACH_READ_WAIT_MS) for the files the
+ * API reads first. Where to go instead of sending: the chat with the first refusal (a file refused, or a reading that
+ * ended without attaching its file: its refusal, else `attachment_failed`), or the chat while a file is still being
+ * read, which says so ("Reading the file…", `reading` in its address). Null when every file is attached.
+ */
 async function attachAll(chatId: string, turnNo: number, files: readonly File[]): Promise<string | null> {
+  const jobs: string[] = [];
   for (const file of files) {
-    const refused = await attachFile(chatId, turnNo, file);
-    if (refused) return refused;
+    const done = await attachFile(chatId, turnNo, file);
+    if (done && 'refused' in done) return chatHref(chatId, { failed: done.refused, reading: jobs }, turnAnchor(turnNo));
+    if (done) jobs.push(done.jobId);
   }
-  return null;
+  if (!jobs.length) return null;
+  const until = Date.now() + ATTACH_READ_WAIT_MS;
+  for (;;) {
+    const views = await Promise.all(jobs.map(id => apiJson<JobView>(`/v1/jobs/${encodeURIComponent(id)}`).catch(() => null)));
+    const ended = views.find(v => v?.status === 'failed' || v?.status === 'cancelled');
+    if (ended) return chatHref(chatId, { failed: attachmentFailureCode(ended.error?.code), reading: jobs }, turnAnchor(turnNo));
+    if (views.every(v => v?.status === 'succeeded')) return null;
+    if (Date.now() >= until) return chatHref(chatId, { reading: jobs }, turnAnchor(turnNo));
+    await new Promise(resolve => setTimeout(resolve, ASK_POLL_MS));
+  }
 }
 
 /**
@@ -401,8 +425,8 @@ async function startWorkChat(fd: FormData): Promise<ActionState> {
   } catch (error) {
     return { ok: false, problem: toProblem(error) };
   }
-  const attachRefused = await attachAll(created.chatId, created.turnNo, files.value);
-  if (attachRefused) goTo(chatHref(created.chatId, { failed: attachRefused }, turnAnchor(created.turnNo)));
+  const notYet = await attachAll(created.chatId, created.turnNo, files.value);
+  if (notYet) goTo(notYet);
   goTo(await answerWorkTurn(created.chatId, created.turnNo, form.how, form.consentId ?? '', key));
 }
 
@@ -435,8 +459,8 @@ async function sendWorkMessage(fd: FormData, chatId: string, message: string, ho
   } catch (error) {
     return { ok: false, problem: toProblem(error) };
   }
-  const attachRefused = await attachAll(chatId, saved.turnNo, files.value);
-  if (attachRefused) goTo(chatHref(chatId, { failed: attachRefused }, turnAnchor(saved.turnNo)));
+  const notYet = await attachAll(chatId, saved.turnNo, files.value);
+  if (notYet) goTo(notYet);
   goTo(await answerWorkTurn(chatId, saved.turnNo, how, field(fd, 'consentId'), key));
 }
 
@@ -445,8 +469,8 @@ async function sendWorkTurn(fd: FormData, chatId: string, turnNo: number, how: A
   const files = attachedFiles<File>(fd, WORK_LIMITS);
   if (!files.ok) return invalid(files.message);
   const key = formKeyOf(fd) ?? crypto.randomUUID();
-  const attachRefused = await attachAll(chatId, turnNo, files.value);
-  if (attachRefused) goTo(chatHref(chatId, { failed: attachRefused }, turnAnchor(turnNo)));
+  const notYet = await attachAll(chatId, turnNo, files.value);
+  if (notYet) goTo(notYet);
   const previewId = field(fd, 'previewId');
   if (how === 'every_request' && isId(previewId)) goTo(await sendWorkAndWait(chatId, turnNo, { previewId }, key));
   goTo(await answerWorkTurn(chatId, turnNo, how, field(fd, 'consentId'), key));

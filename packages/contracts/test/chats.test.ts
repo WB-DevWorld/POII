@@ -97,7 +97,7 @@ test('ADR-0024: two turn states, the new error codes, and citation labels that r
   assert.deepEqual(ChatTurnState.options.slice(-2), ['to_check', 'stopped']);
   for (const code of [
     'chat_mode_fixed', 'chat_scope_too_large', 'attachment_not_text', 'attachment_never_send', 'attachment_too_large',
-    'attachment_limit', 'instructions_never_send', 'turn_limit_too_low',
+    'attachment_limit', 'instructions_never_send', 'turn_limit_too_low', 'attachment_reading',
   ]) assert.ok(ChatErrorCode.options.includes(code as never), code);
   assert.deepEqual(ChatCitationLabel.options.slice(0, ChatItemLabel.options.length), ChatItemLabel.options);
   assert.deepEqual(ChatCitationLabel.options.slice(ChatItemLabel.options.length), ['earlier_answer', 'earlier_message']);

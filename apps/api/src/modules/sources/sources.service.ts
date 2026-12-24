@@ -99,6 +99,11 @@ export interface StoreFile extends FileArrival {
   original: { storageKey: string; mediaType: string };
   extractor: ExtractorInfo;
   extraction: Extraction;
+  /**
+   * ADR-0024 §6: a new source that is a file attached in this chat of "Work with a model" (its origin says so, as a
+   * text attachment's does). Never set for a new revision.
+   */
+  attachedInChat?: string | null;
 }
 
 export interface StoredFile {
@@ -959,6 +964,7 @@ export class SourcesService {
         const origin = {
           fileName: input.fileName,
           ...(input.library ? { importBatchId: input.library.importBatchId, importItemId: input.library.importItemId } : {}),
+          ...(input.attachedInChat ? { attachedInChat: input.attachedInChat } : {}),
           ...(Object.keys(stated).length ? { fileStated: stated } : {}),
         };
         const row = (await tx.insert(source).values({

@@ -32,7 +32,7 @@ import { meTry } from '@/lib/me';
 import { frameCall } from '@/lib/frame';
 import { expiryChoices } from '@/lib/ai-consent';
 import { formatUsd } from '@/lib/ai-spending';
-import { lookInGroups, modeParam, WORK_DEFAULT_TIER, WORK_FIELD_NAMES } from '@/lib/ai-work';
+import { ATTACH_FORM_MAX_BYTES, lookInGroups, modeParam, WORK_DEFAULT_TIER, WORK_FIELD_NAMES } from '@/lib/ai-work';
 import { apiTry, query } from '@/lib/api';
 import { filesHref } from '@/lib/files';
 import { formatDay } from '@/lib/format';
@@ -263,7 +263,10 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
                   idPrefix="ask-new-work"
                   lookIn={{ groups: lookInGroups(liveProjects, folders), selected: 'named', named: scoped ? [{ id: scoped.id, title: scoped.title }] : [] }}
                   chats={{ own: ownChats, kind: 'none', named: [], max: CHAT_SCOPE_MAX_CHATS }}
-                  attach={{ perMessage: CHAT_ATTACHMENTS_PER_MESSAGE, maxMb: Math.round(CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)) }}
+                  attach={{
+                    perMessage: CHAT_ATTACHMENTS_PER_MESSAGE, maxMb: Math.round(CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)),
+                    formMb: Math.round(ATTACH_FORM_MAX_BYTES / (1024 * 1024)),
+                  }}
                   instructions={{ value: '', max: CHAT_INSTRUCTIONS_MAX_CHARS }}
                   turnLimit={{ value: CHAT_WORK_TURN_LIMIT_USD.toFixed(2), max: formatUsd(CHAT_WORK_TURN_LIMIT_MAX_USD) }}
                 />
