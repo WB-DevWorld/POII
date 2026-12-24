@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-24 12:34 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-24 12:49 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `22cd759`; `main` is ahead of it, at `27ba85c`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 12:34 UTC |
+| Staging serves `22cd759`; `main` is ahead of it, at `27ba85c`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 12:49 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -47,7 +47,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 24 December 12:34 UTC |
+| Pull request | State at 24 December 12:49 UTC |
 | --- | --- |
 | #315 hook test in CI; #391 staging release manifests | Every check passes and the owner approved them on GitHub; ready to merge |
 | #392 dependency updates | `verify` passes; gated; the owner approved it on GitHub at 10:18 UTC |
@@ -119,14 +119,13 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - Two days are left and production has never been deployed, nor its promotion workflow run past the switch, so its first deploy, backup and restore check all fall in that time.
 - The page-speed change (#395) is large and reached staging only on 24 December 00:13 UTC, so it has had little use there yet.
 - Speed on staging has not been measured behind sign-in.
-- POII's staging will restart for a few minutes today when the owner sets the client secret and the API's memory limit: planned before 12:50 UTC, otherwise in the next gap.
+- POII's staging will restart for a few minutes today when the owner sets the client secret and the API's memory limit: it was not reported as done by 12:49 UTC, and the next gap is after the current group is on staging.
 - AccessLobby staging restarts can briefly fail sign-ins during checks.
 - GitHub's test machines are shared by all the teams' repositories and are busy (Matlao, 24 December 02:35 UTC), so checks can wait in a queue. POII cancels runs it does not need.
-- POII's server is managed by the older production Dokploy (the owner, 23 December 21:42 UTC). Maintenance of that Dokploy is proposed for 24 December from 18:45 UTC (ERPNext's status file); the owner has not agreed the time yet (Matlao's status file). AccessLobby's page gives the order for 24 December, one at a time and each with the owner's go-ahead: Matlao's production release and a sign-in check, AccessLobby's sign-in change for Matlao, ERPNext's production update before 18:45, the new CETECH shop's sign-in in a free gap, then the maintenance. POII's production set-up waits for it, which leaves about one day before launch. ERPNext did not update its production on 23 December; its new try finished on 24 December at 10:44 UTC. POII merges deploy staging through Dokploy, so they pause while any of these run on that Dokploy.
+- POII's server is managed by the older production Dokploy (the owner, 23 December 21:42 UTC). Maintenance of that Dokploy is proposed for 24 December from 18:45 UTC (ERPNext's status file); the owner has not agreed the time yet (Matlao's status file). AccessLobby's page gives the order for 24 December, one at a time and each with the owner's go-ahead: Matlao's production release and a sign-in check, AccessLobby's sign-in change for Matlao, ERPNext's production update before 18:45, the new CETECH shop's sign-in after it has also passed on its staging shop, then the maintenance. POII's production set-up waits for it, which leaves about one day before launch. ERPNext did not update its production on 23 December; its new try finished on 24 December at 10:44 UTC. POII merges deploy staging through Dokploy, so they pause while any of these run on that Dokploy.
 
 ## Update log
 
-- 2026-12-24 10:04 UTC: Medusa reports its production update finished (09:49 UTC) and tested; Matlao's release and ERPNext's update still wait for the owner. #401, #404 and #408 are brought up to date and in their checks, and #421 is ready. The group of five is still in its full checks on main; staging serves the version before them and is healthy. Forty-eighth cross-team review, nothing needs work in POII.
 - 2026-12-24 10:14 UTC: this record is now also kept as an identical copy in the owner's local POII folder. Staging healthy.
 - 2026-12-24 10:19 UTC: the group of five (#417, #399, #398, #420, #405) is on staging since 10:15 UTC, and staging is healthy. #364 (Settings page) merged at 10:17 UTC and is in its checks on main. The owner approved #392, #403, #406, #407, #408, #413 and #419 on GitHub, so no launch pull request waits for a review now. No other team has started a production release.
 - 2026-12-24 10:32 UTC: 26 December is at risk: the owner decided at 10:30 UTC that four unfinished release-one items are to be finished before launch, and has not set a new date. ERPNext's production update started at 10:24 UTC on the older production Dokploy, so POII's merges are asked to pause until it is finished; the last one was #421 at 10:19 UTC. #364 and #421 wait for their checks on main. Staging healthy. Forty-ninth cross-team review, no other work needed in POII; issue 343 has no answer yet.
@@ -138,3 +137,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-24 12:04 UTC: six more pull requests merged between 11:40 and 11:58 UTC (#401, #404, #422, #423, #403 and #366); their checks on main are waiting to start, and staging serves the version before them and is healthy. A short restart of staging is planned before 12:35 UTC or at about 13:00, for the AccessLobby client secret. POII asked AccessLobby in issue 343 to do its part after that; no answer yet. Matlao's owner check on its staging is about to start, before its release. Fifty-second cross-team review, nothing needs work in POII.
 - 2026-12-24 12:19 UTC: #424 and #425 merged too (12:04 and 12:12 UTC), so eight pull requests wait for the full checks on main, which have not started; staging serves the version before them and is healthy. New: #427, the knowledge index, with one CodeQL finding in a test file to correct. Matlao's signed-in check by the owner is under way; its release has not started. Issue 343 has no answer yet.
 - 2026-12-24 12:34 UTC: AccessLobby answered issue 343: the Dokploy maintenance is still only proposed for today from 18:45 UTC, takes about 30 minutes, and sites should stay up; it will do its part for POII's client secret once POII's part is set. The full checks of eight merged pull requests are running on main since 12:26 UTC; staging serves the version before them and is healthy. Matlao's release has not started. Fifty-third cross-team review: POII owes AccessLobby one line when its secret is set, and nothing else.
+- 2026-12-24 12:49 UTC: the full checks of eight merged pull requests are still running on main (since 12:26 UTC); staging serves the version before them and is healthy. #427 and #428 are in their checks. The client secret visit on staging is not reported as done yet. AccessLobby and Medusa hold their staging still for Matlao's and the CETECH shop's sign-in tests; Matlao's release has not started.
