@@ -16,7 +16,7 @@
 // reply as its own (the model said nothing covers it, or the check removed every statement) and when the turn failed
 // after the call (truncated, malformed, refused, interrupted).
 import type { ReactNode } from 'react';
-import type { ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
+import type { ChatCitationLabel, ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { KindBadge } from '@/components/Badges';
 import { BrandMark, Icon } from '@/components/Icon';
@@ -30,7 +30,7 @@ import { waitingNav } from '@/lib/navigation';
 import { replyCostLines } from '@/lib/ai-spending';
 import { formatTime } from '@/lib/format';
 import {
-  chatCoverageTerms, chatItemLabelTerms, chatLeftOutTerms, chatTurnStateTerms, codeTitle, labelOf,
+  chatCitationLabelTerms, chatCoverageTerms, chatLeftOutTerms, chatStatementBasisTerms, chatTurnStateTerms, codeTitle, labelOf,
 } from '@/lib/labels';
 import { readerPassageHref } from '@/lib/offsets';
 import type { MarkState } from '@/lib/reading';
@@ -72,17 +72,33 @@ type Props = {
 };
 
 /** What a statement or a place rests on, as a state tag (ADR-0023 §3): the word on its state's colour pair. */
-export const LabelTag = ({ code }: { code: ChatStatementView['label'] }) => (
-  <span className="tag" data-code={code} title={codeTitle(chatItemLabelTerms, code)} data-testid="ask-label">
-    {labelOf(chatItemLabelTerms, code)}
+export const LabelTag = ({ code }: { code: ChatCitationLabel }) => (
+  <span className="tag" data-code={code} title={codeTitle(chatCitationLabelTerms, code)} data-testid="ask-label">
+    {labelOf(chatCitationLabelTerms, code)}
+  </span>
+);
+
+/** ADR-0024 §9: a statement of the model's own, labelled as such where a cited one shows its strongest label. */
+const ModelTag = () => (
+  <span className="tag" data-code="model" title={codeTitle(chatStatementBasisTerms, 'model')} data-testid="ask-label">
+    {labelOf(chatStatementBasisTerms, 'model')}
   </span>
 );
 
 /** "a confirmed record and 2 passages of sources": what the citations of an answer rest on, by label. */
 function citedWords(statements: readonly ChatStatementView[]): string {
   const counts = { confirmed: 0, replaced: 0, candidate: 0, source: 0 };
-  for (const st of statements) for (const c of st.citations) counts[c.label] += 1;
-  return labelCountWords(counts);
+  let earlier = 0;
+  for (const st of statements) {
+    for (const c of st.citations) {
+      if (c.label === 'earlier_answer' || c.label === 'earlier_message') earlier += 1;
+      else counts[c.label] += 1;
+    }
+  }
+  const words = labelCountWords(counts);
+  if (!earlier) return words;
+  const fromChats = earlier === 1 ? 'a passage of an earlier chat' : `${earlier} passages of earlier chats`;
+  return words === 'nothing' ? fromChats : `${words}, and ${fromChats}`;
 }
 
 function leftOutWords(left: ChatLeftOut): string {
@@ -261,8 +277,8 @@ export function ChatTurn({
                   const quoted = cited.filter(c => c.quote);
                   const plain = cited.filter(c => !c.quote);
                   return (
-                    <li key={st.statementNo} className={s.statement} data-testid="ask-statement" data-code={st.label}>
-                      <LabelTag code={st.label} />
+                    <li key={st.statementNo} className={s.statement} data-testid="ask-statement" data-code={st.label ?? st.basis}>
+                      {st.label ? <LabelTag code={st.label} /> : <ModelTag />}
                       <p className={s.prose}>
                         <span className={s.statementText} data-copy="text">{withoutItemCodes(st.text, codes)}</span>
                         {plain.length ? <span className={s.cites}> {plain.map(chip)}</span> : null}
