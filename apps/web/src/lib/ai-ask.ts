@@ -430,23 +430,45 @@ export function beforeParam(value: string | undefined): number | undefined {
   return n >= 2 && n <= 51 ? n : undefined;
 }
 
+/** The most jobs the chat's address names in `reading`: as many as one message may carry files. */
+const READING_MAX = 5;
+
 /**
  * A chat page: earlier turns (`before`), a question to ask again (`again`), "Go on" in the message box after a question
- * that stopped (`goOn`, ADR-0024 §4), a fixed notice or a failure code, and an anchor.
+ * that stopped (`goOn`, ADR-0024 §4), a fixed notice or a failure code, the jobs reading files attached (`reading`), and
+ * an anchor.
  */
 export function chatHref(
   chatId: string,
-  params: { before?: number; again?: number; goOn?: boolean; notice?: string; failed?: string; how?: AskHow } = {},
+  params: { before?: number; again?: number; goOn?: boolean; notice?: string; failed?: string; how?: AskHow; reading?: readonly string[] } = {},
   anchor?: string,
 ): string {
   const notice = params.notice && /^[a-z-]{1,40}$/.test(params.notice) ? params.notice : undefined;
   const failed = params.failed && /^[a-z_]{1,40}$/.test(params.failed) ? params.failed : undefined;
+  const reading = (params.reading ?? []).filter(isId).slice(0, READING_MAX);
   return withQuery(
     `/ask/${encodeURIComponent(chatId)}`,
-    { before: params.before, again: params.again, goon: params.goOn ? '1' : undefined, how: params.how, notice, failed },
+    { before: params.before, again: params.again, goon: params.goOn ? '1' : undefined, how: params.how, notice, failed, reading: reading.length ? reading.join(',') : undefined },
     anchor,
   );
 }
+
+/**
+ * ADR-0024 §6 with ADR-0025 (the owner's decision of 2026-12-14): the jobs reading the files a message was sent with,
+ * as `reading` names them in the chat's address (at most one per file a message may carry), so the page can say how
+ * each one ended after it waited on it.
+ */
+export function readingParam(value: string | undefined): string[] {
+  return [...new Set((value ?? '').split(',').filter(isId))].slice(0, READING_MAX);
+}
+
+/** The refusals of an attachment that say what was wrong with the file; any other end of its job is POII's own. */
+const ATTACHMENT_REFUSALS = new Set(['attachment_not_text', 'attachment_never_send', 'attachment_too_large', 'attachment_limit']);
+/**
+ * How a job that read an attached file and did not attach it is put to the person: its refusal (never-send, too large,
+ * one too many, a kind POII does not take), or `attachment_failed` for every failure of POII's own.
+ */
+export const attachmentFailureCode = (code: string | null | undefined): string => (code && ATTACHMENT_REFUSALS.has(code) ? code : 'attachment_failed');
 
 /** ADR-0024 §3 and §13: the page that changes what a chat of "Work with a model" may read ("change" on the scope line). */
 export const scopeHref = (chatId: string): string => `/ask/${encodeURIComponent(chatId)}/scope`;
@@ -743,7 +765,9 @@ export function failureWords(code: string | null, context: { topTierMissing?: bo
       return 'This chat holds the most questions a chat can. Continue in a new chat.';
     // ADR-0024 §12, "Work with a model".
     case 'attachment_not_text':
-      return 'POII cannot read this kind of file yet. Nothing was attached and nothing was sent. Your question is saved; send it without the file, or attach a text file.';
+      return 'POII does not take this kind of file: it takes text, PDFs, Word, PowerPoint and Excel files and pictures, not sound, video, archives or programs. Nothing was attached and nothing was sent. Your question is saved; send it without the file, or attach another.';
+    case 'attachment_reading':
+      return 'POII is still reading a file you attached to this question. Send it once the file is read; nothing goes before that.';
     case 'attachment_never_send':
       return 'This file contains a passage from a source marked never send to AI. It was not attached and nothing was sent. Your question is saved.';
     case 'attachment_too_large':

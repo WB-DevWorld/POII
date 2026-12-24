@@ -44,14 +44,14 @@
 // only without AI; its preview and a send with AI are `400 not_for_task`. "From my records" is unchanged.
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type {
-  AddChatAttachmentRequest, ChatAttachmentSavedResponse, ChatCreatedResponse, ChatDetail, ChatDetailQuery, ChatInstructionsSavedResponse,
+  AddChatAttachmentRequest, ChatAttachmentAcceptedResponse, ChatAttachmentSavedResponse, ChatCreatedResponse, ChatFileAttached, ChatDetail, ChatDetailQuery, ChatInstructionsSavedResponse,
   ChatProposalSavedResponse, ChatRoundCheckView, ChatRoundChoiceRequest, ChatScopeSavedResponse, ChatTurnPreviewResponse, ChatTurnReadsView,
   ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnView, ChatWorkPreviewResponse,
   ChatUpdatedResponse, ChatView, CreateChatRequest, CreateModelChatRequest, ListChatsQuery, SendChatTurnRequest, SetChatInstructionsRequest,
   SetChatScopeRequest, UpdateChatRequest,
 } from '@poii/contracts';
 import {
-  CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_CHAT, CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_MAX_TURNS,
+  CHAT_ATTACH_FILE_JOB, CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_CHAT, CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_MAX_TURNS,
 } from '@poii/contracts';
 import { and, asc, count, desc, eq, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -80,10 +80,12 @@ import type { Exec, SourceRow } from '../../db/types.js';
 import { normalisedSha256 } from '../../domain/normalise.js';
 import { keepNeverSendFlags } from '../records/records.repository.js';
 import { countLines } from '../../domain/text.js';
+import { HEAD_BYTES, recogniseFile } from '../../file-reading/recognise.js';
 import { enqueueJob, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { AiAskPreview, AiAskSent, AiExecutionPort, AiProviderName, AiWorkFrom, AiWorkPreview, AiWorkSent } from '../../ports/ai-execution.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { aiAssistantActor } from '../ai/ai.service.js';
+import { FilesService } from '../sources/files.service.js';
 import { writePassages } from '../sources/passages.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { proposeDraft } from './chat-proposals.js';
@@ -93,7 +95,7 @@ import {
 } from './chat-text.js';
 import { chatLastUsedAt, chatWithSource, chatWithSourceAndLastUse, newestText, toChatViews, toTurnViews } from './chat-views.js';
 import {
-  assertScopeTargets, attachmentText, instructionsText, issueKeys, newestInstruction, newestScope, scopeItems, scopeSha256, scopeWidened,
+  assertScopeTargets, attachingJobs, attachmentText, instructionsText, issueKeys, newestInstruction, newestScope, scopeItems, scopeSha256, scopeWidened,
   workView, writeScope, type ModelScope,
 } from './chat-work.js';
 import { aiAnswerBlock, answerWithoutAi, type CitedItem } from './poii-answer.js';
@@ -134,6 +136,20 @@ const instructionsNeverSend = () => conflict('instructions_never_send',
 const ATTACHMENT_REFUSALS = new Set(['attachment_not_text', 'attachment_never_send', 'attachment_too_large', 'attachment_limit']);
 const attachmentNeverSend = () => conflict('attachment_never_send',
   'This file contains a passage from a source marked never send to AI. It was not attached and nothing was sent.');
+const attachmentNotTaken = () => badRequest('attachment_not_text',
+  'POII does not take this kind of file: it takes text, PDFs, Word, PowerPoint and Excel files and pictures, not sound, video, archives or programs. Nothing was attached and nothing was sent.');
+/**
+ * ADR-0024 §6 with ADR-0025 (the owner's decision of 2026-12-14): Preview and Send wait until every file attached to the
+ * turn has been read and attached, or refused.
+ */
+async function assertNothingReading(exec: Exec, chatId: string, turnNo: number): Promise<void> {
+  const reading = (await attachingJobs(exec, chatId)).filter(j => j.turnNo === turnNo);
+  if (reading.length) {
+    throw conflict('attachment_reading', 'A file attached to this question is still being read; preview or send it once POII has read it', {
+      jobIds: reading.map(j => j.jobId),
+    });
+  }
+}
 /** ADR-0020 §6: the job that sends one turn and saves its answer. One attempt: it never repeats a provider call. */
 export const ASK_TURN_JOB = 'ask_turn';
 /**
@@ -250,6 +266,7 @@ export class ChatsService implements OnModuleInit {
     @Inject(JobRunner) private readonly runner: JobRunner,
     @Inject(SourcesService) private readonly sources: SourcesService,
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
+    @Inject(FilesService) private readonly files: FilesService,
   ) {}
 
   onModuleInit() {
@@ -257,6 +274,8 @@ export class ChatsService implements OnModuleInit {
     this.runner.register(ASK_TURN_JOB, 'ai_execute', run => this.answerTurn(run));
     // ADR-0024 §2: the same for a turn of "Work with a model"; the port checks the person again before every round.
     this.runner.register(WORK_TURN_JOB, 'ai_execute', run => this.answerWorkTurn(run));
+    // ADR-0024 §6 with ADR-0025 §7: a PDF, an office file or a picture attached is read, checked and attached by a job.
+    this.runner.register(CHAT_ATTACH_FILE_JOB, 'propose', run => this.attachFileJob(run));
   }
 
   // ----- reads ----------------------------------------------------------------------------------------
@@ -530,6 +549,7 @@ export class ChatsService implements OnModuleInit {
         this.assertCanSend(ctx, found);
         await repairWaiting(tx, id);
         const turn = await this.sendableTurn(tx, id, turnNo);
+        await assertNothingReading(tx, id, turnNo);
         await this.answerWithoutAi(tx, ctx, found, turn);
         return { reply: { chatId: id, turnNo, state: 'answered_without_ai' as const, jobId: null }, status: 200 as const };
       });
@@ -547,6 +567,7 @@ export class ChatsService implements OnModuleInit {
       this.assertCanSend(ctx, found);
       await repairWaiting(tx, id);
       const turn = await this.sendableTurn(tx, id, turnNo);
+      await assertNothingReading(tx, id, turnNo);
       await this.assertMaySendWithAi(tx, ctx, found, turn);
       if (found.chat.mode === 'model') {
         // ADR-0024 §2: a turn of "Work with a model" always goes to the model, which may ask to read before it answers.
@@ -609,6 +630,7 @@ export class ChatsService implements OnModuleInit {
       this.assertCanSend(ctx, found);
       await repairWaiting(tx, id);
       const turn = await this.sendableTurn(tx, id, turnNo);
+      await assertNothingReading(tx, id, turnNo);
       await this.assertMaySendWithAi(tx, ctx, found, turn);
       if (!this.ai.enabled) throw aiOff();
       if (!found.chat.provider || !found.chat.tier) {
@@ -1069,15 +1091,21 @@ export class ChatsService implements OnModuleInit {
 
   /**
    * `POST /v1/chats/:id/attachments` (ADR-0024 §6; the person who started a chat of "Work with a model"): a completed upload
-   * of the caller's, attached to the newest turn while it can still be sent. Before anything is created: at most
-   * CHAT_ATTACHMENT_MAX_BYTES (`400 attachment_too_large`), text by its content (`400 attachment_not_text`), the limits
-   * per message and per chat (`409 attachment_limit`) and never-send (`409 attachment_never_send`: an exact copy of a
-   * never-send source, or a paragraph of never-send material). Then it becomes an ordinary source of kind `upload`, stated
-   * by the person (an exact copy of a source is that source), and is linked to the turn with its key; the checks run again
-   * under the chat's lock. A refusal is audited with its code only. 201, or 200 when this file was attached to this turn
-   * before. Sends nothing.
+   * of the caller's, attached to the newest turn while it can still be sent. Its kind by its first bytes (ADR-0025 §1):
+   * - text: before anything is created, at most CHAT_ATTACHMENT_MAX_BYTES (`400 attachment_too_large`), text by its
+   *   content (`400 attachment_not_text`), the limits per message and per chat (`409 attachment_limit`) and never-send
+   *   (`409 attachment_never_send`: an exact copy of a never-send source, or a paragraph of never-send material). Then it
+   *   becomes an ordinary source of kind `upload`, stated by the person (an exact copy of a source is that source), and is
+   *   linked to the turn with its key; the checks run again under the chat's lock. 201, or 200 when this file was
+   *   attached to this turn before.
+   * - a PDF, an office file or a picture (what Files keeps; the owner's decision of 2026-12-14): at most what Files
+   *   keeps (`400 attachment_too_large`) and the limits (files still being read count), then 202 with the job that reads
+   *   it (attachFileJob). Preview and Send of the turn wait for it (`409 attachment_reading`).
+   * A refusal is audited with its code only. Sends nothing.
    */
-  async addAttachment(ctx: RequestContext, id: string, input: AddAttachment): Promise<{ reply: ChatAttachmentSavedResponse; status: 200 | 201 }> {
+  async addAttachment(
+    ctx: RequestContext, id: string, input: AddAttachment,
+  ): Promise<{ reply: ChatAttachmentSavedResponse | ChatAttachmentAcceptedResponse; status: 200 | 201 | 202 }> {
     this.requirePerson(ctx);
     requireCapability(ctx.actor, 'propose');
     try {
@@ -1090,7 +1118,9 @@ export class ChatsService implements OnModuleInit {
     }
   }
 
-  private async attach(ctx: RequestContext, id: string, input: AddAttachment): Promise<{ reply: ChatAttachmentSavedResponse; status: 200 | 201 }> {
+  private async attach(
+    ctx: RequestContext, id: string, input: AddAttachment,
+  ): Promise<{ reply: ChatAttachmentSavedResponse | ChatAttachmentAcceptedResponse; status: 200 | 201 | 202 }> {
     const ws = ctx.workspace.id;
     const file = (await this.db.orm.select().from(upload)
       .where(and(eq(upload.id, input.uploadId), eq(upload.workspaceId, ws), eq(upload.createdByActorId, ctx.actor.id))))[0];
@@ -1100,6 +1130,9 @@ export class ChatsService implements OnModuleInit {
     }
     // The chat first, so that a chat that cannot take an attachment says so before the file is read.
     await this.db.orm.transaction(async tx => this.attachable(tx, ctx, id, input.turnNo));
+    // ADR-0025 §1: the kind by the first bytes, never by the name. What Files reads or keeps is read by a job.
+    const kind = await this.attachmentKind(file.storageKey, file.byteLength, file.fileName);
+    if (kind === 'file') return this.attachFileLater(ctx, id, input, file);
     if (file.byteLength > CHAT_ATTACHMENT_MAX_BYTES) {
       throw badRequest('attachment_too_large', `An attachment holds at most ${CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)} MB of text. Nothing was attached and nothing was sent.`, {
         maxBytes: CHAT_ATTACHMENT_MAX_BYTES,
@@ -1108,7 +1141,7 @@ export class ChatsService implements OnModuleInit {
     const bytes = await this.storage.get(file.storageKey);
     if (!bytes) throw conflict('upload_not_complete', 'The uploaded file is no longer held; upload it again');
     const text = attachmentText(bytes);
-    if (text === null) throw badRequest('attachment_not_text', 'POII cannot read this kind of file yet. Nothing was attached and nothing was sent.');
+    if (text === null) throw attachmentNotTaken();
     const sha = sha256Hex(text);
     // The source an exact copy is (the duplicate check of SourcesService.create, by content).
     const copyOf = async (tx: Exec) => (await tx.select({ id: source.id, aiAllowed: source.aiAllowed }).from(source)
@@ -1157,6 +1190,112 @@ export class ChatsService implements OnModuleInit {
       });
       return { reply: { chatId: id, turnNo: turn.turnNo, sourceId: kept.id, revisionId: revision.id, key: key!, sameContent }, status: 201 as const };
     });
+  }
+
+  /**
+   * Whether an upload is a file Files reads or keeps (a PDF, an office file, a picture …: `file`), or anything else
+   * (`text`, checked as text by attach, which also says when its bytes are gone). From its first HEAD_BYTES only
+   * (file-reading/recognise.ts); nothing is parsed.
+   */
+  private async attachmentKind(key: string, byteLength: number, fileName: string): Promise<'file' | 'text'> {
+    const stream = await this.storage.openRead(key);
+    if (!stream) return 'text';
+    const parts: Buffer[] = [];
+    let got = 0;
+    for await (const chunk of stream) {
+      parts.push(Buffer.from(chunk));
+      got += chunk.byteLength;
+      if (got >= HEAD_BYTES) break;
+    }
+    const head = Buffer.concat(parts).subarray(0, HEAD_BYTES);
+    const recognised = recogniseFile(head, fileName, head.length >= byteLength);
+    return recognised.handling === 'read' || recognised.handling === 'kept' ? 'file' : 'text';
+  }
+
+  /**
+   * ADR-0024 §6 with ADR-0025 §7 (the owner's decision of 2026-12-14): a PDF, an office file or a picture is attached by
+   * a job that reads it first. Refused now: more than Files keeps (`400 attachment_too_large`) and a message or chat that
+   * holds as many attachments as it may, files still being read counted (`409 attachment_limit`). The job is queued under
+   * the chat's lock, so a turn sent meanwhile cannot miss it. 202 with the job.
+   */
+  private async attachFileLater(
+    ctx: RequestContext, id: string, input: AddAttachment, file: { id: string; byteLength: number },
+  ): Promise<{ reply: ChatAttachmentAcceptedResponse; status: 202 }> {
+    const max = this.settings.files.maxOriginalBytes;
+    if (file.byteLength > max) {
+      throw badRequest('attachment_too_large', `This file is larger than the largest file POII keeps (${max} bytes). Nothing was attached and nothing was sent.`, {
+        maxBytes: max,
+      });
+    }
+    return this.db.orm.transaction(async tx => {
+      const { turn, attached } = await this.attachable(tx, ctx, id, input.turnNo);
+      const reading = (await attachingJobs(tx, id)).map(j => ({ chatTurnId: j.turnNo === turn.turnNo ? turn.id : '' }));
+      assertAttachmentRoom([...attached, ...reading], turn.id);
+      const queued = await enqueueJob(tx, ctx, CHAT_ATTACH_FILE_JOB, {
+        chatId: id, turnNo: turn.turnNo, uploadId: file.id, title: input.title ?? null,
+      }, { maxAttempts: 3 });
+      return { reply: { chatId: id, turnNo: turn.turnNo, jobId: queued.id }, status: 202 as const };
+    });
+  }
+
+  /**
+   * The CHAT_ATTACH_FILE_JOB job (ADR-0024 §6 with ADR-0025 §7): reads the file in the reading child (FilesService
+   * .attachFile), runs the never-send checks on its text (and the flag of the source the same bytes already are), and only
+   * then keeps the source and attaches it to the turn, under the chat's lock, as a text attachment is attached. A refusal
+   * keeps nothing and fails the job with its code (`attachment_never_send`, `attachment_limit`, `attachment_not_text`,
+   * `attachment_too_large`), audited as `chat.attachment_refused` with its code only. A file kept but not read (a scan,
+   * a picture, a damaged or hostile file) is attached with no text: the model cannot read it either, and nothing of it is
+   * sent. Returns ChatFileAttached.
+   */
+  private async attachFileJob(run: JobRun): Promise<ChatFileAttached> {
+    const ctx = run.ctx;
+    const p = run.job.payload as { chatId?: unknown; turnNo?: unknown; uploadId?: unknown; title?: unknown };
+    const id = String(p.chatId ?? '');
+    const turnNo = Number(p.turnNo);
+    const ws = ctx.workspace.id;
+    try {
+      this.requirePerson(ctx);
+      // The chat can still take it; checked again when it is linked.
+      await this.db.orm.transaction(async tx => this.attachable(tx, ctx, id, turnNo));
+      const check = async (text: string, aiAllowed: boolean) => {
+        if (!aiAllowed || await messageNeverSend(this.db.orm, ws, text, id)) throw attachmentNeverSend();
+      };
+      const read = await this.files.attachFile(run, {
+        uploadId: String(p.uploadId ?? ''), chatId: id, title: typeof p.title === 'string' && p.title.trim() ? p.title.trim().slice(0, 500) : null,
+      }, check);
+      const linked = await this.db.orm.transaction(async tx => {
+        const { turn, attached } = await this.attachable(tx, ctx, id, turnNo);
+        const kept = (await tx.select({ id: source.id, aiAllowed: source.aiAllowed }).from(source).where(eq(source.id, read.sourceId)))[0];
+        const revision = (await tx.select({ text: sourceRevision.contentText, sha: sourceRevision.contentSha256 }).from(sourceRevision)
+          .where(and(eq(sourceRevision.id, read.revisionId), eq(sourceRevision.sourceId, read.sourceId))))[0];
+        if (!kept || !revision) throw notFound('Source');
+        // Marked never send to AI, or a passage of it became never-send, since the checks above.
+        if (!kept.aiAllowed || await messageNeverSend(tx, ws, revision.text, id)) throw attachmentNeverSend();
+        const again = attached.find(a => a.chatTurnId === turn.id && a.sourceId === kept.id);
+        if (again) return this.attachmentReply(tx, id, turn.turnNo, again);
+        assertAttachmentRoom(attached, turn.id);
+        await tx.insert(chatAttachment).values({
+          id: newId(), chatId: id, workspaceId: ws, chatTurnId: turn.id, sourceId: kept.id, revisionId: read.revisionId, attachedByActorId: ctx.actor.id,
+        });
+        const [key] = await issueKeys(tx, id, ws, [{ kind: 'file', targetId: kept.id }]);
+        await tx.update(chat).set({ updatedAt: new Date() }).where(eq(chat.sourceId, id));
+        // No title, no text: ids, the key, the size and hash of its text, how much of it was read.
+        await audit(tx, ctx, 'chat.attachment_added', 'source', id, {
+          turnNo: turn.turnNo, sourceId: kept.id, revisionId: read.revisionId, key, sameContent: read.deduplicated, contentSha256: revision.sha,
+          byteLength: Buffer.byteLength(revision.text, 'utf8'), jobId: run.job.id, readState: read.reading?.state ?? null,
+        });
+        return { chatId: id, turnNo: turn.turnNo, sourceId: kept.id, revisionId: read.revisionId, key: key!, sameContent: read.deduplicated };
+      });
+      return { ...linked, mediaType: read.mediaType, reading: read.reading };
+    } catch (error) {
+      const code = error instanceof AppError || error instanceof JobFailed ? error.code : null;
+      if (code && ATTACHMENT_REFUSALS.has(code)) {
+        await this.db.orm.transaction(tx => audit(tx, ctx, 'chat.attachment_refused', 'source', id, { code, jobId: run.job.id }));
+      }
+      // A refusal is the file's or the chat's answer: never tried again.
+      if (error instanceof AppError && error.status < 500) throw new JobFailed(error.code, error.message);
+      throw error;
+    }
   }
 
   /** The chat (locked) may take an attachment on this turn: its own, not archived, of the second mode, the turn sendable. */

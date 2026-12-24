@@ -16,6 +16,10 @@
 // 5. The source or revision, its map, passages, arrival and audit event are written in one transaction
 //    (SourcesService.storeFile).
 //
+// ADR-0024 §6 with ADR-0025 §7 (the owner's decision of 2026-12-14): a PDF, an office file or a picture attached in a
+// chat of "Work with a model" is read the same way (attachFile), by the chat's own job, with one step more: the
+// never-send checks run on the file's text before anything is kept, and a refusal keeps nothing.
+//
 // ADR-0025 §9: the import library brings in the PDFs and office files it read the same way (bringInFromLibrary), from
 // its item's copy of the bytes instead of an upload. The library read them in the reading child with the same extractor;
 // that reading, checked again as the child's answer is, is used when the extractor is still the same one and the file
@@ -90,6 +94,21 @@ const REFUSED_MESSAGE = 'POII does not keep this kind of file: it keeps document
 export function extractorFor(mediaType: string): ExtractorInfo | null {
   const entry = Object.values(EXTRACTORS).find(e => e.mediaTypes.includes(mediaType));
   return entry ? extractorInfo(entry) : null;
+}
+
+/**
+ * The check a file attached in a chat passes before it is kept (ChatsService): `text` is what the model could be sent,
+ * `aiAllowed` the flag of the source the same bytes already are (true for a new file). It throws to refuse.
+ */
+export type AttachmentCheck = (text: string, aiAllowed: boolean) => Promise<void>;
+
+/** What a file attached in a chat is, once kept: the source and revision, as bringing it in gives them. */
+export interface AttachedFile {
+  sourceId: string;
+  revisionId: string;
+  deduplicated: boolean;
+  mediaType: string;
+  reading: FileBroughtIn['reading'];
 }
 
 interface BringInPayload {
@@ -312,12 +331,66 @@ export class FilesService implements OnModuleInit {
   }
 
   /**
+   * ADR-0024 §6 with ADR-0025 §7 (the owner's decision of 2026-12-14): a completed upload of the asker's, attached in the
+   * chat `chatId`, read by the chat's job (CHAT_ATTACH_FILE_JOB) as `source.bring_in_file` reads it:
+   * - more than Files keeps fails with `attachment_too_large`; a kind that is neither read nor kept by Files (text goes
+   *   the chat's own way, at once) with `attachment_not_text`;
+   * - the same bytes already a file of the workspace are that source: `check` runs on its text and its flag first, then
+   *   the arrival is recorded;
+   * - otherwise the original is copied and read in the reading child, `check` runs on the text read, and only then is
+   *   the source stored (a new source, stated by the asker, allowed to AI, its origin naming the chat). A refusal by
+   *   `check` keeps nothing: the copy of the original goes, and no source, arrival or passage is written.
+   * A file kept but not read (a scan, a picture, a damaged or hostile file) is stored with no text, as in Files.
+   */
+  async attachFile(run: JobRun, input: { uploadId: string; chatId: string; title: string | null }, check: AttachmentCheck): Promise<AttachedFile> {
+    const ctx = run.ctx;
+    requireCapability(ctx.actor, 'propose');
+    const row = (await this.db.orm.select().from(upload).where(and(
+      eq(upload.id, input.uploadId), eq(upload.workspaceId, ctx.workspace.id), eq(upload.createdByActorId, ctx.actor.id),
+    )))[0];
+    if (!row) throw new JobFailed('upload_missing', 'The upload no longer exists');
+    if (row.status !== 'complete' || !row.sha256) throw new JobFailed('upload_not_complete', 'The upload is not complete');
+    const max = this.settings.files.maxOriginalBytes;
+    if (row.byteLength > max) {
+      throw new JobFailed('attachment_too_large', `This file is larger than the largest file POII keeps (${max} bytes). Nothing was attached and nothing was sent.`);
+    }
+    const sha256 = row.sha256;
+    const arrival: FileArrival = {
+      sourceId: null, uploadId: row.id, fileName: row.fileName, title: input.title, aiAllowed: true, originalSha256: sha256, originalByteLength: row.byteLength,
+    };
+    const attached = (stored: Pick<StoredFile, 'sourceId' | 'revisionId' | 'deduplicated' | 'mediaType'>, reading: FileBroughtIn['reading']): AttachedFile => {
+      if (!stored.revisionId) throw new Error('A file attached without the revision it is');
+      return { sourceId: stored.sourceId, revisionId: stored.revisionId, deduplicated: stored.deduplicated, mediaType: stored.mediaType, reading };
+    };
+
+    // The same bytes again: that source, checked by its text and its flag before the arrival is recorded.
+    const same = await this.sources.findFileByOriginal(this.db.orm, ctx.workspace.id, sha256);
+    if (same) {
+      const text = (await this.db.orm.select({ text: sourceRevision.contentText }).from(sourceRevision).where(eq(sourceRevision.id, same.revisionId)))[0]?.text ?? '';
+      await check(text, same.row.aiAllowed);
+      const again = await this.sources.fileArrivesAgain(ctx, arrival);
+      if (again) return attached(again, again.reading ?? null);
+    }
+
+    const bytes: KeptBytes = { key: row.storageKey ?? uploadOriginalKey(sha256), sha256, byteLength: row.byteLength, fileName: row.fileName };
+    const { head, whole } = await this.head(bytes.key, row.byteLength);
+    const recognised = recogniseFile(head, row.fileName, whole);
+    if (recognised.handling !== 'read' && recognised.handling !== 'kept') {
+      throw new JobFailed('attachment_not_text', 'POII does not take this kind of file. Nothing was attached and nothing was sent.');
+    }
+    if (await run.cancelled()) throw new JobCancelled();
+    const stored = await this.keep(run, bytes, recognised, arrival, null, null, true, { check: text => check(text, true), attachedInChat: input.chatId });
+    return attached(stored, stored.reading);
+  }
+
+  /**
    * Steps 3 to 5: the original into the source's own folder, read (or kept without reading), and stored. `report`: say
-   * each step on the job's progress (the import library's job reports its own).
+   * each step on the job's progress (the import library's job reports its own). `attach`: a file attached in a chat
+   * (attachFile): its text is checked before it is stored, and its new source names the chat.
    */
   private async keep(
     run: JobRun, bytes: KeptBytes, recognised: RecognisedFile, arrival: FileArrival, note: string | null, earlier: EarlierReading | null,
-    report: boolean,
+    report: boolean, attach: { check: (text: string) => Promise<void>; attachedInChat: string } | null = null,
   ): Promise<FileJobResult> {
     const ctx = run.ctx;
     // 3. The original, into the source's own folder.
@@ -330,11 +403,14 @@ export class FilesService implements OnModuleInit {
       const { extractor, extraction } = await this.extract(run, recognised, key, bytes, earlier, report);
       if (await run.cancelled()) throw new JobCancelled();
       if (report) await run.progress(2, 3, 'Storing the file');
+      // A file attached in a chat: refused here, before anything is stored, when its text holds never-send material.
+      if (attach) await attach.check(extraction.text);
       // The extractor's recognition of the content stands over the first bytes' (it answers `damaged` for another kind).
       const mediaType = extraction.mediaType ?? recognised.mediaType;
       // 5. Store.
       const stored = await this.sources.storeFile(ctx, {
         ...arrival, newSourceId: sourceId, note, original: { storageKey: key, mediaType }, extractor, extraction,
+        ...(attach ? { attachedInChat: attach.attachedInChat } : {}),
       }).catch((error: unknown) => {
         // A refusal (`revision_content_exists`, a source deleted meanwhile) is the file's answer: never read it again.
         if (error instanceof AppError && error.status < 500) throw new JobFailed(error.code, error.message);

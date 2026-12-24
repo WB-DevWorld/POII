@@ -33,7 +33,7 @@ import { withheldNames } from './disclosure.js';
 import { anyMessageNeverSend, chatReadResult, earlierChat, listableChats, readRevisionOf, revisionText } from './work-chat-read.js';
 import { listRowText, listText, readMarkerHex, refusalLine, searchResultText, wrapList, type WorkRefusal } from './work-prompt.js';
 import { parseWorkToolCall, type WorkReadRequest } from './work-tools.js';
-import { cutAtParagraph, fileReadResult, revisionMaps } from './work-turn.js';
+import { cutAtParagraph, fileReadResult, noTextLines, revisionMaps } from './work-turn.js';
 
 /** ADR-0024 §2 (constants): the most items one search returns, and the rows of one list page. */
 export const SEARCH_ITEMS = 10;
@@ -406,9 +406,10 @@ export async function serveRound(tx: Exec, input: ServeInput): Promise<ServedRou
         continue;
       }
       const readKey = `R${readKeyNo}`;
+      const noText = (await noTextLines(tx, [file.revisionId])).get(file.revisionId) ?? null;
       const build = (end: number) => fileReadResult({
         readId: id, readKey, kind: 'read_file', fileKey: asked.file, sourceId: file.sourceId, revisionId: file.revisionId, start: asked.start, end,
-        revisionText: file.text, origin: file.origin, parts: file.parts,
+        revisionText: file.text, origin: file.origin, parts: file.parts, noText,
       });
       // The longest part, cut at a paragraph, that fits every limit: characters per read, then the next request's size and money.
       const most = Math.min(input.limits.maxReadChars, file.text.length - asked.start);
