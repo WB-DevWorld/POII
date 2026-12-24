@@ -13,10 +13,11 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { aiPageHref } from '@/app/ai/logic';
 import { AddEvidenceForm } from '@/components/AddEvidenceForm';
 import { CodeTag } from '@/components/Badges';
-import { CandidateForm } from '@/components/CandidateForm';
+import { CandidateForm, CandidateTitle } from '@/components/CandidateForm';
 import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ReaderDetails } from '@/components/ReaderDetails';
+import { RecordFields } from '@/components/RecordFields';
 import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
 import { RawExportView, RawViewsBar, askRawExport, dropRawExport, openRawExport, rawLayoutClass, rawTextClass } from '@/components/RawExportViews';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
@@ -36,7 +37,7 @@ import { actorName, formatDay, formatTime, midSentence, searchCutAt } from '@/li
 import { LABEL_CHOICES, labelChoicesPath, choiceValue, excerpt, labelKindGroups, passageHref, plural, readerLabels, type ReaderPassage } from '@/lib/labelling';
 import {
   anchorResultTerms, assignmentMadeByTerms, browseViewTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
-  recordKindPlurals, recordKindTerms, statedRoleTerms, statementModeTerms,
+  recordKindPlurals, recordKindTerms, reviewStateTerms, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
 import { markdownSpans } from '@/lib/markdown';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
@@ -487,15 +488,35 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       <CandidateForm
         action={createRecordAction}
         sourceId={view.source.id}
-        sourceTitle={view.source.title}
         revisionId={view.revision.id}
         content={text}
-        actors={detailsActors}
-        supersedable={replaceable}
         initialSpan={placed && !placed.near ? placed.span : null}
         preId="reading-text"
         draft={draftSpec(person, 'source-record', [view.source.id], `source:${view.source.id}`, neverSendSource)}
-      />
+      >
+        <RecordFields
+          idPrefix="cand"
+          actors={detailsActors}
+          defaults={{ kind: '' }}
+          titleField={<CandidateTitle id="cand-title" />}
+          // A new candidate cites this source, so this is the one source a competing time value can name here.
+          conflictSources={[{ id: view.source.id, title: view.source.title }]}
+        />
+        {replaceable.length ? (
+          <>
+            <label htmlFor="cand-supersedes">Replaces an earlier record (optional)</label>
+            <select id="cand-supersedes" name="supersedesRecordId" defaultValue="">
+              <option value="">No, this is new</option>
+              {replaceable.map(r => (
+                <option key={r.id} value={r.id}>
+                  {labelOf(recordKindTerms, r.kind)}: {r.title.length > 90 ? `${r.title.slice(0, 89)}…` : r.title}
+                </option>
+              ))}
+            </select>
+            <p className="hint">The earlier record stays current until this one is confirmed.</p>
+          </>
+        ) : null}
+      </CandidateForm>
     </>
   ) : null;
   // The versions the panel lists (with the source's details, asked for above when the details are open).
@@ -1008,7 +1029,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               {addTarget?.ok && addTarget.data.reviewState !== 'rejected' ? (
                 <AddEvidenceForm
                   action={addEvidenceAction}
-                  record={{ id: addTarget.data.id, title: addTarget.data.title, kind: addTarget.data.kind, reviewState: addTarget.data.reviewState }}
+                  record={{ id: addTarget.data.id, title: addTarget.data.title }}
+                  tags={<><CodeTag terms={recordKindTerms} code={addTarget.data.kind} /> <CodeTag terms={reviewStateTerms} code={addTarget.data.reviewState} /></>}
                   sourceId={view.source.id}
                   revisionId={view.revision.id}
                   content={text}
