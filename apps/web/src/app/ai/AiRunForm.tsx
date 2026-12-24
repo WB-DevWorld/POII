@@ -37,6 +37,8 @@ type Props = {
   tier?: AiTier;
   keep?: string;
   replaces?: string;
+  /** `approve`: what the replaced approval names for other tasks (`<task>:<tier>`, ADR-0021 §8), kept as they were. */
+  otherTasks?: string[];
   ceilingDefault?: string;
   expiry?: ExpiryChoice[];
   /** Words for the most one request can cost at the chosen model (`perRequestMaxUsd`). */
@@ -208,6 +210,7 @@ export function AiRunForm(props: Props) {
         <>
           {props.keep ? <input type="hidden" name="keep" value={props.keep} /> : null}
           {props.replaces ? <input type="hidden" name="replaces" value={props.replaces} /> : null}
+          {props.otherTasks?.map(t => <input key={t} type="hidden" name="taskTier" value={t} />)}
           <label htmlFor="ai-ceiling">Your approval’s own spending limit, in US dollars (optional)</label>
           <input
             id="ai-ceiling"

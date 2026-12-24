@@ -156,6 +156,7 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   // ask-work.spec.ts reaches them.
   { name: 'What the model may read in a chat', path: s => onWorkInstall(s, w => `/ask/${w.chatId}/scope`), mockModel: true },
   { name: 'What the model asks to read', path: s => onWorkInstall(s, w => `/ask/${w.chatId}/turns/${w.turnNo}/rounds/${w.roundNo}`), mockModel: true },
+  { name: 'Organising a list with AI', path: '/ai/organise?from=view:unfiled' },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
   { name: 'A confirmed record', path: s => `/records/${s.decisionId}` },

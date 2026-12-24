@@ -704,6 +704,11 @@ function ConsentModeSection(props: {
     const replaced = props.myConsents.find(c =>
       c.id === asked.replaces && c.mode === 'once' && c.subject.kind === 'source' && c.subject.id === source.id && c.provider === provider?.provider);
     const keep = replaced ? keptTiers(asked.keep, tier, usable) : [];
+    // ADR-0021 §8: the API replaces the person's approval of this source and provider that is in force, whatever it names, so
+    // what that one names for other tasks (organising) is kept, never dropped by approving for finding decisions.
+    const inForce = replaced ?? props.myConsents.find(c =>
+      c.state === 'in_force' && c.mode === 'once' && c.subject.kind === 'source' && c.subject.id === source.id && c.provider === provider?.provider);
+    const otherTasks = inForce ? inForce.tasks.filter(t => t.task !== PAGE_TASK) : [];
     const ceiling = /^\d{1,4}(?:\.\d{1,2})?$/.test(asked.ceiling ?? '') ? Number(asked.ceiling).toFixed(2) : (AI_CONSENT_DEFAULT_CEILING_USD.once ?? 1).toFixed(2);
     const perRequest = [tier, ...keep].map(t => provider?.tiers.find(x => x.tier === t)?.perRequestMaxUsd ?? null);
     const perRequestMax = perRequest.every(v => v !== null) ? Math.max(...(perRequest as number[])) : null;
@@ -719,6 +724,12 @@ function ConsentModeSection(props: {
         {replaced ? (
           <p className="hint" data-testid="ai-approve-again-note">
             This replaces your earlier approval for this source{keep.length ? ` and keeps ${keep.map(tierLabel).join(' and ')}` : ''}.
+          </p>
+        ) : null}
+        {otherTasks.length ? (
+          <p className="hint" data-testid="ai-approve-keeps-other">
+            Your approval for this source with {PROVIDER_LABEL[inForce!.provider] ?? inForce!.provider} also names {consentModelsWords(otherTasks)}.
+            Approving here replaces it and keeps that as it is.
           </p>
         ) : null}
         {provider ? (
@@ -809,6 +820,7 @@ function ConsentModeSection(props: {
           tier={tier}
           keep={keep.length ? keep.join(',') : undefined}
           replaces={replaced?.id}
+          otherTasks={otherTasks.map(t => `${t.task}:${t.tier}`)}
           ceilingDefault={ceiling}
           expiry={expiryChoices('once', AI_CONSENT_EXPIRY_HOURS)}
           perRequestMax={perRequestMax !== null ? formatUsd(perRequestMax) : null}

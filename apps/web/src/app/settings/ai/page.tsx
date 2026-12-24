@@ -164,6 +164,11 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
               const findDecisions = status.ok ? status.data.tasks.find(t => t.task === 'find_decisions')?.tier ?? 'mid' : 'mid';
               return { tier, label: tierLabel(tier), isDefault: tier === findDecisions };
             })}
+            organiseTiers={AI_TIERS.map(tier => {
+              const organise = status.ok ? status.data.tasks.find(t => t.task === 'organise')?.tier ?? 'small' : 'small';
+              // Default, owner to confirm: no organising model is ticked; organising is covered only when the owner ticks one.
+              return { tier, label: `${tierLabel(tier)}${tier === organise ? ' (the usual for organising)' : ''}`, isDefault: false };
+            })}
             expiry={expiryChoices('standing', AI_CONSENT_EXPIRY_HOURS)}
             defaultProvider={status.ok ? status.data.defaultProvider ?? 'anthropic' : 'anthropic'}
             maxCeiling={formatUsd(AI_CONSENT_MAX_CEILING_USD)}

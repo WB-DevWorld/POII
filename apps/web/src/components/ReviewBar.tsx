@@ -6,6 +6,7 @@ import { plural } from '@/lib/labelling';
 import { readerFoldHref } from '@/lib/folds';
 import { decisionRef } from '@/lib/suggestions';
 import { ActionForm, SubmitButton } from './ActionForm';
+import { OrganiseLink } from './OrganiseLink';
 import { SuggestionList } from './Suggestions';
 import s from './ReviewBar.module.css';
 
@@ -28,7 +29,14 @@ type Waiting = {
 // ADR-0021 §10: the conversation's organising suggestions, dashed, in a disclosure that opens without JavaScript,
 // and "Confirm all N for this conversation" beside "Done with this one": it confirms the ones loaded when the page was
 // drawn (their ids are in the form), nothing that arrived later. The bar lists the first few, so the page stays light.
-export async function ReviewBar({ batchId, sourceId, suggestions }: { batchId: string; sourceId: string; suggestions?: Waiting }) {
+// With `organise` (someone who may propose, AI on, the source not never-send), "Suggest labels and folders" for this item
+// (ADR-0021 §10): a link to the organising page asking every time, which sends nothing until a person presses Send there.
+export async function ReviewBar({ batchId, sourceId, suggestions, organise = false }: {
+  batchId: string;
+  sourceId: string;
+  suggestions?: Waiting;
+  organise?: boolean;
+}) {
   const review = await apiTry<ImportReviewView>(`/v1/import-batches/${batchId}/review`);
   if (!review.ok) return null;
   const { total, reviewed, next } = review.data;
@@ -70,6 +78,11 @@ export async function ReviewBar({ batchId, sourceId, suggestions }: { batchId: s
         )}
         <a href={`/imports/library/${batchId}`}>Back to the batch</a>
       </div>
+      {organise ? (
+        <OrganiseLink to={{ source: sourceId, askEveryTime: true }} across testId="review-organise">
+          Suggest labels and folders
+        </OrganiseLink>
+      ) : null}
       {suggestions && waiting.length ? (
         <details className={s.suggested} data-testid="review-suggestions">
           <summary>

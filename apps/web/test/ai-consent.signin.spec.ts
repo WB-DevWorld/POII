@@ -4,8 +4,9 @@ import { expect, test } from './security-guard';
 
 // A standing approval (ADR-0019 §4) under local-signin, with the real built API and web app: only the owner gives one, on
 // AI spending, with the password entered again. A wrong password is refused in plain words and the field is emptied;
-// the right one gives it, and the finding-decisions page then offers "Standing approval" and sends under it. Selected by
-// POII_E2E_IDENTITY=local-signin (playwright.config.ts: files ending signin.spec.ts).
+// the right one gives it, and the finding-decisions page then offers "Standing approval" and sends under it. It names
+// finding decisions only, so approving it again with organising added (ADR-0021 §8) needs the password again too.
+// Selected by POII_E2E_IDENTITY=local-signin (playwright.config.ts: files ending signin.spec.ts).
 //
 // AI is on in a clean install of its own, under local-signin, whose API answers the provider hosts with a MOCKED
 // provider (clean-install.ts, `mockAi`): fake keys, and no request ever reaches a real AI provider. A fresh database,
@@ -72,7 +73,11 @@ test('a standing approval: the owner gives one with the password; a wrong one is
     await expect(page.getByTestId('standing-grant').getByRole('heading', { name: 'Give a standing approval' })).toBeVisible();
     await expect(page.getByTestId('standing-not-here')).toHaveCount(0);
     await expect(page.getByTestId('ai-approvals-none')).toBeVisible();
-    await expect(form.getByRole('checkbox', { name: 'Standard' })).toBeChecked();
+    await expect(form.getByRole('group', { name: 'Finding decisions with' }).getByRole('checkbox', { name: 'Standard' })).toBeChecked();
+    // ADR-0021 §8: organising only when ticked; none is by default.
+    const organising = form.getByRole('group', { name: 'Organising with (optional)' }).getByRole('checkbox');
+    await expect(organising).toHaveCount(3);
+    for (const box of await organising.all()) await expect(box).not.toBeChecked();
     await expectNoSeriousAxeFindings(page, 'AI spending with the standing approval form');
   });
 
@@ -107,5 +112,26 @@ test('a standing approval: the owner gives one with the password; a wrong one is
     await expect(result.getByTestId('ai-candidates')).toContainText('Drafted by AI');
     await expect(page.getByTestId('ai-cost-consent')).toContainText('no spending limit of its own');
     await expect(page.getByTestId('ai-sent-text')).toContainText(DECISION);
+  });
+
+  await test.step('ADR-0021 §8: it does not name organising; approving again with it added needs the password, and organising then starts under it', async () => {
+    await page.goto(web(`/ai/organise?source=${sourcePath.split('/')[2]}`));
+    await expect(page.getByTestId('organise-ask')).toHaveAttribute('data-mode', 'every_request');
+    await expect(page.getByTestId('organise-again-offer')).toHaveAttribute('data-mode', 'standing');
+    await page.getByTestId('organise-again-offer').getByRole('link', { name: 'Approve again with organising added' }).click();
+    await expect(page).toHaveURL(/\/settings\/ai\/approvals\/[0-9a-f-]{36}\?back=.+#organise-again$/);
+    const again = page.getByTestId('organise-again-form');
+    await expect(again.getByLabel('Your password')).toHaveValue('');
+    await expectNoSeriousAxeFindings(page, 'approve a standing approval again with organising added');
+    await again.getByLabel('Your password').fill(password);
+    await again.getByRole('button', { name: 'Approve again with organising added', exact: true }).click();
+    await expect(page).toHaveURL(/\/ai\/organise\?source=[0-9a-f-]{36}&approved=again#approved-again$/);
+    await expect(page.getByTestId('organise-approved-again')).toBeVisible();
+    await expect(page.getByTestId('organise-ask')).toHaveAttribute('data-mode', 'standing');
+    const line = page.getByTestId('organise-consent-line');
+    await expect(line).toHaveAttribute('data-mode', 'standing');
+    await expect(line).toContainText('Organising');
+    await expect(line).toContainText('Finding decisions');
+    expect(await page.content(), 'the password is never put back into the page').not.toContain(password);
   });
 });

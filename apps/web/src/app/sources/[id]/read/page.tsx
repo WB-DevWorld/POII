@@ -28,6 +28,7 @@ import { LinksSummary } from '@/components/SourceLinks';
 import { linkingOf, linkingQuery } from '@/lib/links';
 import { markedText } from '@/components/MarkedText';
 import { meTry } from '@/lib/me';
+import { OrganiseLink } from '@/components/OrganiseLink';
 import { ASK_PINNED_MAX, askHref } from '@/lib/ai-ask';
 import { SuggestionList } from '@/components/Suggestions';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -326,6 +327,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const canPropose = me.ok && me.data.capabilities.canPropose;
   // ADR-0023 §8: a new readable copy from the raw export, offered when an older importer version made this one.
   const again = canPropose ? readableAgainOf(view) : null;
+  // ADR-0021 §2, §10: who sees "Suggest labels and folders" for this source, as for "Find decisions with AI".
+  const canOrganise = canPropose && me.ok && me.data.aiEnabled && view.source.aiAllowed;
   // ADR-0020 §9: Ask POII about this source, or a passage of it: a source that may go to AI and is not a chat itself.
   const askable = canPropose && view.source.aiAllowed && view.source.kind !== 'chat';
   // Typed drafts (ADR-0015 §10): kept on the device when they cannot be sent, never for never-send material. A mark's
@@ -637,6 +640,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           batchId={reviewBatch}
           sourceId={view.source.id}
           suggestions={{ ...suggested, names, canConfirm, back: readerBack, source: suggestionSource }}
+          organise={canOrganise}
         />
       ) : null}
       <header className={s.head} id="reader-head">
@@ -755,6 +759,14 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           <p className={s.markHint} data-testid="mark-hint">
             To mark a decision, select its words and choose <strong>Decision</strong>.
           </p>
+        ) : null}
+        {canOrganise && !reviewBatch ? (
+          // ADR-0021 §2, §10 and ADR-0023 §5 (the Reader is where an action on one source starts): a link to the
+          // organising page for this source, dashed like every AI suggestion. In the review queue it sits in the review
+          // bar instead, asking every time.
+          <OrganiseLink to={{ source: view.source.id }} testId="reader-organise">
+            Suggest labels and folders
+          </OrganiseLink>
         ) : null}
         {suggestedCount && !reviewBatch ? (
           // Under 1920 px the topic pane is not shown; this leads to the suggestions in the panel's Details. Dashed, and

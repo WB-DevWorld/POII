@@ -5,17 +5,21 @@
 // own approval, or anyone's for the owner (the API answers 403 otherwise). A page of its own rather than a fold-out on
 // AI spending, so it needs no JavaScript and the list there stays short.
 import type { Metadata } from 'next';
-import type { AiConsentDetail, AiConsentUse } from '@poii/contracts';
+import type { AiConsentDetail, AiConsentsResponse, AiConsentUse, AiConsentView, AiStatusResponse, AiTier, MeResponse } from '@poii/contracts';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import r from '@/components/SettingsRows.module.css';
-import { formatUsd, tierLabel } from '@/lib/ai-spending';
+import {
+  consentModelsWords, consentSubjectWords, consentTimeWords, mayAddOrganising, organiseAddedWords, organiseReturnPath, STANDING_NEEDS_SIGNIN,
+} from '@/lib/ai-consent';
+import { AI_TIERS, formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry } from '@/lib/api';
 import { formatTime } from '@/lib/format';
-import { aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, codeTitle, labelOf } from '@/lib/labels';
+import { aiConsentModeTerms, aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, codeTitle, labelOf } from '@/lib/labels';
 import { currentMe } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
 import { SETTINGS_CRUMB } from '@/lib/settings-page';
 import { ApprovalCard } from '../../Approvals';
+import { OrganiseAgainForm, type OrganiseTierChoice } from '../../OrganiseAgainForm';
 import s from './approval.module.css';
 
 export const metadata: Metadata = { title: 'An AI approval' };
@@ -51,6 +55,8 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
     );
   }
   const consent = detail.data;
+  // ADR-0021 §8: the organising page this was opened from (`?back=`), as its own address only.
+  const back = organiseReturnPath(first(sp.back) ?? '');
   return (
     <section data-testid="ai-approval-page">
       {crumbs}
@@ -64,7 +70,13 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
           The approval is withdrawn. POII asks again from the next request; a request already on its way finishes and is counted.
         </p>
       ) : null}
+      {first(sp.again) && consent.replacesConsentId === first(sp.again) ? (
+        <p className="notice ok" role="status" id="approved-again" data-testid="organise-again-done">
+          {organiseAddedWords(consent)}
+        </p>
+      ) : null}
       <ApprovalCard consent={consent} actorId={me?.actor.id ?? null} detail />
+      {me && mayAddOrganising(consent, me.actor.id) ? <OrganiseAgain consent={consent} me={me} back={back} /> : null}
       <h2 id="uses-heading">What it was used for</h2>
       {consent.uses.length ? (
         // Rows, not a table (owner decision 16): each use leads with when it was, then the task, the model's tier and the
@@ -101,6 +113,97 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
           What each code means is in the <a href="/glossary">glossary</a>.
         </p>
       </details>
+    </section>
+  );
+}
+
+/**
+ * ADR-0021 §8: "Approve again with organising added" (#organise-again), for the person's own approval in force that does
+ * not name organising (one source, or standing): what the new approval keeps (everything this one names), what it adds
+ * (organising, at the model chosen), and the form; or why it cannot be given here (AI off, not allowed to spend, or a
+ * standing approval without password sign-in). The new approval replaces this one, which is never changed. `?back=`
+ * names the organising page to return to; `?again=` the approval a new one replaced.
+ */
+async function OrganiseAgain({ consent, me, back }: { consent: AiConsentView; me: MeResponse; back: string | null }) {
+  const [status, consents] = await Promise.all([apiTry<AiStatusResponse>('/v1/ai/status'), apiTry<AiConsentsResponse>('/v1/ai/consents')]);
+  const standing = consent.mode === 'standing';
+  const maySpend = me.allowed?.includes('ai_execute') ?? false;
+  const mayTop = me.allowed?.includes('ai_top_tier') ?? false;
+  const provider = status.ok ? status.data.providers.find(p => p.provider === consent.provider) : undefined;
+  const usual: AiTier = (status.ok ? status.data.tasks.find(t => t.task === 'organise')?.tier : undefined) ?? 'small';
+  // ADR-0022 §4: Most capable only for someone allowed it.
+  const usable = (tier: AiTier) => (provider?.tiers.find(t => t.tier === tier)?.available ?? false) && (tier !== 'top' || mayTop);
+  const tiers: OrganiseTierChoice[] = AI_TIERS.map(tier => {
+    const model = provider?.tiers.find(t => t.tier === tier)?.model;
+    return {
+      tier,
+      label: `${tierLabel(tier)}${model ? ` (${model})` : ''}${tier === usual ? ', the usual for organising' : ''}${usable(tier) ? '' : ' (not set up)'}`,
+      disabled: !usable(tier),
+    };
+  });
+  const defaultTier = usable(usual) ? usual : AI_TIERS.find(usable) ?? usual;
+  let blocked: string | null = null;
+  if (!me.aiEnabled || !status.ok) blocked = 'AI is off on this POII, so no approval can be given now.';
+  else if (!maySpend || (consents.ok && !consents.data.canGrant)) blocked = 'Only someone who may spend on AI gives an approval.';
+  else if (standing && consents.ok && !consents.data.canGrantStanding) blocked = STANDING_NEEDS_SIGNIN;
+  else if (!provider?.configured) blocked = `${providerLabel(consent.provider)} is not set up on this POII now, so no approval for it can be given.`;
+  else if (!tiers.some(t => !t.disabled)) blocked = `No model of ${providerLabel(consent.provider)} can be used for organising on this POII now.`;
+
+  return (
+    <section id="organise-again" aria-labelledby="organise-again-heading" data-testid="organise-again" data-consent={consent.id}>
+      <h2 id="organise-again-heading">Approve again with organising added</h2>
+      <p>
+        This approval does not name organising, so it does not cover it: an approval covers only the tasks it names, and never one
+        added to POII after it was given. Approving again gives a <strong>new</strong> approval with the same terms, plus organising.
+        This one is replaced, not changed: it stays listed with what it spent.
+      </p>
+      <dl className="meta" data-testid="organise-again-terms">
+        <div>
+          <dt>How POII asks</dt>
+          <dd data-code={consent.mode} title={codeTitle(aiConsentModeTerms, consent.mode)}>{labelOf(aiConsentModeTerms, consent.mode)}</dd>
+        </div>
+        <div>
+          <dt>What it covers</dt>
+          <dd>{consentSubjectWords(consent.subject)}</dd>
+        </div>
+        <div>
+          <dt>Provider</dt>
+          <dd>{providerLabel(consent.provider)}</dd>
+        </div>
+        <div>
+          <dt>It keeps</dt>
+          <dd>{consentModelsWords(consent.tasks)}</dd>
+        </div>
+        <div>
+          <dt>Its own spending limit</dt>
+          <dd data-testid="organise-again-limit">
+            {consent.ceilingUsd === null
+              ? 'none of its own (the daily and monthly limits still apply)'
+              : `${formatUsd(consent.ceilingUsd)}, counted again from nothing for the new approval`}
+          </dd>
+        </div>
+        <div>
+          <dt>It ends</dt>
+          <dd>{consentTimeWords(consent)}, as this one does</dd>
+        </div>
+      </dl>
+      <p className="hint">
+        Each model is the one set for its choice now, at the prices in force now. The approval lets POII send and spend when a person
+        asks it to organise; it never starts organising by itself, and it confirms nothing: every suggestion waits for a person to
+        confirm or reject it. Material marked never send to AI is never sent, whatever an approval says.
+      </p>
+      {blocked ? (
+        <p className="notice break" role="status" data-testid="organise-again-not-here">
+          {blocked}
+        </p>
+      ) : (
+        <OrganiseAgainForm consentId={consent.id} mode={consent.mode} back={back} tiers={tiers} defaultTier={defaultTier} />
+      )}
+      {back ? (
+        <p>
+          <a href={back}>Back to organising</a>
+        </p>
+      ) : null}
     </section>
   );
 }

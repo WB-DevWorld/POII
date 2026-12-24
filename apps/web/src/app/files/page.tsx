@@ -23,6 +23,7 @@ import {
   createFolderAction, createProjectAction, fileSourceAction, makeHomeAction, moveFolderAction, removeFolderAction, renameFolderAction,
   unfileSourceAction,
 } from './actions';
+import { OrganiseHere } from './OrganiseHere';
 import s from './files.module.css';
 
 // Files and folders (ADR-0015 §5), after the reading-first sketches: a folder tree (projects at the top, nested
@@ -514,6 +515,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               </a>
             </p>
           ) : null}
+
+          <OrganiseHere place={place} folder={folder} project={project} tree={tree} unfiled={viewResults[BROWSE_VIEWS.indexOf('unfiled')]} />
 
           {listGone ? (
             <p className="notice warn" role="status" data-testid="files-gone">
