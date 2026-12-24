@@ -1,5 +1,5 @@
 import type { RecordCurrentFacts } from '@poii/contracts';
-import { AnchorBadge } from '@/components/Badges';
+import { AnchorBadge, RetoldTag } from '@/components/Badges';
 import { formatTime } from '@/lib/format';
 import { citationWhere } from '@/lib/file-parts';
 import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
@@ -68,6 +68,7 @@ export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFa
                 Main evidence: {evidence.sourceTitle ?? 'source'}, {citationWhere(evidence.locator)}
               </a>{' '}
               <AnchorBadge result={evidence.anchorResult} />
+              {evidence.retold ? <> <RetoldTag /></> : null}
             </p>
           </div>
         ) : (

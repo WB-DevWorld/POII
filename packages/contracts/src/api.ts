@@ -573,6 +573,8 @@ export const EvidenceView = z.object({
   /** False when the source was deleted; exports list it as unavailable. */
   available: z.boolean(),
   sourceAiAllowed: z.boolean().nullable(),
+  /** Only on a passage of a chat an assistant retold (ADR-0026, open question 8): POII cannot check its words. */
+  retold: z.literal(true).optional(),
 });
 export type EvidenceView = z.infer<typeof EvidenceView>;
 
@@ -5626,6 +5628,14 @@ export const ReaderContextResponse = z.object({
    */
   linkFind: z.object({ byTitle: z.array(SourceView), byText: z.union([SearchResponse, PartProblem]) }).nullable(),
   linkTo: SourceView.nullable(),
+  /**
+   * When the source is a chat saved from a connected tool (ADR-0026 §2), else null: how faithful its words are, and the
+   * messages saved but not in the readable copy yet, with when they show at the latest. `settlesBy` is null when none
+   * waits, or while saving chats is off (nothing settles then, so nothing is promised).
+   */
+  savedChat: z.object({
+    id: Id, fidelity: CaptureFidelity, waiting: z.number().int().nonnegative(), settlesBy: IsoTime.nullable(),
+  }).nullable(),
 });
 export type ReaderContextResponse = z.infer<typeof ReaderContextResponse>;
 
