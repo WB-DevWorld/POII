@@ -1,19 +1,14 @@
-// The owner's page budgets (page-budgets.budget.ts) on the pages of Ask POII's "Work with a model" (ADR-0024 §13): they
+// The owner's page budgets (page-budgets.budget.ts) on the pages of Ask POII, "Work with a model" (ADR-0024 §13) and "From my records": they
 // need AI on and a model's answer, so they are measured on a clean install with the MOCKED model (clean-install.ts:
 // fake keys, no request ever reaches a real AI provider), its web server behind the same counting proxy. Each page is
 // measured with one project and again with twelve: "Look in" offers every project and folder, and must not ask per project.
 import { expect, test } from '@playwright/test';
-import { brokenAnswer, rounds, type BudgetCall } from './budget-rounds';
+import { rounds, type BudgetCall } from './budget-rounds';
 import { startCleanInstall } from './clean-install';
 
 const CALLS = 6;
 const ROUNDS = 2;
 const JSON_KB = 150;
-/**
- * Three rounds: what these show beside the answer is known only from the chat's own answer (the passage cited first, or
- * the preview its question was sent from), as in a chat "From my records". The sign-in check is the first round.
- */
-const THREE_ROUNDS = new Set(['A chat, answered', 'A chat, what was sent beside it', 'What was sent']);
 const PROJECTS = 12;
 
 test('every page of Work with a model renders within its API budget, with one project and with twelve', async () => {
@@ -54,6 +49,12 @@ test('every page of Work with a model renders within its API budget, with one pr
     await call('POST', `/v1/chats/${held}/turns/1/send`, { previewId: preview.previewId });
     await settled(held, 'to_check');
     const unsent = await newChat();
+    // "From my records" uses the same chat page, and needs an answer to be measured too.
+    const { chatId: records } = await call<{ chatId: string }>('POST', '/v1/chats', { message: 'When does the van leave?', scope: { kind: 'workspace' } });
+    const asked = await call<{ previewId: string }>('POST', `/v1/chats/${records}/turns/1/preview`, {});
+    await call('POST', `/v1/chats/${records}/turns/1/send`, { previewId: asked.previewId });
+    await settled(records, 'answered');
+    const { chatId: toCheck } = await call<{ chatId: string }>('POST', '/v1/chats', { message: 'When does the van leave?', scope: { kind: 'workspace' } });
 
     const pages: Array<[name: string, path: string]> = [
       ['A new chat', '/ask?mode=model'],
@@ -66,6 +67,12 @@ test('every page of Work with a model renders within its API budget, with one pr
       ['Check before it is sent', `/ask/${unsent}/turns/1/preview`],
       ['What the model asks to read', `/ask/${held}/turns/1/rounds/1`],
       ['What was sent', `/ask/${answered}/turns/1/sent`],
+      ['A chat from my records, answered', `/ask/${records}`],
+      ['A chat from my records, its marks', `/ask/${records}?evidence=marks&turn=1`],
+      ['A chat from my records, what was sent beside it', `/ask/${records}?evidence=sent&turn=1`],
+      ['A chat from my records, asked again', `/ask/${records}?again=1`],
+      ['A chat from my records, the check over it', `/ask/${toCheck}?check=1`],
+      ['A chat from my records, what was sent', `/ask/${records}/turns/1/sent`],
     ];
     const rows: string[] = [];
     const over: string[] = [];
@@ -81,8 +88,9 @@ test('every page of Work with a model renders within its API budget, with one pr
         const kb = calls.reduce((sum, c) => sum + c.bytes, 0) / 1024;
         const fails = [
           page.status !== 200 && `the page answered ${page.status}`,
-          calls.some(brokenAnswer) && 'an API call failed',
-          calls.length > CALLS && `${calls.length} calls`, most > (THREE_ROUNDS.has(name) ? 3 : ROUNDS) && `${most} rounds`, kb > JSON_KB && `${kb.toFixed(0)} KB`,
+          // A refused call draws a page with less on it, which would measure as within the budget.
+          calls.some(c => c.status >= 400) && 'an API call failed',
+          calls.length > CALLS && `${calls.length} calls`, most > ROUNDS && `${most} rounds`, kb > JSON_KB && `${kb.toFixed(0)} KB`,
           before.has(name) && before.get(name) !== calls.length && `${before.get(name)} calls with one project, ${calls.length} with ${projects}`,
         ].filter(Boolean);
         before.set(name, calls.length);
