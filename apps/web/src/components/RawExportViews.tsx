@@ -3,9 +3,8 @@ import { ApiError, apiRaw, toProblem, type Problem } from '@/lib/api';
 import { formatBytes } from '@/lib/backup';
 import { codeTitle, jsonKindTerms, labelOf, rawExportStateTerms, readerViewTerms } from '@/lib/labels';
 import {
-  JsonShapeError, STRUCTURE_MAX_BYTES, STRUCTURE_PAGE, decodeRaw, isPart, rawPageAt, rawPageOf, rawPageWindow, readWindow, readerViews, structureOf,
-  type RawViews, type StructureRow, type ViewPlace,
-  type ReaderView,
+  JsonShapeError, STRUCTURE_MAX_BYTES, STRUCTURE_PAGE, decodeRaw, isPart, rawPageAt, rawPageOf, rawPageWindow, readAnswer, readerViews, structureOf,
+  type RawViews, type ReaderView, type StructureRow, type ViewPlace,
 } from '@/lib/raw-views';
 import { ProblemNotice } from './ProblemNotice';
 import v from './RawExportViews.module.css';
@@ -88,7 +87,18 @@ export function RawViewsBar({ views, again }: { views: RawViews; again?: Readabl
 
 type Revision = ReadingView['revision'];
 
-type Opened = { ok: true; body: ReadableStream<Uint8Array>; sha256: string | null } | { ok: false; problem: Problem };
+/**
+ * The whole answer, never its body alone: once nothing refers to a Response, Node cancels its unread body, which then
+ * reads as empty. The Reader asks early and reads late, so the answer would often be gone by then.
+ */
+type Opened = { ok: true; answer: Response } | { ok: false; problem: Problem };
+
+/** The bytes ended before the page had what it asked for. */
+const CUT_OFF: Problem = {
+  code: 'raw_export_cut_off',
+  message: 'The raw export stopped arriving before all of it was read, so it is not shown.',
+  plain: 'The raw export stopped arriving before all of it was read, so it is not shown. Nothing was changed. Reload the page to try again.',
+};
 
 /** The held original of a version (the newest when none is named), as a stream; the person's own session reads it. */
 async function openOriginal(sourceId: string, revisionId: string | undefined): Promise<Opened> {
@@ -96,7 +106,7 @@ async function openOriginal(sourceId: string, revisionId: string | undefined): P
     const response = await apiRaw(`/v1/sources/${encodeURIComponent(sourceId)}/original${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`, {
       headers: { accept: '*/*' },
     });
-    if (response.ok && response.body) return { ok: true, body: response.body, sha256: response.headers.get('x-poii-sha256') };
+    if (response.ok && response.body) return { ok: true, answer: response };
     const text = await response.text().catch(() => '');
     let body: unknown;
     try {
@@ -132,7 +142,7 @@ export function openRawExport(asking: Promise<Opened> | null, views: RawViews, s
   }
   if (!asking) return openOriginal(sourceId, revision.id);
   return asking.then(opened => {
-    if (!opened.ok || opened.sha256 === original.sha256) return opened;
+    if (!opened.ok || opened.answer.headers.get('x-poii-sha256') === original.sha256) return opened;
     letGo(opened);
     return openOriginal(sourceId, revision.id);
   });
@@ -145,7 +155,7 @@ export function dropRawExport(asking: Promise<Opened> | null) {
 
 /** Stops reading an answer that is not used. */
 function letGo(opened: Opened) {
-  if (opened.ok) void opened.body.cancel().catch(() => undefined);
+  if (opened.ok) void opened.answer.body?.cancel().catch(() => undefined);
 }
 
 /** What went wrong reading the original, in plain words: missing bytes get a sentence of their own. */
@@ -177,7 +187,9 @@ async function RawPanel({ views, revision, opening }: { views: RawViews; revisio
   const original = revision.original!;
   const { from, to } = rawPageWindow(views.rawPage, original.byteLength);
   const opened = await opening;
-  const page = opened.ok ? rawPageOf(await readWindow(opened.body, from, to), from, views.rawPage, original.byteLength) : null;
+  const bytes = opened.ok ? await readAnswer(opened.answer, from, to) : null;
+  const problem = !opened.ok ? opened.problem : bytes ? null : CUT_OFF;
+  const page = bytes ? rawPageOf(bytes, from, views.rawPage, original.byteLength) : null;
   const decoded = page ? decodeRaw(page.bytes) : null;
   const pageHref = (n: number) => views.href({ view: views.view === 'side_by_side' ? 'side_by_side' : 'raw', rawPage: n });
   return (
@@ -187,7 +199,7 @@ async function RawPanel({ views, revision, opening }: { views: RawViews; revisio
         Exactly the bytes POII holds of this conversation, as they sat in the export, every branch included. Shown as text: nothing in it
         runs.
       </p>
-      {!opened.ok ? <OriginalProblem problem={opened.problem} /> : null}
+      {problem ? <OriginalProblem problem={problem} /> : null}
       {page && decoded ? (
         <>
           <p className={v.where} data-testid="raw-where">
@@ -348,7 +360,11 @@ async function StructurePanel({ views, revision, opening }: { views: RawViews; r
   let problem: Problem | null = opened.ok ? null : opened.problem;
   let text = '';
   let replaced = false;
-  if (opened.ok) ({ text, replaced } = decodeRaw(await readWindow(opened.body, 0, STRUCTURE_MAX_BYTES)));
+  if (opened.ok) {
+    const bytes = await readAnswer(opened.answer, 0, original.byteLength);
+    if (bytes) ({ text, replaced } = decodeRaw(bytes));
+    else problem = CUT_OFF;
+  }
   let part: ReturnType<typeof structureOf> = null;
   let notJson: string | null = null;
   if (!problem) {

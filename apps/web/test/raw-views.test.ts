@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import type { ReadingView } from '@poii/contracts';
 import { PAGE_WEIGHT } from '../src/lib/reading';
 import {
   JsonShapeError, RAW_PAGE_BYTES, RAW_PAGE_WEIGHT, SIDE_TEXT_WEIGHT, STRUCTURE_DEPTH, STRUCTURE_NESTED, STRUCTURE_PAGE, STRUCTURE_ROWS, STRUCTURE_TEXT, STRUCTURE_TEXT_OPENED,
   decodeRaw, fromParam, isJsonMediaType, jsonAt, jsonChildren, jsonRoot, pointerOf, pointerParam, rawExportState, rawPageAt, rawPageCount, rawPageOf,
-  rawPageParam, rawPageWindow, rawViewsOf, readWindow, structureOf, viewParam, type StructureRow,
+  rawPageParam, rawPageWindow, rawViewsOf, readAnswer, readWindow, structureOf, viewParam, type StructureRow,
 } from '../src/lib/raw-views';
 
 // The four views of a raw export (ADR-0023 §8): which view is open, the pages of Raw, the JSON scanner behind
@@ -144,6 +148,33 @@ test('a window of a stream is read, and the reading stops once it is in', async 
   assert.equal(cancelled, true);
   pulled = 0;
   assert.deepEqual([...(await readWindow(stream(), 7, 50))], [7, 8, 9], 'fewer when the stream ends first');
+});
+
+test('an answer that ends or breaks off before the bytes are in gives nothing, never a part or an empty page', async () => {
+  assert.deepEqual([...(await readAnswer(new Response(Uint8Array.of(1, 2, 3, 4)), 1, 3))!], [2, 3]);
+  assert.equal(await readAnswer(new Response(Uint8Array.of(1, 2)), 0, 3), null, 'ended early');
+  assert.equal(await readAnswer(new Response(null), 0, 3), null, 'no body');
+  const broken = new ReadableStream<Uint8Array>({ start: c => { c.enqueue(Uint8Array.of(1)); }, pull: c => c.error(new Error('reset')) });
+  assert.equal(await readAnswer(new Response(broken), 0, 3), null, 'broke off');
+});
+
+test('an answer kept whole still has its bytes after a clean-up of memory; its body alone would not', async () => {
+  // Node cancels the unread body of a Response nothing refers to (the reason RawExportViews keeps the answer itself).
+  const server = createServer((_req, res) => res.end(Buffer.alloc(3_000_000, 65)));
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  try {
+    setFlagsFromString('--expose_gc');
+    const gc = runInNewContext('gc') as () => void;
+    const answer = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    for (let i = 0; i < 5; i++) {
+      gc();
+      await new Promise(done => setTimeout(done, 20));
+    }
+    assert.equal((await readAnswer(answer, 0, 3_000_000))?.byteLength, 3_000_000);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });
 
 const conversation = JSON.stringify(
