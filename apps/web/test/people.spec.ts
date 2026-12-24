@@ -14,8 +14,8 @@ test('People: from the menu, the owner listed, invitations explained as needing 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('People');
   await expect(nav.getByTestId('nav-people')).toHaveAttribute('aria-current', 'page');
 
-  const owner = page.getByTestId('member-list').locator('tbody tr').first();
-  await expect(owner.locator('td[data-code="owner"]')).toHaveText('Owner');
+  const owner = page.getByTestId('member-list').locator('li[data-actor-id]').first();
+  await expect(owner.locator('[data-testid="member-role"][data-code="owner"]')).toHaveText('Owner');
   // The owner cannot be removed, and nobody else can join here.
   await expect(page.getByTestId('member-remove')).toHaveCount(0);
   await expect(page.getByTestId('invitations')).toContainText('None.');

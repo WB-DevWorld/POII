@@ -136,6 +136,7 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Undoing a rule', path: s => `/rules?undo=${s.ruleId}#confirm-${s.ruleId}` },
   { name: 'Glossary', path: '/glossary' },
   { name: 'Account', path: '/account' },
+  { name: 'Settings', path: '/settings' },
   { name: 'People', path: '/settings/people' },
   // ADR-0015 §11: the limits and what was spent. Under local-owner (as here) the owner gets the "needs sign-in" note.
   { name: 'AI spending', path: '/settings/ai' },

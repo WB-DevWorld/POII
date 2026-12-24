@@ -1,3 +1,6 @@
+// globals.css first, before any component: its rules then come first in the build's CSS order, so a page's own CSS
+// modules always come after it, whatever a page imports (test/css-order.spec.ts).
+import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import { cookies, headers } from 'next/headers';
 import { connection } from 'next/server';
@@ -19,7 +22,6 @@ import { colorSchemeOf, THEME_COOKIE, themeAttribute, themeChoice, themeColors, 
 import { frameCall } from '@/lib/frame';
 import { OfflineFrame } from './offline/OfflineFrame';
 import { ServiceWorkerRegistration } from './offline/ServiceWorkerRegistration';
-import './globals.css';
 // POII's own font files, for every page (fonts.ts says what is preloaded and why). Imported for what it builds.
 import './fonts';
 
@@ -99,9 +101,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // Without the menu, nothing would hold the theme switch, so a small one sits at the foot of the page (owner decision
   // 19): signing in, an invitation, a shared page, and "page not found" or an error at such an address. It names no one
   // and asks the API nothing; a choice goes back to the page, the sign-in page with its next (lib/theme
-  // themeReturnPath). It is drawn here, not by the pages: a page that imports ThemeSwitch itself changes how the build
-  // splits and orders the app's style sheets, and a page's own rules can then lose to globals.css (the Reader's "Marks"
-  // link showed on a desktop). The offline page has its own frame, above.
+  // themeReturnPath). The Settings page draws one too; globals.css is imported first above, so a page importing
+  // ThemeSwitch no longer reorders the style sheets (the Reader's "Marks" link once showed on a desktop that way).
+  // The offline page has its own frame, above.
   const themeAtFoot = !withMenu;
   // One call for the whole frame (lib/frame): it records the visit, so Start can say what changed since the last one,
   // and answers who is asking, whether AI is on and the menu's figures. A page without the menu makes none.
