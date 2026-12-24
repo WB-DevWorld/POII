@@ -155,6 +155,43 @@ test('with JavaScript: the PDF goes up in parts, the page waits by itself, and t
   expect((await download).suggestedFilename()).toBe('note.pdf');
 });
 
+test("from a project's page a PDF is filed in that project once it is read, without JavaScript and with it", async ({ page, browser, baseURL, request }) => {
+  const made = await request.post(`${api}/v1/projects`, { data: { name: `Harbour office ${runId}` } });
+  expect(made.ok(), `project: ${made.status()} ${await made.text()}`).toBe(true);
+  const project = (await made.json()) as { id: string };
+  const listed = (p: Page, sourceId: string) => p.locator(`[data-testid="project-source"][data-source="${sourceId}"]`);
+  const pdf = (words: string) => makePdf({ pages: [{ lines: [`${words} (${runId}).`, 'An invented page filed from a project.'] }] });
+
+  // Without JavaScript the form posts the file whole; the job files it once read, and the Reader opens as for any file.
+  let first = '';
+  await withoutScripts(browser, baseURL, async p => {
+    await p.goto(`/sources/new?project=${project.id}`);
+    await expect(p.getByTestId('new-source-project')).toHaveText(
+      `What you add is filed in the project Harbour office ${runId}: pasted text or a text file when you save it, a PDF, an office file or a picture once POII has read it.`,
+    );
+    await p.getByLabel('Title').fill(`Berth plan ${runId}`);
+    await p.locator('#src-file').setInputFiles({ name: 'berth-plan.pdf', mimeType: 'application/pdf', buffer: pdf('Berth four takes the ferry') });
+    await p.getByRole('button', { name: 'Save source', exact: true }).click();
+    await expect(p).toHaveURL(new RegExp(`/sources/(new/file/${ID}|${ID}/read)`), READ_WAIT);
+    first = await waitForReader(p);
+    await expect(p).toHaveURL(new RegExp(`/sources/${first}/read\\?notice=file-read$`));
+    await p.goto(`/projects/${project.id}`);
+    await expect(listed(p, first)).toContainText(`Berth plan ${runId}`);
+  });
+
+  // With JavaScript the file goes up in parts and the job is started by the field: filed the same way.
+  await page.goto(`/sources/new?project=${project.id}`);
+  await page.getByLabel('Title').fill(`Tide table ${runId}`);
+  await page.locator('#src-file').setInputFiles({ name: 'tide-table.pdf', mimeType: 'application/pdf', buffer: pdf('High water at noon') });
+  await page.getByRole('button', { name: 'Save source', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/sources/${ID}/read\\?notice=file-read$`), READ_WAIT);
+  const second = new RegExp(`/sources/(${ID})/read`).exec(page.url())![1]!;
+  await page.goto(`/projects/${project.id}`);
+  await expect(listed(page, second)).toContainText(`Tide table ${runId}`);
+  await expect(listed(page, first)).toContainText(`Berth plan ${runId}`);
+  await expect(page.getByTestId('project-files-count')).toHaveText('2');
+});
+
 test('a scanned PDF says it was not read and how it can be found; its original downloads; a new version of it must be a file', async ({
   page,
   browser,

@@ -272,6 +272,12 @@ export const BringInFileRequest = z.object({
   /** The source's title; the upload's file name when left out. */
   title: z.string().min(1).max(500).optional(),
   aiAllowed: z.boolean().default(true),
+  /**
+   * Added from a project's page: once the job has brought the file in, it is filed in this project as `POST /v1/filing`
+   * files it, as its home unless the same bytes were already a source (FileBroughtIn `filing`). The project is checked
+   * when the request is made, as filing checks it: `404` when it is not in this workspace, `409 project_archived`.
+   */
+  projectId: Id.optional(),
 });
 export type BringInFileRequest = z.infer<typeof BringInFileRequest>;
 /**
@@ -305,6 +311,12 @@ export const FileBroughtIn = z.object({
   reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }).nullable(),
   nameDisagrees: z.boolean(),
   reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }).optional(),
+  /**
+   * Only when the request named a project (`projectId`). `filed`: the source is in it now. `neverSendTightened`: the
+   * project is never-send, so filing made the source never-send too. Not filed (`filed: false`) when the project was
+   * archived or removed while the file was read: the source is kept, unfiled.
+   */
+  filing: z.object({ projectId: Id, filed: z.boolean(), neverSendTightened: z.boolean() }).optional(),
 });
 export type FileBroughtIn = z.infer<typeof FileBroughtIn>;
 /** The job kind that brings in a file. */

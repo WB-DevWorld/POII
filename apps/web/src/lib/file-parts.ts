@@ -660,6 +660,7 @@ type BroughtIn = {
   neverSendTightened: boolean;
   reading: { state: string; reason: string | null } | null;
   nameDisagrees: boolean;
+  filing?: { filed: boolean; neverSendTightened: boolean };
 };
 
 /**
@@ -668,7 +669,10 @@ type BroughtIn = {
  */
 export function broughtInNotice(result: BroughtIn, revision = false): string {
   if (revision && result.outcome === 'same_content') return 'file-same';
+  // Added from a project's page, as a source of text added there says it (app/actions.ts, createSourceAction).
+  if (result.filing && !result.filing.filed) return 'created-not-filed';
   if (result.neverSendTightened) return 'deduplicated-never-send';
+  if (result.filing?.neverSendTightened) return 'filed-never-send';
   if (result.deduplicated) return 'deduplicated';
   if (result.outcome === 'revision_added') return 'file-revision';
   if (result.nameDisagrees) return 'file-name-disagrees';
