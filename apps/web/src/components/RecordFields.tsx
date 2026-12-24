@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ActorView, LifecycleStatus, RecordKind, StatedRole, StatementMode, TimeStatus } from '@poii/contracts';
 import { conflictLines, conflictsFor, inputFromIso, type ConflictSource, type TimeConflictValue } from '@/lib/format';
 import {
@@ -166,26 +167,25 @@ export function AttributionFields({ idPrefix, actors, defaults }: { idPrefix: st
   );
 }
 
-/** Every editable field of a record. Title can be controlled (the span selector prefills it). */
+/**
+ * Every editable field of a record, rendered on the server: its labels and lists stay out of the browser's script. The
+ * title can be a field of the form's own (`titleField`: the span selector prefills it, components/CandidateForm.tsx).
+ */
 export function RecordFields({
   idPrefix,
   actors,
   defaults,
-  title,
-  onTitleChange,
+  titleField,
   conflictSources,
 }: {
   idPrefix: string;
   actors: ActorView[];
   defaults: RecordDefaults;
-  title?: string;
-  onTitleChange?: (value: string) => void;
+  /** The input named `title`, with the id `<idPrefix>-title`. */
+  titleField?: ReactNode;
   /** Sources a competing time value can be said to come from. */
   conflictSources?: ConflictSource[];
 }) {
-  const titleProps = onTitleChange
-    ? { value: title ?? '', onChange: (e: { target: { value: string } }) => onTitleChange(e.target.value) }
-    : { defaultValue: defaults.title ?? '' };
   return (
     <>
       <div className="inline-fields">
@@ -214,7 +214,7 @@ export function RecordFields({
         </div>
       </div>
       <label htmlFor={`${idPrefix}-title`}>Title</label>
-      <input id={`${idPrefix}-title`} name="title" required maxLength={500} {...titleProps} />
+      {titleField ?? <input id={`${idPrefix}-title`} name="title" required maxLength={500} defaultValue={defaults.title ?? ''} />}
       <label htmlFor={`${idPrefix}-body`}>Text (optional)</label>
       <textarea id={`${idPrefix}-body`} name="body" className="short" maxLength={100000} defaultValue={defaults.body ?? ''} />
       <AttributionFields idPrefix={idPrefix} actors={actors} defaults={defaults} />
