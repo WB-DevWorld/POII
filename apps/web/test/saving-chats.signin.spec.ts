@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { ENV_FILE, TOOL_LISTS } from '../src/lib/connector-capture';
+import { openPersonMenu } from './menu';
 import { expectNoSeriousAxeFindings, expectSoundLayout } from './screens';
 import { expect, test } from './security-guard';
 
@@ -47,7 +48,7 @@ async function signIn(page: Page) {
   await page.locator('#signin-password').fill(password);
   lastSignInAt = Date.now();
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByTestId('sign-out')).toBeVisible();
+  await expect(page.getByTestId('sign-out')).toBeAttached(); // under the person's name in the menu
 }
 
 /** Everything a browser context showed or asked for: each URL it requested or went to, and each console message. */
@@ -187,7 +188,7 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
 
   await test.step('the owner opens Assistants from the menu: three tools, each with its lists word for word, nothing connected', async () => {
     await signIn(page);
-    await page.getByRole('navigation', { name: 'Primary' }).getByTestId('nav-connector').click();
+    await (await openPersonMenu(page)).getByTestId('nav-connector').click();
     await expect(page).toHaveURL(/\/settings\/connector$/);
     await expect(page.getByRole('heading', { level: 2, name: 'Saving chats from connected tools' })).toBeVisible();
     for (const tool of ['claude_code', 'claude', 'chatgpt'] as const) {
@@ -365,6 +366,15 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
     await chat.getByRole('button', { name: 'Show the newest messages now', exact: true }).click();
     await expect(connectionById(p, id).getByTestId('capture-chat').getByTestId('capture-waiting')).toHaveCount(0);
 
+    // The page lists a connection's five newest chats; the rest are a link away.
+    for (let i = 1; i <= 5; i++) expect((await hook(secret, `${chatId}-${i}`, [prompt('t1', `Chat ${i}.`)])).status).toBe(200);
+    await p.goto(address);
+    await expect(connectionById(p, id).getByTestId('capture-chat')).toHaveCount(5);
+    await connectionById(p, id).getByRole('link', { name: 'All 6 saved chats', exact: true }).click();
+    await expect(connectionById(p, id).getByTestId('capture-chat')).toHaveCount(6);
+    await connectionById(p, id).getByRole('link', { name: 'Newest chats only', exact: true }).click();
+    await expect(connectionById(p, id).getByTestId('capture-chat')).toHaveCount(5);
+
     await connectionById(p, id).getByRole('button', { name: 'Switch saving off', exact: true }).click();
     await expect(connectionById(p, id)).toHaveAttribute('data-state', 'stopped');
     await expect(connectionById(p, id).getByTestId('capture-stopped-because')).toContainText('Saving is switched off');
@@ -383,7 +393,7 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
       await expect(page.getByTestId('capture-needs-connector-chatgpt')).toContainText('which is off on this POII');
       return;
     }
-    const active = page.getByTestId('connector-connection-list').locator('tr[data-state="active"]');
+    const active = page.getByTestId('connector-connection-list').locator('li[data-state="active"]');
     if ((await active.count()) === 0) await expect(page.getByTestId('capture-no-grant-claude')).toContainText('No connection can be allowed to save yet.');
     // Its connection is listed under the assistant's name, so the name alone finds it everywhere on the page.
     const assistant = `Saving assistant ${runId}`;
