@@ -46,6 +46,11 @@ import {
   connectorScopeTerms,
   evidenceRoleTerms,
   exportKindTerms,
+  fileLeftOutTerms,
+  filePartKindTerms,
+  filePartStateTerms,
+  fileReadReasonTerms,
+  fileReadStateTerms,
   glossary,
   identifierKindTerms,
   importBatchStatusTerms,
@@ -63,6 +68,7 @@ import {
   organiseRunOutcomeTerms,
   organiseRunStopTerms,
   packSourceReasonTerms,
+  placeKindTerms,
   recordKindTerms,
   reviewStateTerms,
   shareKindTerms,
@@ -96,6 +102,13 @@ const actorKinds = codes('actorKinds');
 const authorities = codes('authorities');
 const evidenceRoles = codes('evidenceRoles');
 const anchorResults = codes('anchorResults');
+// Files that are not text (ADR-0025 §1, §3): `as const` lists in vocabulary.ts too.
+const fileReadStates = codes('fileReadStates');
+const fileReadReasons = codes('fileReadReasons');
+const filePartKinds = codes('filePartKinds');
+const filePartStates = codes('filePartStates');
+const fileLeftOutKinds = codes('fileLeftOutKinds');
+const placeKinds = codes('placeKinds');
 
 // Files and folders (ADR-0015 §5): the saved views and the opening screens are zod enums in api.ts.
 const api = readFileSync(new URL('../../../packages/contracts/src/api.ts', import.meta.url), 'utf8');
@@ -320,7 +333,26 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [captureConnectionStates, captureConnectionStateTerms, 'saved chat connection state'],
   [captureNeverSendReasons, captureNeverSendReasonTerms, 'saved chat never-send reason'],
   [captureSaves, captureSavesTerms, 'saved chat saves'],
+  [fileReadStates, fileReadStateTerms, 'file read state'],
+  [fileReadReasons, fileReadReasonTerms, 'file read reason'],
+  [filePartKinds, filePartKindTerms, 'file part kind'],
+  [filePartStates, filePartStateTerms, 'file part state'],
+  [fileLeftOutKinds, fileLeftOutTerms, 'file left out'],
+  [placeKinds, placeKindTerms, 'place kind'],
 ];
+
+test('ADR-0025 §1: the labels of a file\'s states are the ones its table gives', () => {
+  const label = (terms: Record<string, Term>) => Object.fromEntries(Object.entries(terms).map(([code, t]) => [code, t.label]));
+  assert.deepEqual(label(fileReadStateTerms), { read: 'Read', read_in_part: 'Read in part', not_read: 'Not read' });
+  assert.deepEqual(label(fileReadReasonTerms), {
+    no_text: 'Not read: no text in it',
+    locked: 'Not read: password-protected or old format',
+    damaged: 'Not read: damaged',
+    too_large: 'Not read: too large to read',
+    type_not_read: 'Kept, not read',
+    stopped: 'Not read: reading was stopped',
+  });
+});
 
 test('the contract readers find the import library and export codes', () => {
   assert.deepEqual(importItemKinds, ['conversation', 'document']);
