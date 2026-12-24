@@ -160,9 +160,10 @@ export class SuggestionsController {
     @Res({ passthrough: true }) res: PoiiResponse,
   ): Promise<SuggestionsResponse> {
     const ai = aiContextRequested(aiContext);
-    const { withheld, ...page } = await this.suggestions.list(ctx, parse(ListSuggestionsQuery, query), ai);
+    const q = parse(ListSuggestionsQuery, query);
+    const { withheld, ...page } = await this.suggestions.list(ctx, q, ai);
     if (ai) res.setHeader(WITHHELD_HEADER, String(withheld));
-    return page;
+    return q.include === 'actors' ? { ...page, actors: await this.suggestions.namedActors(ctx, page.items) } : page;
   }
 
   /** Up to 200 decisions, each on its own; one result per decision. */

@@ -2,7 +2,8 @@
 // source's point of view, the choices of "Add a link", why recognition suggested a link, how much of a text POII
 // already holds, and the address that carries the links section's state (so it all works without JavaScript).
 // Pure: no API calls, so it runs on the server and in unit tests alike.
-import type { LinkKind, LinkView, RecognitionView } from '@poii/contracts';
+import type { LinkKind, LinkView, ReaderContextResponse, RecognitionView, SearchResponse, SourceView } from '@poii/contracts';
+import type { Result } from './api';
 import { identifierKindTerms, labelOf, linkKindPhrases } from './labels';
 
 const KINDS = Object.keys(linkKindPhrases) as LinkKind[];
@@ -186,4 +187,34 @@ export function titleMatches(title: string, q: string): boolean {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const t = title.toLowerCase();
   return words.length > 0 && words.every(w => t.includes(w));
+}
+
+/**
+ * "Link to another source" in the Reader's one call (GET /v1/sources/:id/reader): the words to find a source by, or the
+ * one chosen, as SourceLinks reads them from the address.
+ */
+export function linkingQuery(sp: Record<string, string | string[] | undefined>): { linkq?: string; linkTo?: string } {
+  const raw = sp.linkq;
+  const q = ((Array.isArray(raw) ? raw[0] : raw) ?? '').trim().slice(0, 200);
+  const linkTo = linkIdParam(sp.linkTo);
+  return { linkq: q && !linkTo ? q : undefined, linkTo };
+}
+
+/** What SourceLinks takes from the Reader's context for the link being made. */
+export function linkingOf(ctx: Pick<ReaderContextResponse, 'linkFind' | 'linkTo'>): {
+  find: { byTitle: SourceView[]; byText: Result<SearchResponse> } | null;
+  chosen: SourceView | null;
+} {
+  const byText = ctx.linkFind?.byText;
+  return {
+    find: ctx.linkFind && byText
+      ? {
+        byTitle: ctx.linkFind.byTitle,
+        byText: 'problem' in byText
+          ? { ok: false, problem: { code: byText.problem.error, message: byText.problem.message, status: byText.problem.status } }
+          : { ok: true, data: byText },
+      }
+      : null,
+    chosen: ctx.linkTo,
+  };
 }

@@ -19,7 +19,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 // then its file names, when it came in and what it holds; where its reading stands is a plain-word tag; its ids and hashes sit under "Technical details".
 export default async function LibraryPage() {
   const batches = await apiTry<ImportBatchView[]>('/v1/import-batches');
-  const names = batches.ok ? await Promise.all(batches.data.map(nameOfUpload)) : [];
+  const names = batches.ok ? batches.data.map(nameOfUpload) : [];
   return (
     <section className={s.library}>
       <Crumbs trail={[{ href: '/imports', label: 'Import' }]} />

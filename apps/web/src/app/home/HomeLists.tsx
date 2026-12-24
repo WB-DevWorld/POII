@@ -1,5 +1,5 @@
 import type { BrowseResponse, ChangeView, ChatView, CurrentDecision, ImportBatchView, RecentResponse, RecordSummary, SourceFiling } from '@poii/contracts';
-import { apiTry, query, type Result } from '@/lib/api';
+import type { Result } from '@/lib/api';
 import { Icon, type IconName } from '@/components/Icon';
 import { shortWhen } from '@/lib/format';
 import { UNFILED_WORDS, waitingTag } from '@/lib/home';
@@ -35,13 +35,15 @@ function notLoaded(parts: string[]): string {
  * once. Where an item is filed comes from the lists the page read, else is asked for a source or a chat; for a record
  * POII did not place, nothing is claimed.
  */
-export async function StoppedList({ items, opened, chats, batches, work, decided, waiting, canPropose }: {
+export function StoppedList({ items, opened, chats, chatFilings, batches, work, decided, waiting, canPropose }: {
   /** The newest files, as Files and folders lists them: how each came in, where it is filed, what waits in it. */
   items: BrowseResponse['items'];
   /** What the person opened last (GET /v1/me/recent). */
   opened: Result<RecentResponse>;
   /** The person's own chats, last used first. */
   chats: Result<ChatView[]>;
+  /** Where each chat, and each file the person opened, is filed when it is not among `items` (GET /v1/home `chatFilings`). */
+  chatFilings: SourceFiling[];
   /** Null for someone who may not bring anything in (the import library is not theirs to read). */
   batches: Result<ImportBatchView[]> | null;
   /** The person's own changes to records (GET /v1/changes?mine=1); null for someone who may not propose. */
@@ -59,12 +61,11 @@ export async function StoppedList({ items, opened, chats, batches, work, decided
     records: work?.ok ? recordStops(work.data) : [],
     exports: batches?.ok ? exportStops(batches.data) : [],
   });
-  // A file or a chat older than the items read for the page: ask where it is filed, so its row never claims "filed nowhere".
+  // A file or a chat older than the items read for the page: where it is filed came with the rest of Home, so its row never claims "filed nowhere".
   const unknown = rows.filter(r => (r.kind === 'file' || r.kind === 'chat') && r.place === undefined);
   if (unknown.length) {
-    // One call for all of them (project API rules: no call per row).
-    const filings = await apiTry<SourceFiling[]>(`/v1/filings${query({ sourceIds: unknown.map(r => r.id).join(',') })}`);
-    const found = new Map(filings.ok ? filings.data.map(f => [f.sourceId, f] as const) : []);
+    // Read with the rest of Home (project API rules: no call per row, nor a round of its own).
+    const found = new Map(chatFilings.map(f => [f.sourceId, f] as const));
     rows = rows.map(r => {
       const filing = found.get(r.id);
       return filing ? { ...r, place: placeWords(filing) } : r;

@@ -15,6 +15,25 @@ import { MAX_PASSAGE } from './reading';
 /** How many labels the pages ask for at once (the API's most). */
 export const LABEL_LIMIT = 500;
 
+/**
+ * How many labels a pick-list offers (owner's page budget, 22 Dec 2026: lists of at most 100): the most used, with
+ * their broader topics so each path shows. Any other label is found by typing its name: the add-a-label field is
+ * matched on the server against every label, and the rules' list narrows with "Find a label".
+ */
+export const LABEL_CHOICES = 100;
+
+/** `GET /v1/labels` for a pick-list: the LABEL_CHOICES most used (with words, those matching them) and their ancestors. */
+export function labelChoicesPath(q?: string, include = 'ancestors'): string {
+  const query = new URLSearchParams({ order: 'used', limit: String(LABEL_CHOICES), include });
+  if (q) query.set('q', q);
+  return `/v1/labels?${query.toString()}`;
+}
+
+/** What a person typed in the add-a-label field, without the kind an offered value ends with ("Solar (Tag)" → "Solar"). */
+export function typedName(typed: string): string {
+  return typed.replace(/\s+/g, ' ').trim().replace(/\s*\((Topic|Tag|Mention)\)$/i, '');
+}
+
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
 const same = (a: string, b: string) => a.toLocaleLowerCase('en') === b.toLocaleLowerCase('en');
 

@@ -9,6 +9,20 @@ Staging `29568b0` (with #383), issuer `https://stagingiam.accesslobby.com/realms
 - `/health/version` reported `accesslobby: refused` (POII_ACCESSLOBBY_ENCRYPTION_KEY) until the owner set a valid key and redeployed; then `on`, and the sign-in page shows "Sign in with AccessLobby".
 - **Passed:** Connect from Account (connected 19:25 UTC); AccessLobby's page reads "Sign in to POII (staging)" with POII's logo and says AccessLobby sends the verification email; "All connected apps" signed out of POII and of AccessLobby in that browser; "Sign in with AccessLobby" (19:26 UTC), Account shows "You signed in with AccessLobby"; "This app only" sign-out, then AccessLobby sign-in again without a password (19:28 UTC).
 - **Not yet run:** Disconnect at AccessLobby (sign-out within 30 s, data kept), a second person on the same browser, an unlinked account ("not connected"), an unverified account, the replay check (AccessLobby operator), rollback (unset the issuer). Known to fail until AccessLobby issues a client secret: "still signed in after 30 minutes asleep" (no renewal; a sign-in ends with its receipt).
+## Organising with AI no longer names a setting to people — 2026-12-23 UTC
+
+With AI off, `/ai/organise` told every reader to set `POII_AI_ENABLED=true`. It now says the person who runs POII can switch AI on, and the setting's name sits under "Technical details", as on Check before it is sent (ADR-0023 §6).
+
+- **Run locally:** web typecheck clean; Playwright `ai.spec`, `ai-fold`, `organise-page`: 12 passed (AI off, local-owner). Not run on staging.
+
+## Product experience and quality: design reference, experience audit, quality gate — 2026-12-21 UTC
+
+Docs only (routine): `docs/quality/README.md`, `docs/quality/experience-audit.md`, `docs/quality/page-budgets.md`, and a "Quality gate" section in `.github/pull_request_template.md`. Written against `main` `29568b0`. No code, label, budget, gate or workflow changes.
+
+- The README points to ADR-0023 §2 to §6 and ADR-0014 as the one design reference, and defines the results a check can have (verified, failed, unknown, n/a), severities S1 to S4 and ten review questions.
+- The audit starts with 12 lines (EA-001 to EA-012). Read for it: staging `/health/version` at about 19:10 UTC (serving `29568b0`; AccessLobby refused for a missing `POII_ACCESSLOBBY_ENCRYPTION_KEY`; last backup 2026-12-17 03:15 UTC), CI run 50866998478 and publish run 50873494706 at `29568b0` (both succeeded, image scan included), CI run 50815254699 at `e46ec37` (failed at the image scan).
+- `page-budgets.md` lists the decided page budgets and the API-call, response-size, list and staging-time budgets per page, confirmed by the owner as the defaults on 2026-12-21; the check that measures them is not built yet.
+- **Not run:** no tests, no build (docs and the PR template only). Nothing on staging was signed in to or changed.
 
 ## A wrong AccessLobby setting no longer keeps POII from starting — 2026-12-17 UTC
 

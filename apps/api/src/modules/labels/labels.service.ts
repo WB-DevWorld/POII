@@ -118,7 +118,25 @@ export class LabelsService {
       const like = `%${query.q.replace(/[\\%_]/g, c => `\\${c}`)}%`;
       conditions.push(sql`(${label.name} ILIKE ${like} OR EXISTS (SELECT 1 FROM unnest(${label.synonyms}) s WHERE s ILIKE ${like}))`);
     }
-    const rows = await this.db.orm.select().from(label).where(and(...conditions)).orderBy(asc(sql`lower(${label.name})`)).limit(query.limit);
+    const used = sql`(SELECT count(*) FROM ${labelAssignment} WHERE ${labelAssignment.labelId} = ${label.id} AND ${labelAssignment.state} = 'confirmed')`;
+    const rows = await this.db.orm.select().from(label).where(and(...conditions))
+      .orderBy(...(query.order === 'used' ? [sql`${used} DESC`] : []), asc(sql`lower(${label.name})`), asc(label.id)).limit(query.limit);
+    const have = new Set(rows.map(r => r.id));
+    if (query.include?.includes('rules')) {
+      const named = await this.db.orm.select().from(label).where(and(eq(label.workspaceId, ctx.workspace.id),
+        sql`${label.id}::text IN (SELECT ${organiseRule.action}->>'labelId' FROM ${organiseRule} WHERE ${organiseRule.workspaceId} = ${ctx.workspace.id})`))
+        .orderBy(asc(sql`lower(${label.name})`), asc(label.id));
+      for (const r of named) if (!have.has(r.id)) { have.add(r.id); rows.push(r); }
+    }
+    if (query.include?.includes('ancestors')) {
+      // The broader topics not listed yet, a level at a time (a topic tree is shallow; at most 10 levels are followed).
+      let wanted = [...new Set(rows.map(r => r.parentLabelId).filter((id): id is string => !!id && !have.has(id)))];
+      for (let depth = 0; wanted.length && depth < 10; depth++) {
+        const parents = await this.db.orm.select().from(label).where(and(eq(label.workspaceId, ctx.workspace.id), inArray(label.id, wanted)));
+        for (const p of parents) if (!have.has(p.id)) { have.add(p.id); rows.push(p); }
+        wanted = [...new Set(parents.map(r => r.parentLabelId).filter((id): id is string => !!id && !have.has(id)))];
+      }
+    }
     return this.views(this.db.orm, rows);
   }
 
