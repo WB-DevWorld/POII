@@ -44,11 +44,11 @@
 // only without AI; its preview and a send with AI are `400 not_for_task`. "From my records" is unchanged.
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type {
-  AddChatAttachmentRequest, ChatAttachmentSavedResponse, ChatCreatedResponse, ChatDetail, ChatDetailQuery, ChatInstructionsSavedResponse,
+  AddChatAttachmentRequest, ChatAttachmentSavedResponse, ChatCreatedResponse, ChatDetail, ChatDetailQuery, ChatEvidenceView, ChatInstructionsSavedResponse,
   ChatProposalSavedResponse, ChatRoundCheckView, ChatRoundChoiceRequest, ChatScopeSavedResponse, ChatTurnPreviewResponse, ChatTurnReadsView,
   ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnView, ChatWorkPreviewResponse,
   ChatUpdatedResponse, ChatView, CreateChatRequest, CreateModelChatRequest, ListChatsQuery, SendChatTurnRequest, SetChatInstructionsRequest,
-  SetChatScopeRequest, UpdateChatRequest,
+  SetChatScopeRequest, UpdateChatRequest, CurrentDecision,
 } from '@poii/contracts';
 import {
   CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_CHAT, CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_MAX_TURNS,
@@ -58,6 +58,7 @@ import type { z } from 'zod';
 import { answerBlockText, checkAnswer, parseAskAnswer, type AskCoverage, type CheckedProposal } from '../../ai/ask-answer.js';
 import { checkWorkAnswer, parseWorkAnswer, workAnswerBlockText } from '../../ai/work-answer-check.js';
 import { turnCosts } from '../../ai/ask-cost.js';
+import { sentView } from '../../ai/disclosure-sent.js';
 import { turnWorkViews } from '../../ai/work-read-list.js';
 import {
   assertChatMaySend, assertMessageMaySend, CHAT_NEVER_SEND_NOTE, chatState, LEFT_OUT_NOTE, leftOutNow, MESSAGE_NEVER_SEND, messageNeverSend,
@@ -73,7 +74,7 @@ import { can, requireCapability } from '../../authorization/authorization.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import {
-  actor, aiPreview, chat, chatAttachment, chatCitation, chatInstruction, chatKey, chatMaterial, chatProposal, chatTurn, source, sourceArrival,
+  actor, aiPreview, chat, chatAttachment, chatCitation, chatInstruction, chatKey, chatMaterial, chatProposal, chatTurn, record, recordEvidence, source, sourceArrival,
   sourceIdentifier, sourcePassage, sourceRevision, upload, type ChatRow, type ChatTurnRow,
 } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
@@ -86,6 +87,9 @@ import type { StoragePort } from '../../ports/storage.js';
 import { aiAssistantActor } from '../ai/ai.service.js';
 import { writePassages } from '../sources/passages.js';
 import { SourcesService } from '../sources/sources.service.js';
+import { replacedByOf } from '../sources/reader.controller.js';
+import { currentDecisionsOf } from '../views/views.service.js';
+import { citedPassage } from './cited-passage.js';
 import { proposeDraft } from './chat-proposals.js';
 import {
   appendBlocks, CHAT_ORIGIN_FORMAT, CHAT_ORIGIN_FORMAT_VERSION, chatHeader, chatOriginKey, chatTitleFrom, instructionsBlockText,
@@ -241,6 +245,16 @@ interface AnswerToSave {
 /** The order of labels among a key's citations in POII's block: strongest first (ADR-0024 §7). */
 const CITED_ORDER: readonly WorkCitedLabel[] = ['confirmed', 'replaced', 'candidate', 'source', 'earlier_answer', 'earlier_message'];
 
+/** What was sent under a preview, or null when nothing was (`404` of `GET /v1/ai/sent/:previewId`). */
+async function sentOrNull(exec: Exec, workspaceId: string, previewId: string): Promise<ChatEvidenceView['sent']> {
+  try {
+    return await sentView(exec, workspaceId, previewId);
+  } catch (error) {
+    if (error instanceof AppError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 @Injectable()
 export class ChatsService implements OnModuleInit {
   constructor(
@@ -319,17 +333,48 @@ export class ChatsService implements OnModuleInit {
       : null;
     const scopeSource = scoped && (!aiContext || scoped.aiAllowed) ? scoped : null;
     const work = found.chat.mode === 'model' ? await workView(this.db.orm, id, aiContext) : null;
-    return { ...view!, turns: await this.turnViews(ctx, id, turns), nextBefore, leftOut, neverSendNote, scopeSource, work };
+    const views = await this.turnViews(ctx, id, turns);
+    // A person's panel: an AI context never gets it (what was sent, and passages of other sources, are not checked for it).
+    const evidence = !query.evidence ? undefined : aiContext ? null : await this.evidence(ctx, id, views, query.evidence, query);
+    return { ...view!, turns: views, nextBefore, leftOut, neverSendNote, scopeSource, work, ...(evidence === undefined ? {} : { evidence }) };
+  }
+
+  /** ChatEvidenceView, for one question of the page's `turns` (newest first). */
+  private async evidence(
+    ctx: RequestContext, chatId: string, turns: ChatTurnView[], view: NonNullable<DetailQuery['evidence']>, at: Pick<DetailQuery, 'turn' | 'cite'>,
+  ): Promise<ChatEvidenceView> {
+    const turn = turns.find(t => t.turnNo === at.turn) ?? turns.find(t => t.answer) ?? turns[0];
+    const cited = view === 'where' && turn?.answer && turn.state !== 'answered_without_ai' ? citedPassage(turn.answer.statements, at.cite) : null;
+    const [context, sent, replacedRecordIds] = await Promise.all([
+      cited ? this.sources.passageAround(ctx, cited) : null,
+      view === 'sent' && turn?.previewId && turn.state !== 'waiting' ? sentOrNull(this.db.orm, ctx.workspace.id, turn.previewId) : null,
+      this.replacedInChat(ctx, chatId),
+    ]);
+    return { turnNo: turn?.turnNo ?? null, place: cited && context ? { ...cited, ...context } : null, sent, replacedRecordIds };
+  }
+
+  /** The confirmed decisions quoted from this chat that a decision in force replaced; the decisions are read only when it has any. */
+  private async replacedInChat(ctx: RequestContext, chatId: string): Promise<string[]> {
+    const marked = await this.db.orm.selectDistinct({ id: record.id }).from(recordEvidence).innerJoin(record, eq(record.id, recordEvidence.recordId))
+      .where(and(eq(recordEvidence.sourceId, chatId), eq(record.workspaceId, ctx.workspace.id), eq(record.kind, 'decision'), eq(record.reviewState, 'confirmed')));
+    if (!marked.length) return [];
+    const current = (await currentDecisionsOf(this.db.orm, ctx.workspace.id)) as CurrentDecision[];
+    const replaced = new Set(replacedByOf(current).map(r => r.recordId));
+    return marked.map(m => m.id).filter(id => replaced.has(id));
   }
 
   /** `GET /v1/chats/:id/turns/:n`: one turn and its state, for JobWatcher. */
-  async turn(ctx: RequestContext, id: string, turnNo: number, aiContext = false): Promise<ChatTurnView> {
+  async turn(ctx: RequestContext, id: string, turnNo: number, aiContext = false, withSent = false): Promise<ChatTurnView> {
     requireCapability(ctx.actor, 'read');
     const found = await this.findChat(this.db.orm, ctx, id);
     if (aiContext) assertSourceReadableByAi(found.source);
     const row = (await this.db.orm.select().from(chatTurn).where(and(eq(chatTurn.chatId, id), eq(chatTurn.turnNo, turnNo))))[0];
     if (!row) throw notFound('Turn');
-    return (await this.turnViews(ctx, id, [row]))[0]!;
+    const [view, sent] = await Promise.all([
+      this.turnViews(ctx, id, [row]).then(views => views[0]!),
+      withSent && !aiContext && row.previewId ? sentOrNull(this.db.orm, ctx.workspace.id, row.previewId) : null,
+    ]);
+    return withSent ? { ...view, sent } : view;
   }
 
   /** Turns with the cost of each call and the chat's running total (ADR-0020 §7), read from the ledger. */

@@ -5043,8 +5043,16 @@ export const ChatTurnView = z.object({
    * Null for every other turn.
    */
   work: ChatTurnWorkView.nullable(),
+  /**
+   * With `?include=sent` on `GET /v1/chats/:id/turns/:n` only: what `GET /v1/ai/sent/:previewId` answers for the turn, so
+   * "What was sent" is one call. Null when nothing was sent, and in AI context.
+   */
+  sent: AiSentView.nullable().optional(),
 });
 export type ChatTurnView = z.infer<typeof ChatTurnView>;
+/** `GET /v1/chats/:id/turns/:n`. */
+export const ChatTurnQuery = z.object({ include: z.enum(['sent']).optional() });
+export type ChatTurnQuery = z.infer<typeof ChatTurnQuery>;
 
 /** One chat (`GET /v1/chats`, newest first). Title, never-send (as kept), archiving and filing are its source's. */
 export const ChatView = z.object({
@@ -5152,8 +5160,36 @@ export type ListChatsQuery = z.infer<typeof ListChatsQuery>;
 export const ChatDetailQuery = z.object({
   before: z.coerce.number().int().min(2).max(CHAT_MAX_TURNS + 1).optional(),
   limit: z.coerce.number().int().min(1).max(CHAT_MAX_TURNS).default(10),
+  /** The evidence of one question too (ChatEvidenceView): the view of the panel it is for. */
+  evidence: z.enum(['where', 'marks', 'sent']).optional(),
+  /** Its question; else the newest on this page with an answer, else the newest. */
+  turn: z.coerce.number().int().min(1).max(CHAT_MAX_TURNS).optional(),
+  /** `where`: the place of the answer it opens at, by the number of its citation's chip; else the first. */
+  cite: z.coerce.number().int().min(1).max(200).optional(),
 });
 export type ChatDetailQuery = z.infer<typeof ChatDetailQuery>;
+/**
+ * What the chat page shows beside one question (ADR-0023 §4), read with the chat in one call (owner's page budget, 21 Dec
+ * 2026: two rounds): what each part says is known only from the chat's own answer. Asked for with `?evidence=`.
+ */
+export const ChatEvidenceView = z.object({
+  /** The question it is about; null in a chat with none. */
+  turnNo: TurnNo.nullable(),
+  /**
+   * `where`: the passage the answer opens at, with the words around it and, in a conversation, who said it, in which
+   * message and when. Null when that place is a record, is gone, or no part of the text holds it.
+   */
+  place: z.object({
+    sourceId: Id, revisionId: Id, startChar: z.number().int().nonnegative(), endChar: z.number().int().positive(), sourceTitle: z.string(),
+    before: z.string(), after: z.string(),
+    message: z.object({ index: z.number().int().nonnegative(), speaker: z.string(), at: z.string().nullable() }).nullable(),
+  }).nullable(),
+  /** `sent`: what `GET /v1/ai/sent/:previewId` answers for the question; null when nothing was sent, or it is on its way. */
+  sent: AiSentView.nullable(),
+  /** The confirmed decisions marked in the chat that a decision in force has replaced. */
+  replacedRecordIds: z.array(Id),
+});
+export type ChatEvidenceView = z.infer<typeof ChatEvidenceView>;
 export const ChatDetail = ChatView.extend({
   turns: z.array(ChatTurnView),
   /** The `before` of the next page of earlier turns; null when there are none. */
@@ -5175,6 +5211,8 @@ export const ChatDetail = ChatView.extend({
   scopeSource: z.object({ id: Id, title: z.string(), aiAllowed: z.boolean() }).nullable(),
   /** ADR-0024: the scope, "Your own instructions" and the attachments of a chat of "Work with a model"; null otherwise. */
   work: ChatWorkView.nullable(),
+  /** With `?evidence=` only; null in AI context, which has no such panel. */
+  evidence: ChatEvidenceView.nullable().optional(),
 });
 export type ChatDetail = z.infer<typeof ChatDetail>;
 
