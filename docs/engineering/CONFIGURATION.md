@@ -98,6 +98,11 @@ Each is off by default and only the API reads it; while off, its routes answer 4
 | `POII_AUDIT_LOG_ENABLED` | `false` | Yes | The owner reads and exports the audit log |
 | `POII_TEAM_ADMIN_ENABLED` | `false` | Yes | The admin role, changing roles and ending sign-ins |
 | `POII_TEAM_SIGNIN_ENABLED` | `false` | Yes | Invited people join and sign in with AccessLobby; needs AccessLobby sign-in on |
+| `POII_MEETINGS_ENABLED` | `false` | Yes | Meetings from transcript files (and recordings once a transcription provider is set) |
+| `POII_PAST_CHATS_ENABLED` | `false` | Yes | Past chats sent in by a propose token |
+| `POII_AI_TRANSCRIPTION_PROVIDER` | `off` | Yes | Who transcribes recordings: off, or openai |
+| `POII_AI_TRANSCRIPTION_MODEL` | empty | Yes | The transcription model |
+| `POII_AI_TRANSCRIPTION_MAX_MINUTES` | empty | Yes | Longest recording sent to transcribe |
 
 ## Storage, uploads and search
 

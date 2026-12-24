@@ -11,7 +11,7 @@ import { OffAiExecution } from './adapters/off.ai-execution.js';
 import { ContextInterceptor } from './common/context.interceptor.js';
 import { ApiExceptionFilter } from './common/exception.filter.js';
 import { requestIdMiddleware } from './common/request-id.middleware.js';
-import { AI_EXECUTION_PORT, DB, EMBEDDING_PORT, IDENTITY_PORT, SETTINGS, STORAGE_PORT } from './common/tokens.js';
+import { AI_EXECUTION_PORT, AI_TRANSCRIPTION_PORT, DB, EMBEDDING_PORT, IDENTITY_PORT, SETTINGS, STORAGE_PORT } from './common/tokens.js';
 import { BackupController } from './modules/backup/backup.controller.js';
 import { BackupService } from './modules/backup/backup.service.js';
 import { BackupJobs } from './modules/backup/backup-jobs.js'; // ADR-0015 §8 backups at any size
@@ -136,6 +136,13 @@ import { VotesService } from './modules/votes/votes.service.js';
 // How records relate (owner request 2026-12-23): only while POII_RELATED_RECORDS_ENABLED=true; otherwise its route does not exist (404).
 import { RelatedController } from './modules/related/related.controller.js';
 import { RelatedService } from './modules/related/related.service.js';
+// ADR-0029 meetings: only while POII_MEETINGS_ENABLED=true; otherwise none of its routes exists (404).
+import { createTranscription } from './ai/transcription.js';
+import { MeetingsController } from './modules/meetings/meetings.controller.js';
+import { MeetingsService } from './modules/meetings/meetings.service.js';
+import { PastChatsController } from './modules/past-chats/past-chats.controller.js'; // ADR-0029, only while POII_PAST_CHATS_ENABLED=true
+import { PastChatsService } from './modules/past-chats/past-chats.service.js';
+import type { TranscriptionPort } from './ports/ai-transcription.js';
 
 export { DB, SETTINGS };
 
@@ -150,6 +157,8 @@ export interface Ports {
   ai: AiExecutionPort;
   /** ADR-0028 search by meaning: null while it is off. */
   embedding: EmbeddingPort | null;
+  /** ADR-0029: absent or null while no transcription provider is set. */
+  transcription?: TranscriptionPort | null;
 }
 
 export function createPorts(settings: Settings, db: Db): Ports {
@@ -158,6 +167,7 @@ export function createPorts(settings: Settings, db: Db): Ports {
     storage: new LocalFsStorage(settings.storageLocalDir),
     ai: settings.aiEnabled ? createAiExecution(settings, db) : new OffAiExecution(), // #13 AI
     embedding: settings.meaningSearch ? new LocalMiniLmEmbedding(settings.storageLocalDir) : null, // ADR-0028
+    transcription: createTranscription(settings), // ADR-0029
   };
 }
 
@@ -196,6 +206,8 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(related ? [RelatedController] : []), // how records relate
       ...(settings.auditLog ? [AuditController] : []), // ADR-0016 §4
       ...(settings.teamAdmin ? [TeamController, MemberRolesController] : []), // ADR-0016 Amendment 1, part B
+      ...(settings.meetingsEnabled ? [MeetingsController] : []), // ADR-0029
+      ...(settings.pastChatsEnabled ? [PastChatsController] : []),
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -236,6 +248,8 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(related ? [RelatedService] : []), // how records relate
       ...(settings.auditLog ? [AuditService] : []), // ADR-0016 §4
       ...(settings.teamAdmin ? [TeamAdminService] : []), // ADR-0016 Amendment 1, part B
+      { provide: AI_TRANSCRIPTION_PORT, useValue: ports.transcription ?? null }, ...(settings.meetingsEnabled ? [MeetingsService] : []), // ADR-0029
+      ...(settings.pastChatsEnabled ? [PastChatsService] : []),
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],

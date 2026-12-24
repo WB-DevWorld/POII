@@ -146,7 +146,7 @@ test('1.2 and 2.2.2: no sound, video or content that moves, blinks or scrolls by
 });
 
 test('2.2.1: nothing on a timer hides content or ends a session', () => {
-  // Polling a job, a short wait between upload retries, keeping a typed draft, waiting for a selection to settle,
+  // Polling a job, a short wait between upload retries (the recorder's too), keeping a typed draft, waiting for a selection to settle,
   // and giving up on a slow answer from the API (the person can send again): none takes anything away. Ask POII's
   // send waits a short while for the answer before showing the chat; the chat shows the turn either way.
   assert.deepEqual(where(/setTimeout|setInterval/), [
@@ -155,6 +155,7 @@ test('2.2.1: nothing on a timer hides content or ends a session', () => {
     'app/backup/RestoreForm.tsx',
     'app/backup/files/[id]/route.ts',
     'app/labels/topics.ttl/route.ts',
+    'app/meetings/record/Recorder.tsx',
     'app/offline/DraftForm.tsx',
     'app/settings/audit/export/route.ts',
     'components/ExportUploader.tsx',
