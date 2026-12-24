@@ -6,7 +6,7 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
 import { anchorResultTerms, codeTitle, labelOf, rawExportStateTerms, readableCopyOutcomeTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
-import { backView, marksCount, readableAgain, readableCopyJobHref, readerHref, reanchoredRows } from '@/lib/readable-copy';
+import { backView, marksCount, readableAgain, readableCopyJobHref, readableCopyProblem, readerHref, reanchoredRows } from '@/lib/readable-copy';
 import { makeReadableCopyAction } from './actions';
 
 // ADR-0023 §8, "a new readable copy is made from it only when a person asks": the page the Reader's raw export bar
@@ -102,7 +102,7 @@ export default async function ReadableCopyPage({ params, searchParams }: { param
 
       {stopped ? (
         watched.error ? (
-          <ProblemNotice problem={{ code: watched.error.code, message: watched.error.message }} title="No new readable copy was made." />
+          <ProblemNotice problem={readableCopyProblem({ code: watched.error.code, message: watched.error.message })} title="No new readable copy was made." />
         ) : (
           <p className="notice danger" role="alert" data-testid="problem" data-code={watched.status}>
             <strong>No new readable copy was made.</strong> The job was stopped before it finished. Nothing was changed.

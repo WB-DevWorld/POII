@@ -432,23 +432,6 @@ export function explainCode(code: string): string | null {
       return 'Only a topic sits under a broader topic, and the broader one must be a topic too. Nothing was changed. Choose a topic to put it under.';
     case 'passage_out_of_range':
       return 'That passage is not in this version of the source. Nothing was changed. Open the source again and select the passage in the version shown.';
-    // ADR-0023 §8: a new readable copy from the raw export (app/sources/[id]/readable-copy).
-    case 'readable_copy_current':
-      return 'This readable copy was already made by the importer POII runs now, so there is nothing to make again. Nothing was changed.';
-    case 'raw_export_not_held':
-      return 'POII does not hold the raw export of this version, so a new readable copy cannot be made from it. Nothing was changed.';
-    case 'not_a_conversation_import':
-      return 'This source was not brought in from a ChatGPT or Claude export, so it has no raw export to read again. Nothing was changed.';
-    case 'original_missing':
-      return 'POII has a record of the raw export, but its bytes are missing from storage. Nothing was made from it and nothing was changed.';
-    case 'original_changed':
-      return 'The stored raw export is no longer the one POII kept: its bytes changed. Nothing was made from it and nothing was changed.';
-    case 'original_unreadable':
-      return 'The current importer could not read this raw export, so no new readable copy was made. Nothing was changed.';
-    case 'revision_content_exists':
-      return 'This text is already an earlier version of the source, so no new version was made. Nothing was changed.';
-    case 'revision_changed':
-      return 'This source got a newer version while the new readable copy was being made, so nothing was made. Read the newest version and ask again if you still want it.';
     case 'role_not_allowed':
       return 'Your role in this workspace does not allow this. Nothing was changed. The workspace owner can do it, or can change your role.';
     case 'owner_required':
@@ -477,7 +460,14 @@ const TRY_AGAIN_OR_REPORT = 'Wait a moment and try again; if it keeps happening,
 export type ProblemKind = 'input' | 'not_allowed' | 'failed';
 
 /** What `problemKind` and `problemWords` read of a problem (lib/api.ts `Problem`). */
-export type ProblemLike = { code: string; message: string; status?: number; issues?: readonly string[] };
+export type ProblemLike = {
+  code: string;
+  message: string;
+  status?: number;
+  issues?: readonly string[];
+  /** Plain words the server chose for the code, used before `explainCode`: a page's own codes stay out of every form's script. */
+  plain?: string;
+};
 
 /** Failures of POII or a service that carry no 5xx status: the web app's own codes, and the API's own timeout. */
 const FAILED_CODES: ReadonlySet<string> = new Set(['api_unreachable', 'api_timeout', 'unknown_error', 'internal', 'upload_failed', 'accesslobby_unavailable']);
@@ -542,6 +532,6 @@ export type ProblemWords = {
 /** A problem as a person reads it: what went wrong and what to do next. The code and the request stay for support. */
 export function problemWords(problem: ProblemLike): ProblemWords {
   // "Some values need fixing" introduces the list of them; without a list, the message itself says what to fix.
-  const plain = problem.code === 'validation_failed' && !problem.issues?.length ? null : explainCode(problem.code);
+  const plain = problem.code === 'validation_failed' && !problem.issues?.length ? null : (problem.plain ?? explainCode(problem.code));
   return { kind: problemKind(problem), what: plain ?? problem.message, next: plain ? null : nextStep(problem), explained: plain !== null };
 }

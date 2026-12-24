@@ -59,3 +59,20 @@ export function reanchoredRows(reanchored: RevisionFromOriginalResult['reanchore
 
 /** "1 mark", "3 marks". */
 export const marksCount = (n: number) => `${n} ${n === 1 ? 'mark' : 'marks'}`;
+
+/** What a refusal or a stopped job means and what to do, by the API's code. Said here, on the server, not in `explainCode`. */
+const PROBLEMS: Readonly<Record<string, string>> = {
+  readable_copy_current: 'This readable copy was already made by the importer POII runs now, so there is nothing to make again. Nothing was changed.',
+  raw_export_not_held: 'POII does not hold the raw export of this version, so a new readable copy cannot be made from it. Nothing was changed.',
+  not_a_conversation_import: 'This source was not brought in from a ChatGPT or Claude export, so it has no raw export to read again. Nothing was changed.',
+  original_missing: 'POII has a record of the raw export, but its bytes are missing from storage. Nothing was made from it and nothing was changed.',
+  original_changed: 'The stored raw export is no longer the one POII kept: its bytes changed. Nothing was made from it and nothing was changed.',
+  original_unreadable: 'The current importer could not read this raw export, so no new readable copy was made. Nothing was changed.',
+  revision_content_exists: 'This text is already an earlier version of the source, so no new version was made. Nothing was changed.',
+  revision_changed: 'This source got a newer version while the new readable copy was being made, so nothing was made. Read the newest version and ask again if you still want it.',
+};
+
+/** The problem with its plain words, when it is one of this page's own; any other as it came (ProblemNotice has words for it). */
+export function readableCopyProblem<P extends { code: string; message: string }>(problem: P): P & { plain?: string } {
+  return Object.hasOwn(PROBLEMS, problem.code) ? { ...problem, plain: PROBLEMS[problem.code] } : problem;
+}
