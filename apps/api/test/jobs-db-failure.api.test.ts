@@ -251,7 +251,7 @@ describe('readiness while the database is out of reach', () => {
   test('answers 503 while a query fails and 200 again once one works: every check asks the database', async () => {
     let down = true;
     const db = { pool: { query: async () => { if (down) throw timeout(); return { rows: [] }; } } } as unknown as Db;
-    const health = new HealthController({ version: 'test', aiEnabled: false } as never, db);
+    const health = new HealthController({ version: 'test', aiEnabled: false } as never, db, {} as never);
     const answer = async () => {
       let status = 200;
       let body: unknown;

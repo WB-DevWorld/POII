@@ -28,7 +28,7 @@ function fakeResponse() {
 }
 
 async function callDisk(env: Record<string, string>) {
-  const controller = new HealthController(config({ ...BASE_ENV, ...env }), {} as Db);
+  const controller = new HealthController(config({ ...BASE_ENV, ...env }), {} as Db, {} as never);
   const { res, sent } = fakeResponse();
   await controller.disk(res);
   return sent;
