@@ -11,7 +11,7 @@ import { meTry } from '@/lib/me';
 import { groupByProject } from '@/lib/folders';
 import { apiTry, type Problem, type Result } from '@/lib/api';
 import {
-  BROWSE_VIEWS, FILES_PAGE, filesHref, filesPageQuery, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, rowBadge,
+  BROWSE_VIEWS, FILES_PAGE, archivedCounts, decidedTag, filesHref, filesPageQuery, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, rowBadge,
   shownArchived, splitProjects, whereFrom, type FilesArchived, type FilesPlace, type FolderNode,
 } from '@/lib/files';
 import { formatDay } from '@/lib/format';
@@ -144,7 +144,10 @@ function Tool({ label, testId, children, open = false, quiet = false }: {
   );
 }
 
-/** Which files the list shows (`?archived=`): links styled as chips, so they work without JavaScript. Left out, Active. */
+/**
+ * Which files the list shows (`?archived=`): links styled as chips, so they work without JavaScript. Left out, Active.
+ * Each says how many files it shows here (the owner's decision 30): "Active N", "Archived N", "All N".
+ */
 const ARCHIVED_CHOICES: { code: FilesArchived; label: string }[] = [
   { code: 'active', label: 'Active' },
   { code: 'archived', label: 'Archived' },
@@ -206,6 +209,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
 
   const list = listResult.ok ? listResult.data : null;
   const items: Item[] = list?.items ?? [];
+  const counts = list ? archivedCounts(list.byArchived) : null;
   // The item whose details show: the one chosen, or else the first one (shown beside the list, never as a sheet).
   const picked = pageData?.chosen ?? null;
   const chosen: Item | null = picked && 'source' in picked ? { source: picked.source, filing: picked.filing } : null;
@@ -421,7 +425,12 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   aria-current={shown === code ? 'true' : undefined}
                   data-code={code}
                 >
-                  {label}
+                  {label}{' '}
+                  {counts ? (
+                    <span className={s.count} data-testid="files-archived-count">
+                      {counts[code]}
+                    </span>
+                  ) : null}
                 </a>
               ))}
             </div>
@@ -549,10 +558,12 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                 const selected = shown && explicit;
                 const marked = rowBadge(source);
                 const badge = marked.tone === 'none' ? null : marked;
+                const decided = decidedTag(source);
                 const suggested = waiting.get(source.id) ?? 0;
                 // After the title, in small words: the project it mainly belongs to (its home, else the first it is filed in),
                 // the date and how it came in (the code stays in data-code, ADR-0014 §1). Then its state in tags: what waits
-                // (amber) or what is marked, whether it is never sent to AI, whether it is archived. Nothing marked: no tag.
+                // (amber) or what is marked, how many decisions in force rest on it (green, the owner's decision 30), whether
+                // it is never sent to AI, whether it is archived. Nothing marked: no tag.
                 const home = filing.projects.find(p => p.isHome) ?? filing.projects[0];
                 return (
                   <li
@@ -588,11 +599,16 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         </a>
                       ) : null}
                     </span>
-                    {badge || !source.aiAllowed || source.archivedAt ? (
+                    {badge || decided || !source.aiAllowed || source.archivedAt ? (
                       <span className={s.rowTags}>
                         {badge ? (
                           <span className={badge.tone === 'waiting' ? 'tag warn' : 'tag'} data-testid="files-row-badge">
                             {badge.text}
+                          </span>
+                        ) : null}
+                        {decided ? (
+                          <span className="tag ok" data-testid="files-row-decided">
+                            {decided}
                           </span>
                         ) : null}
                         {source.aiAllowed ? null : <span className="tag">Never sent to AI</span>}

@@ -5,7 +5,7 @@
 // show), `?q=`, `?scope=`, `?archived=` (active, archived or all sources), `?addTo=` (a record a source is being
 // chosen for) and `?offset=`. Only ids and known codes are ever read from it, so a link built here can
 // only lead back to /files.
-import type { BrowseView, FolderView, SourceFiling, SourceView } from '@poii/contracts';
+import type { BrowseResponse, BrowseView, FolderView, SourceFiling, SourceView } from '@poii/contracts';
 import { browseViewTerms } from './labels';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -264,6 +264,19 @@ export function markedText(source: Pick<SourceView, 'recordCount' | 'candidateCo
   if (!waiting) return `${marked}.`;
   if (waiting === n) return `${marked}; ${n === 1 ? 'it waits' : 'all wait'} for your review.`;
   return `${marked}; ${waiting} ${waiting === 1 ? 'waits' : 'wait'} for your review.`;
+}
+
+/**
+ * How many files each choice above the list shows here, for "Active N", "Archived N" and "All N" (the owner's decision
+ * 30, 15 Dec 2026): GET /v1/browse counts the same place, view and title filter whatever `?archived=` asked.
+ */
+export function archivedCounts(byArchived: BrowseResponse['byArchived']): Record<FilesArchived, number> {
+  return { active: byArchived.active, archived: byArchived.archived, all: byArchived.active + byArchived.archived };
+}
+
+/** "N decided" on a file's row (the owner's decision 30): the decisions in force that rest on it. None: no tag. */
+export function decidedTag(source: Pick<SourceView, 'decidedCount'>): string | null {
+  return source.decidedCount > 0 ? `${source.decidedCount} decided` : null;
 }
 
 /** The short word on a row: what waits, what is marked, or nothing yet. */
