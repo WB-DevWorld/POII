@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import {
-  CAPTURE_RECENT_CHATS, CaptureChatView, CaptureConnectionListItem, CaptureConnectionView, CaptureMessagesResponse, CreatedCaptureConnectionResponse, SourceDetail,
+  CAPTURE_RECENT_CHATS, CaptureChatView, CaptureConnectionListItem, CaptureConnectionView, CaptureMessagesResponse, CreatedCaptureConnectionResponse, ReaderContextResponse, RecordDetail, SourceDetail,
 } from '@poii/contracts';
 import { and, eq, sql } from 'drizzle-orm';
 import { auditEvent, captureChat, captureMessage, ownerToken, sourceTombstone } from '../src/db/schema/index.js';
@@ -392,6 +392,42 @@ describe('saving chats from connected tools (integration)', { skip: skipIntegrat
     assert.equal((await owner.patch(`/v1/captures/connections/${connection.id}`, { saving: true })).status, 409);
     assert.equal((await sourceText(r.sourceId!)).id, r.sourceId, 'what was saved stays');
     assert.equal((await chatOf(connection.id, r.chat!)).state, 'stopped');
+  });
+
+  test('the Reader: a saved chat says how faithful it is and what waits; a retold passage says so on the record that cites it', async () => {
+    const { send } = await connectHook(true);
+    const readerOf = async (base: Browserish, id: string) => ReaderContextResponse.parse((await base.get(`/v1/sources/${id}/reader`)).body).savedChat;
+    const s = randomUUID();
+    const first = CaptureMessagesResponse.parse((await send({ chat: s, messages: [prompt('p1', 'Which quay do we use?', '2026-12-13T12:00:00.000Z')] })).body);
+    const id = first.sourceId!;
+    const chat = (await api.db.orm.select().from(captureChat).where(eq(captureChat.sourceId, id)))[0]!;
+    assert.deepEqual(await readerOf(owner, id), { id: chat.id, fidelity: 'exact', waiting: 0, settlesBy: null });
+
+    await send({ chat: s, messages: [answer('p1', 'The north quay.', '2026-12-13T12:01:00.000Z'), prompt('p2', 'Since when?', '2026-12-13T12:02:00.000Z')] });
+    const waiting = await readerOf(owner, id);
+    assert.equal(waiting?.waiting, 2);
+    assert.ok(waiting?.settlesBy && new Date(waiting.settlesBy).getTime() > Date.now());
+    assert.deepEqual(await readerOf(session(off.base), id), { id: chat.id, fidelity: 'exact', waiting: 2, settlesBy: null }, 'saving off: no time is promised');
+    assert.equal((await owner.post(`/v1/captures/chats/${chat.id}/settle`, {})).status, 200);
+    assert.deepEqual(await readerOf(owner, id), { id: chat.id, fidelity: 'exact', waiting: 0, settlesBy: null });
+
+    const plain = await owner.post('/v1/sources', { kind: 'paste', title: 'Not a saved chat', content: 'Plain words.' });
+    assert.equal(plain.status, 201, JSON.stringify(plain.body));
+    assert.equal(await readerOf(owner, plain.body.id), null);
+
+    // A record that cites the chat: word for word says nothing more; retold is said beside the source.
+    const { currentRevision } = await sourceText(id);
+    const at = currentRevision.contentText.indexOf('The north quay.');
+    const made = await owner.post('/v1/records', {
+      kind: 'decision', title: 'We use the north quay', statementMode: 'quoted', statedRole: 'unknown',
+      evidence: [{ sourceId: id, startChar: at, endChar: at + 15, role: 'primary' }],
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const evidenceOf = async () => RecordDetail.parse((await owner.get(`/v1/records/${made.body.id}`)).body).evidence[0]!;
+    assert.equal('retold' in (await evidenceOf()), false);
+    await api.db.orm.update(captureChat).set({ tool: 'claude', fidelity: 'retold' }).where(eq(captureChat.id, chat.id)); // as an assistant's save makes it
+    assert.equal((await evidenceOf()).retold, true);
+    assert.equal((await readerOf(owner, id))?.fidelity, 'retold');
   });
 
   test('a connector connection saves through its grant; one per grant; audit events hold no text', async () => {

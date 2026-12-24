@@ -783,7 +783,7 @@ function tokenState(token: OwnerTokenRow, now: Date): 'active' | 'expired' | 're
 }
 
 /** When a chat's waiting messages show at the latest: 10 quiet minutes, or 30 since the last revision. */
-function settlesBy(chat: CaptureChatRow): Date {
+export function settlesBy(chat: Pick<CaptureChatRow, 'lastMessageAt' | 'lastSettledAt' | 'createdAt'>): Date {
   const quiet = addMinutes(chat.lastMessageAt ?? chat.createdAt, CAPTURE_QUIET_MINUTES);
   const every = addMinutes(chat.lastSettledAt ?? chat.createdAt, CAPTURE_SETTLE_EVERY_MINUTES);
   return quiet < every ? quiet : every;

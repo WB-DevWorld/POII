@@ -9,6 +9,7 @@ import { addEvidenceAction, confirmRecordAction, createRecordAction, markPassage
 import { DraftForm } from '@/app/offline/DraftForm';
 import { OfflineMark } from '@/app/offline/OfflineMark';
 import { labelPassageAction } from '@/app/labels/actions';
+import { settleChatAction } from '@/app/settings/connector/capture-actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { aiPageHref } from '@/app/ai/logic';
 import { AddEvidenceForm } from '@/components/AddEvidenceForm';
@@ -32,14 +33,15 @@ import { meTry } from '@/lib/me';
 import { ASK_PINNED_MAX, askHref } from '@/lib/ai-ask';
 import { SuggestionList } from '@/components/Suggestions';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { waitingWords } from '@/lib/connector-capture';
 import { apiTry, query as apiQuery, type Result } from '@/lib/api';
 import { fileKindWords, placeWords } from '@/lib/file-parts';
 import { filesHref, readingPlace, rowBadge } from '@/lib/files';
 import { actorName, formatDay, formatTime, midSentence, searchCutAt } from '@/lib/format';
 import { LABEL_CHOICES, labelChoicesPath, choiceValue, labelKindGroups, passageHref, plural, readerLabels, wordsOf, type ReaderPassage } from '@/lib/labelling';
 import {
-  anchorResultTerms, assignmentMadeByTerms, browseViewTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
-  recordKindPlurals, recordKindTerms, reviewStateTerms, statedRoleTerms, statementModeTerms,
+  anchorResultTerms, assignmentMadeByTerms, browseViewTerms, captureFidelityTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf,
+  lifecycleStatusTerms, markStateTerms, recordKindPlurals, recordKindTerms, reviewStateTerms, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
@@ -268,6 +270,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const addTarget = addTo ? part<RecordDetail>(ctx?.addTo) ?? lost() : null;
   // The links and "already in POII", for the line under the title and the Details folds.
   const linksRead: Result<LinkView[]> | undefined = ctx ? { ok: true, data: ctx.links } : undefined;
+  // A chat saved from a connected tool (ADR-0026): how faithful its words are, and what waits to be shown.
+  const savedChat = ctx?.savedChat ?? null;
   const recognitionRead = ctx ? part<RecognitionView>(ctx.recognition) ?? undefined : undefined;
   // Only for the open "Details": the list of versions and the labels' passages are nowhere else, and "Write a record"
   // offers the confirmed records it can replace. Read with the context when the address said Details are open.
@@ -667,10 +671,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               brought in on {formatDay(view.source.createdAt)}, kept exactly as it arrived.
             </p>
             <p className={s.meta} data-testid="reader-summary">
-              {view.source.archivedAt || !view.source.aiAllowed ? (
+              {view.source.archivedAt || !view.source.aiAllowed || savedChat ? (
                 <span className={s.headTags}>
                   {view.source.archivedAt ? <span className="tag" data-testid="reader-archived">Archived</span> : null}
                   {view.source.aiAllowed ? null : <span className="tag" data-testid="reader-never-send">Never sent to AI</span>}
+                  {savedChat ? (
+                    <span className="tag" data-testid="reader-fidelity" data-code={savedChat.fidelity} title={codeTitle(captureFidelityTerms, savedChat.fidelity)}>
+                      {labelOf(captureFidelityTerms, savedChat.fidelity)}
+                    </span>
+                  ) : null}
                 </span>
               ) : null}
               {view.kind === 'conversation' ? `${plural(view.messages, 'message', 'messages')} · ` : ''}Version {view.revision.revisionNo}
@@ -709,6 +718,19 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           </p>
         </div>
         {view.revision.reading ? <FileState sourceId={view.source.id} revision={view.revision} file={view.file} /> : null}
+        {savedChat && view.revision.isCurrent && savedChat.waiting ? (
+          // ADR-0026 §2: a chat being saved is read as it last settled; what came since is said, and shown on request.
+          <div data-testid="reader-waiting-messages">
+            <p className={s.markHint}>{waitingWords(savedChat, formatTime)}</p>
+            {savedChat.settlesBy && me.ok && me.data.allowed?.includes('manage_connectors') ? (
+              <ActionForm action={settleChatAction} aria-label="Show the newest messages now" testId="reader-settle-form">
+                <input type="hidden" name="chatId" value={savedChat.id} />
+                <input type="hidden" name="sourceId" value={view.source.id} />
+                <SubmitButton className="secondary">Show the newest messages now</SubmitButton>
+              </ActionForm>
+            ) : null}
+          </div>
+        ) : null}
         <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept({ aiAllowed: view.source.aiAllowed, chars: view.length, records: marked.copyRecords })} />
         <RawViewsBar views={rawViews} again={again ? { href: readableCopyPath(view.source.id), from: again.from, to: again.to } : null} />
         {marked.total ? (

@@ -12,7 +12,7 @@ import {
 import { DraftForm } from '@/app/offline/DraftForm';
 import { OfflineMark } from '@/app/offline/OfflineMark';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
-import { AiBadge, AnchorBadge, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
+import { AiBadge, AnchorBadge, CodeTag, KindBadge, RetoldTag, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { RecordStory } from '@/components/RecordStory';
@@ -397,6 +397,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             <div className="row tags">
               <CodeTag terms={evidenceRoleTerms} code={e.role} testId="evidence-role" />
               <AnchorBadge result={e.anchorResult} />
+              {e.retold ? <RetoldTag /> : null}
               {e.available ? null : <span className="tag" data-code="unavailable">source deleted</span>}
               {e.sourceAiAllowed === false ? <AiBadge allowed={false} /> : null}
             </div>

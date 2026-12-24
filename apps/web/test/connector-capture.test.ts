@@ -157,7 +157,7 @@ test('a saved chat: its count, what waits and by when, and its gaps in words', (
   assert.equal(chatSummary(chat(), when), '12 messages saved, the last at 14:02.');
   assert.equal(waitingWords(chat(), when), null);
   assert.equal(waitingWords(chat({ waiting: 3, settlesBy: '2026-12-13T14:40:00.000Z' }), when), '3 newer messages are saved and will show by 14:40.');
-  assert.equal(waitingWords(chat({ waiting: 1, settlesBy: null }), when), '1 newer message is saved and will show soon.');
+  assert.equal(waitingWords(chat({ waiting: 1, settlesBy: null }), when), '1 newer message is saved and will show once saving chats is on again.');
   assert.deepEqual(chatGaps(chat()), []);
   assert.deepEqual(chatGaps(chat({ promptsWithoutAnswer: 1, notSaved: { changed: 1, too_large: 0, deleted: 0, alone: 2, limit: 0 } })), [
     { code: null, count: 1, words: '1 prompt without an answer' },

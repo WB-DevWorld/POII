@@ -22,7 +22,7 @@ export function shortQuote(text: string, max = ROW_QUOTE_CHARS): string {
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trim()}…`;
 }
 
-type QuotedEvidence = Pick<EvidenceView, 'id' | 'sourceId' | 'sourceTitle' | 'revisionId' | 'available' | 'role' | 'locator'>;
+type QuotedEvidence = Pick<EvidenceView, 'id' | 'sourceId' | 'sourceTitle' | 'revisionId' | 'available' | 'role' | 'locator' | 'retold'>;
 
 /**
  * The reading view at the passage a record quotes: that version of the source, with the record's mark picked. Null
@@ -40,6 +40,8 @@ export type RowQuote = {
   text: string | null;
   /** The source's title; null when it is not known. */
   sourceTitle: string | null;
+  /** An assistant retold the chat it is from (ADR-0026): the row says so beside the source. */
+  retold?: true;
   /** The exact place in the reading view; null when the source is no longer available. */
   href: string | null;
 };
@@ -56,7 +58,7 @@ export function rowQuote(evidence: QuotedEvidence | readonly QuotedEvidence[] | 
   // A deleted source's words are no longer shown anywhere (as on the record's page); the row says so instead.
   if (!e.available) return { text: null, sourceTitle: e.sourceTitle, href: null };
   const text = shortQuote(e.locator.excerpt);
-  return text ? { text, sourceTitle: e.sourceTitle, href: readWhereSaidHref(e) } : null;
+  return text ? { text, sourceTitle: e.sourceTitle, href: readWhereSaidHref(e), ...(e.retold ? { retold: true as const } : {}) } : null;
 }
 
 /**
