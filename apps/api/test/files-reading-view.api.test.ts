@@ -59,14 +59,18 @@ describe('the reading view of a file (integration, fresh database)', { skip: ski
   const shownBlocks = (layout: ReadingLayout, text: string) => layout.blocks.map(b => [b.type, b.ranges.map(([s, e]) => text.slice(s, e)).join('\n')]);
   const passagesOf = async (revisionId: string) => (await one.api.db.orm.select().from(sourcePassage)
     .where(eq(sourcePassage.revisionId, revisionId)).orderBy(asc(sourcePassage.ordinal))).map(p => [p.kind, p.contentText, p.startChar, p.endChar]);
-  /** The item a guest reads through a new share link to the source. */
-  async function shared(sourceId: string) {
+  /** The item a guest reads through a new share link to the source, as the API sends it (before any parsing). */
+  async function sharedRaw(sourceId: string): Promise<Record<string, unknown>> {
     const made = await one.c.post('/v1/share-links', { kind: 'conversation', targetId: sourceId });
     assert.equal(made.status, 201, 'a share link is made');
     const secret = CreatedShareLinkResponse.parse(made.body).path.slice('/s/'.length);
     const reply = await fetch(`${one.api.base}/v1/shared/${secret}`, { headers: { accept: 'application/json' } });
     assert.equal(reply.status, 200);
-    const item = SharedItem.parse(await reply.json());
+    return (await reply.json()) as Record<string, unknown>;
+  }
+  /** The item a guest reads through a new share link to the source. */
+  async function shared(sourceId: string) {
+    const item = SharedItem.parse(await sharedRaw(sourceId));
     assert.equal(item.kind, 'conversation');
     return item as Extract<SharedItem, { kind: 'conversation' }>;
   }
@@ -129,6 +133,34 @@ describe('the reading view of a file (integration, fresh database)', { skip: ski
     const end = content.indexOf('A paragraph under it.') + 'A paragraph under it.'.length;
     const pinned = await pinnedPassage(one.api.db.orm, workspaceId, { sourceId: made.body.id, revisionId: view.revision.id, startChar: 0, endChar: end }, { kind: 'source', sourceId: made.body.id });
     assert.equal(pinned.readerText, 'A real heading\n\nA paragraph under it.', 'the heading\'s "# " is layout');
+  });
+
+  test('a share link to a PDF sends its map, the places of its text, and nothing of the original or of how it was read; a text source sends no map', async () => {
+    const { result } = await bringIn(one, 'ten.pdf', READABLE['two-picture-pages-of-ten']!());
+    const view = await reading(result!.sourceId);
+    const raw = await sharedRaw(result!.sourceId);
+    // What the item holds, field by field: the map is the one thing a file adds.
+    assert.deepEqual(Object.keys(raw).sort(), ['expiresAt', 'kind', 'layout', 'marks', 'parts', 'revision', 'source', 'withheld']);
+    assert.deepEqual(Object.keys(raw.source as object).sort(), ['createdAt', 'kind', 'mediaType', 'title']);
+    assert.deepEqual(Object.keys(raw.revision as object).sort(), ['contentText', 'createdAt', 'revisionNo']);
+    // The map exactly as the Reader has it: every page in order, the two picture pages empty where they sit.
+    assert.deepEqual(raw.parts, view.parts);
+    const parsed = SharedItem.parse(raw);
+    assert.ok(parsed.kind === 'conversation');
+    assert.deepEqual(parsed.parts, view.parts, 'the contract keeps the map');
+    // Nothing of the original or of its reading: its hash, the extractor and the libraries that read it.
+    const sent = JSON.stringify(raw);
+    assert.ok(view.revision.original && view.revision.textMadeBy, 'the reading view has the original and what read it');
+    assert.equal(sent.includes(view.revision.original.sha256), false, 'the original\'s SHA-256 is not sent');
+    assert.equal(sent.includes(view.revision.textMadeBy.name), false, 'the extractor is not named');
+    for (const library of Object.keys(view.revision.reading?.libraries ?? {})) assert.equal(sent.includes(library), false, `${library} is not named`);
+    for (const key of ['original', 'reading', 'sha256', 'byteLength', 'fileName', 'textMadeBy', 'leftOut']) {
+      assert.equal(sent.includes(`"${key}"`), false, `no ${key} field`);
+    }
+
+    const made = await one.c.post('/v1/sources', { title: 'Plain notes to share', kind: 'paste', content: 'Just text to share.\n' });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal('parts' in (await sharedRaw(made.body.id)), false, 'a text source sends no map');
   });
 
   test('a scan has every page and no text; a locked PDF has no parts; a text source has no map at all', async () => {

@@ -300,3 +300,116 @@ test('a PDF\'s "# " lines are text wherever it is laid out: the Reader, the offl
     await guest.close();
   }
 });
+
+test('the offline copy and a share link read a PDF under its page headings and call it a PDF; a conversation and a document still say what they are', async ({
+  page,
+  request,
+  browser,
+  baseURL,
+}, testInfo) => {
+  // The ten-page PDF of the first test (pages 3 and 7 pictures only), as bytes of its own, with a confirmed mark on page 5.
+  const pdfRun = `${runId}-whole`;
+  const job = await bringInFile(request, api, { bytes: tenPagePdf(pdfRun), fileName: 'depot-plan-whole.pdf', title: `Depot plan to share ${runId}` });
+  expect(job.status, JSON.stringify(job.error)).toBe('succeeded');
+  const pdfId = (job.result as unknown as FileBroughtIn).sourceId;
+  const view = (await (await request.get(`${api}/v1/sources/${pdfId}/reading`)).json()) as ReadingView;
+  const words = 'The depot opens at 04:00 on page 5.';
+  const start = view.revision.contentText.indexOf(words);
+  expect(start).toBeGreaterThan(0);
+  const made = await request.post(`${api}/v1/records`, {
+    data: {
+      kind: 'decision', title: `Depot opens at four ${runId}`, statementMode: 'quoted', statedRole: 'owner',
+      evidence: [{ sourceId: pdfId, startChar: start, endChar: start + words.length }],
+    },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const confirmed = await request.post(`${api}/v1/records/${((await made.json()) as { id: string }).id}/confirm`, { data: {} });
+  expect(confirmed.status(), await confirmed.text()).toBe(200);
+
+  // A conversation (the importer's headers, numbered) and a document, pasted.
+  const sourceOf = async (title: string, content: string) => {
+    const created = await request.post(`${api}/v1/sources`, { data: { title, kind: 'paste', content } });
+    expect(created.status(), await created.text()).toBe(201);
+    return ((await created.json()) as { id: string }).id;
+  };
+  const chatId = await sourceOf(`Depot chat ${runId}`, [
+    '### Message 1 · user · Sam · time unknown', '', `> Shall the depot open on Sundays ${runId}?`, '',
+    '### Message 2 · assistant · Assistant · time unknown', '', '> Only in December.', '',
+  ].join('\n'));
+  const docId = await sourceOf(`Depot notes ${runId}`, `Notes on the depot ${runId}.\n\nNothing else was settled.\n`);
+
+  /** In `text`: the PDF under its ten page headings, pages 3 and 7 saying in place that they hold no text, the mark on page 5. */
+  const underItsPages = async (text: Locator, where: string) => {
+    await expect(text.getByTestId('file-part-heading'), `${where}: a heading for each page`).toHaveText(Array.from({ length: 10 }, (_, i) => `Page ${i + 1} of 10`));
+    for (const n of [3, 7]) {
+      const empty = text.locator(`[data-testid="file-part"][data-part-number="${n}"]`);
+      await expect(empty, `${where}: page ${n}`).toHaveAttribute('data-part-state', 'no_text');
+      await expect(empty.getByTestId('file-part-no-text')).toHaveText(
+        'This page holds no text (it may be a picture or blank). POII kept it but did not read it: nothing on it can be found by search or quoted.',
+      );
+    }
+    const fifth = text.locator('[data-testid="file-part"][data-part-number="5"]');
+    await expect(fifth, `${where}: page 5`).toContainText(`Invented page 5 of the depot plan ${pdfRun}.`);
+    await expect(fifth.locator('mark'), `${where}: the mark, on page 5`).toHaveText(words);
+  };
+  /** In `text`: no page headings (a source that is not a file). */
+  const noPages = (text: Locator) => expect(text.getByTestId('file-part-heading')).toHaveCount(0);
+
+  // The copy a device keeps for reading offline (ADR-0015 §10), as the server makes it: named as the Reader names it.
+  await page.goto(`/offline/source/${pdfId}`);
+  await expect(page.getByTestId('offline-copy-summary')).toContainText(/^PDF · Version 1, saved /);
+  await expect(page.getByTestId('offline-text')).toHaveAttribute('aria-label', 'Text read from the file');
+  await underItsPages(page.getByTestId('offline-text'), 'the offline copy');
+  await expect(page.getByTestId('file-download'), 'the original is not in the copy').toHaveCount(0);
+  await expectNoSeriousAxeFindings(page, 'the offline copy of a PDF read in part', testInfo);
+  await page.goto(`/offline/source/${chatId}`);
+  await expect(page.getByTestId('offline-copy-summary')).toContainText(/^Conversation · 2 messages · Version 1, saved /);
+  await expect(page.getByTestId('offline-text')).toHaveAttribute('aria-label', 'The conversation');
+  await noPages(page.getByTestId('offline-text'));
+  await page.goto(`/offline/source/${docId}`);
+  await expect(page.getByTestId('offline-copy-summary')).toContainText(/^Document · Version 1, saved /);
+  await expect(page.getByTestId('offline-text')).toHaveAttribute('aria-label', 'The document');
+  await noPages(page.getByTestId('offline-text'));
+
+  // A share link to each, read by a guest in a browser of their own.
+  const links: string[] = [];
+  for (const id of [pdfId, chatId, docId]) {
+    await page.goto(`/sharing?kind=conversation&target=${id}`);
+    links.push(await makeShareLink(page));
+  }
+  // As an ordinary browser says it is: the test browser calls itself HeadlessChrome, which POII counts as a robot.
+  const guest = await browser.newContext({
+    baseURL, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  });
+  try {
+    const shared = await guest.newPage();
+    await shared.goto(links[0]!);
+    await expect(shared.getByTestId('shared-banner')).toContainText('Shared with you from POII: a document, read only.');
+    await expect(shared.getByTestId('shared-what')).toHaveText('PDF');
+    await expect(shared.getByTestId('shared-text')).toHaveAttribute('aria-label', 'Text read from the file');
+    await underItsPages(shared.getByTestId('shared-text'), 'the shared page');
+    // Its text and places only: nothing of the original, and nothing of how it was read.
+    await expect(shared.getByTestId('file-download')).toHaveCount(0);
+    await expect(shared.getByTestId('file-state')).toHaveCount(0);
+    await expect(shared.getByText('depot-plan-whole.pdf')).toHaveCount(0);
+    await expectNoSeriousAxeFindings(shared, 'the shared page of a PDF read in part', testInfo);
+
+    // A conversation says what it said before: "a conversation", its messages, no page headings.
+    await shared.goto(links[1]!);
+    await expect(shared.getByTestId('shared-banner')).toContainText('Shared with you from POII: a conversation, read only.');
+    await expect(shared.getByTestId('shared-what')).toHaveText('Conversation · 2 messages');
+    await expect(shared.getByTestId('shared-text')).toHaveAttribute('aria-label', 'The conversation');
+    await expect(shared.getByTestId('shared-text').getByTestId('preview-message')).toHaveCount(2);
+    await noPages(shared.getByTestId('shared-text'));
+
+    // A document is a document, no longer "the conversation".
+    await shared.goto(links[2]!);
+    await expect(shared.getByTestId('shared-banner')).toContainText('Shared with you from POII: a document, read only.');
+    await expect(shared.getByTestId('shared-what')).toHaveText('Document');
+    await expect(shared.getByTestId('shared-text')).toHaveAttribute('aria-label', 'The document');
+    await expect(shared.getByTestId('shared-text')).toContainText('Nothing else was settled.');
+    await noPages(shared.getByTestId('shared-text'));
+  } finally {
+    await guest.close();
+  }
+});

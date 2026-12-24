@@ -68,7 +68,7 @@ export default async function SharedPage({ params }: { params: Promise<{ secret:
   return (
     <section data-testid="shared-page" data-kind={item.kind}>
       <p className={s.banner} data-testid="shared-banner">
-        <strong>Shared with you from POII: {sharedKindWords(item.kind)}, read only.</strong>
+        <strong>Shared with you from POII: {sharedKindWords(item)}, read only.</strong>
         <span>This link works until {formatTime(item.expiresAt)}. Anyone who has it can read this page, so pass it on only to people who should.</span>
       </p>
       {item.withheld > 0 ? (
