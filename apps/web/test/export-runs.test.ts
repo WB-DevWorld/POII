@@ -58,3 +58,13 @@ test('who a pack is for, and what an export took in and left out, in the words o
   assert.equal(exportRunHolds(agent(8, 0)), 'nothing withheld');
   assert.equal(exportRunHolds(backup), null);
 });
+
+test('a listed export (view=summary) gives its lists as counts, and reads the same', () => {
+  const listed = pack({ destination: 'ai', recordCount: 2, included: 3, excluded: 1, unavailable: 0 });
+  const whole = pack({ destination: 'ai', recordCount: 2, included: source(3), excluded: source(1), unavailable: [] });
+  assert.equal(exportRunHolds(listed), exportRunHolds(whole));
+  assert.equal(exportRunHolds(listed), '3 sources included · 1 left out · 0 could not be included');
+  const agentListed = { kind: 'context_pack' as const, manifest: { format: 'poii.agent-instructions', included: 4, withheld: 2 } };
+  assert.equal(exportRunTitle(agentListed), exportRunTitle(agent(4, 2)));
+  assert.equal(exportRunHolds(agentListed), exportRunHolds(agent(4, 2)));
+});

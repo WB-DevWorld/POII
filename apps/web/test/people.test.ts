@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MemberView } from '@poii/contracts';
-import { invitationLink, invitationRefusal, isInvitationSecret, joinProblem, orderMembers } from '../src/lib/people';
+import { initials, invitationLink, invitationRefusal, isInvitationSecret, joinProblem, orderMembers } from '../src/lib/people';
 
 // People and invitations (ADR-0016 slice 1): the rules the People page and the invitation page share. The journey in a
 // browser, under local-signin: people.signin.spec.ts; the API's own rules: apps/api/test/people.api.test.ts.
@@ -66,4 +66,13 @@ test('who is in: the owner first, then people still here by when they joined, th
   ];
   assert.deepEqual(orderMembers(members).map(m => m.actorId), ['owner', 'first', 'second', 'gone-late', 'gone-early']);
   assert.equal(members[0]!.actorId, 'gone-early', 'the list given is not changed');
+});
+
+test('a person\'s round mark: the first letters of the first two words of their name, never empty', () => {
+  assert.equal(initials('Ada Lovelace'), 'AL');
+  assert.equal(initials('ada  byron lovelace'), 'AB');
+  assert.equal(initials('Owner'), 'O');
+  assert.equal(initials('  Émile Zola '), 'ÉZ');
+  assert.equal(initials('(Ama) K.'), 'AK', 'the first letter of a word, not its punctuation');
+  assert.equal(initials('   '), '?');
 });

@@ -387,6 +387,16 @@ API field: `openingScreen` (`GET /v1/me/settings`)
 | Files and folders | `files` | Opens on Files and folders: projects, folders and saved views. |
 | Ask POII | `ask` | Opens on Ask POII: ask a question, answered from confirmed records first. |
 
+### What you opened
+
+API field: `kind` (`GET /v1/me/recent`). Home's "Where you stopped" says it of an item when it knows nothing closer (how a source came in, the kind of a record).
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Source | `source` | A conversation or a document in POII: pasted, uploaded or brought in from an export. |
+| Record | `record` | A fact, requirement, decision or open question, quoted from where it was said. |
+| Ask POII chat | `chat` | A chat with Ask POII: your questions and its answers. |
+
 ### Theme
 
 Not an API field: the choice is kept on the device, in the `poii_theme` cookie, and belongs to no account. The switch is at the foot of the menu.

@@ -1,6 +1,6 @@
 // Typed links between sources (ADR-0015 §6, recognition level 7).
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
-import { AI_CONTEXT_HEADER, CreateLinkRequest, DecideLinkRequest, ListLinksQuery, WITHHELD_HEADER, type LinkView } from '@poii/contracts';
+import { AI_CONTEXT_HEADER, CreateLinkRequest, DecideLinkRequest, ListLinksForSourcesQuery, ListLinksQuery, WITHHELD_HEADER, type LinkView } from '@poii/contracts';
 import { aiContextRequested } from '../../ai/disclosure.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
@@ -20,6 +20,19 @@ export class LinksController {
   ): Promise<LinkView[]> {
     const ai = aiContextRequested(aiContext);
     const { items, withheld } = await this.links.forSource(ctx, parseId(id), parse(ListLinksQuery, query), ai);
+    if (ai) res.setHeader(WITHHELD_HEADER, String(withheld));
+    return items;
+  }
+
+  /** The links of several sources in one call, each once (ListLinksForSourcesQuery). */
+  @Get('links')
+  async forSources(
+    @Ctx() ctx: RequestContext, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined,
+    @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<LinkView[]> {
+    const ai = aiContextRequested(aiContext);
+    const { sourceIds, state } = parse(ListLinksForSourcesQuery, query);
+    const { items, withheld } = await this.links.forSources(ctx, sourceIds, { state }, ai);
     if (ai) res.setHeader(WITHHELD_HEADER, String(withheld));
     return items;
   }

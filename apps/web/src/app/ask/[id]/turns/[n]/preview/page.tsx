@@ -15,10 +15,11 @@ import { AskRequest } from '@/components/ai/AskRequest';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { explainAiCode } from '@/app/ai/logic';
+import { frameCall } from '@/lib/frame';
 import { meTry } from '@/lib/me';
 import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
-import { apiTry, query } from '@/lib/api';
+import { apiTry, query, type Result } from '@/lib/api';
 import { formatTime, modelName } from '@/lib/format';
 import { aiTaskTerms, aiTierTerms, chatLeftOutTerms, codeTitle, labelOf } from '@/lib/labels';
 import { sendTurnAction } from '../../../../actions';
@@ -34,9 +35,13 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   const { id, n } = await params;
   const turnNo = turnParam(n);
   const valid = isId(id) && turnNo !== null;
-  const [chat, me] = await Promise.all([
+  // The chat, who is asking and the preview at once (owner's page budget: two rounds). Making a preview sends nothing:
+  // it stores the request's sha256 and estimate, never its text, and the API refuses it for a chat that is not there.
+  const [chat, me, made, frame] = await Promise.all([
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
     meTry(),
+    valid ? apiTry<ChatTurnPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }) : null,
+    frameCall(),
   ]);
   // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
   const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';
@@ -58,11 +63,12 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
     );
   }
 
-  // Making a preview sends nothing: it stores the request's sha256 and estimate, never its text.
-  const [preview, usage] = await Promise.all([
-    apiTry<ChatTurnPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }),
-    apiTry<AiUsageResponse>('/v1/ai/usage'),
-  ]);
+  const preview = made!;
+  // The spending left comes with the menu's own call when it is there (lib/frame).
+  // (null there for someone who may not use AI, whom the API would refuse as well).
+  const usage: Result<AiUsageResponse> | null = frame?.ok
+    ? frame.data.aiUsage ? { ok: true, data: frame.data.aiUsage } : null
+    : await apiTry<AiUsageResponse>('/v1/ai/usage');
 
   if (!preview.ok) {
     const explanation = explainAiCode(preview.problem.code);
@@ -81,7 +87,7 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
 
   const p = preview.data;
   const blocked = capWarning(p);
-  const resets = usage.ok ? (blocked === 'daily' ? usage.data.dayResetsAt : usage.data.monthResetsAt) : null;
+  const resets = usage?.ok ? (blocked === 'daily' ? usage.data.dayResetsAt : usage.data.monthResetsAt) : null;
   const newItems = { confirmed: 0, replaced: 0, candidate: 0, source: 0 };
   for (const item of p.items) newItems[item.label] += 1;
   const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);

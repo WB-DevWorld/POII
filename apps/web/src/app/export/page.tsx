@@ -95,6 +95,9 @@ function ManifestCodes({ lists }: { lists: [list: string, entries: ManifestEntry
   );
 }
 
+/** How many earlier exports the page lists at a time. */
+const EXPORTS_SHOWN = 50;
+
 function isPack(value: unknown): value is ContextPackResponse {
   return !!value && typeof value === 'object' && 'manifest' in value && 'markdown' in value;
 }
@@ -103,9 +106,11 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
   const sp = await searchParams;
   const runId = first(sp.run);
   const forAi = first(sp.for);
+  // Earlier exports, EXPORTS_SHOWN at a time with counts only (owner's page budget); "Older exports" pages back.
+  const runsFrom = Math.max(0, Math.min(100_000, Number.parseInt(first(sp.runsFrom) ?? '0', 10) || 0));
   const [run, runs, me] = await Promise.all([
     runId ? apiTry<unknown>(`/v1/exports/${encodeURIComponent(runId)}`) : Promise.resolve(null),
-    apiTry<ExportRun[]>('/v1/exports'),
+    apiTry<ExportRun[]>(`/v1/exports?view=summary&limit=${EXPORTS_SHOWN}&offset=${runsFrom}`),
     currentMe(),
   ]);
   // Share links (ADR-0016 slice 2): a stored context pack can be shared, by the owner.
@@ -257,6 +262,14 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
 
       <div className="card" id="previous-exports">
         <h2>Previous exports</h2>
+        {runs.ok && (runsFrom > 0 || runs.data.length >= EXPORTS_SHOWN) ? (
+          <p className="hint" data-testid="export-runs-page">
+            Exports {runsFrom + 1} to {runsFrom + runs.data.length}, newest first.{' '}
+            {runsFrom > 0 ? <a href={`/export?runsFrom=${Math.max(0, runsFrom - EXPORTS_SHOWN)}#previous-exports`}>Newer exports</a> : null}
+            {runsFrom > 0 && runs.data.length >= EXPORTS_SHOWN ? ' · ' : null}
+            {runs.data.length >= EXPORTS_SHOWN ? <a href={`/export?runsFrom=${runsFrom + EXPORTS_SHOWN}#previous-exports`}>Older exports</a> : null}
+          </p>
+        ) : null}
         {!runs.ok ? (
           <ProblemNotice problem={runs.problem} title="Previous exports could not be loaded." />
         ) : runs.data.length === 0 ? (

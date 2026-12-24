@@ -4,9 +4,9 @@
 // nothing here ever loosens one. Everything is per workspace; settings are per person too (ADR-0016 §1).
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  BrowseQuery, BrowseResponse, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderListResponse, FolderView, ListFoldersQuery, OpenedItem, PersonSettings, ProjectView,
-  RecentItem, RecentQuery, RecentResponse, SourceFiling, UnfilingRequest, UpdateFolderRequest, UpdatePersonSettings, UpdateProjectRequest,
-  VisitRequest, VisitResponse,
+  BrowseQuery, BrowseResponse, BrowseView, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderListResponse, FolderView, ListFoldersQuery,
+  OpenedItem, PersonSettings, ProjectView, RecentItem, RecentQuery, RecentResponse, SourceFiling, UnfilingRequest, UpdateFolderRequest,
+  UpdatePersonSettings, UpdateProjectRequest, VisitRequest, VisitResponse,
 } from '@poii/contracts';
 import { IsoTime, OpenedKind, OpenedPosition, RECENT_ITEMS_KEPT, VISIT_GAP_MINUTES } from '@poii/contracts';
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, notExists, sql, type SQL } from 'drizzle-orm';
@@ -24,6 +24,7 @@ import type { Exec } from '../../db/types.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { toSourceViews } from '../sources/sources.repository.js';
 import { currentRecordRows } from '../views/views.service.js';
+import { extentKey, extentsOf } from './recent-extent.js';
 
 type ProjectRow = typeof project.$inferSelect;
 type FolderRow = typeof folder.$inferSelect;
@@ -102,6 +103,25 @@ export class OrganiseService {
       .where(and(eq(project.workspaceId, ctx.workspace.id), includeArchived ? undefined : isNull(project.archivedAt)))
       .orderBy(asc(sql`lower(${project.name})`));
     return this.projectViews(this.db.orm, rows);
+  }
+
+  /** One project, archived or not, as `listProjects` gives it (404 when it is not in this workspace). */
+  async getProject(ctx: RequestContext, id: string): Promise<ProjectView> {
+    requireCapability(ctx.actor, 'read');
+    const row = await this.findProject(this.db.orm, ctx, id);
+    return (await this.projectViews(this.db.orm, [row]))[0]!;
+  }
+
+  /**
+   * The menu's projects (`POST /v1/frame`): the first `limit` in use by name, with how many are in use in all, in one
+   * query and with nothing but id and name.
+   */
+  async menuProjects(ctx: RequestContext, limit: number): Promise<{ items: { id: string; name: string }[]; total: number }> {
+    requireCapability(ctx.actor, 'read');
+    const rows = await this.db.orm.select({ id: project.id, name: project.name, total: sql<number>`count(*) over ()` }).from(project)
+      .where(and(eq(project.workspaceId, ctx.workspace.id), isNull(project.archivedAt)))
+      .orderBy(asc(sql`lower(${project.name})`), asc(project.id)).limit(limit);
+    return { items: rows.map(r => ({ id: r.id, name: r.name })), total: Number(rows[0]?.total ?? 0) };
   }
 
   async createProject(ctx: RequestContext, input: z.output<typeof CreateProjectRequest>): Promise<ProjectView> {
@@ -439,7 +459,44 @@ export class OrganiseService {
     return (await this.filingOf(this.db.orm, ctx.workspace.id, [sourceId])).get(sourceId)!;
   }
 
+  /** Where each of several sources is filed, in the order asked; ids not in the workspace are left out. */
+  async sourceFilings(ctx: RequestContext, sourceIds: string[]): Promise<SourceFiling[]> {
+    requireCapability(ctx.actor, 'read');
+    const known = new Set((await this.db.orm.select({ id: source.id }).from(source)
+      .where(and(eq(source.workspaceId, ctx.workspace.id), inArray(source.id, sourceIds)))).map(r => r.id));
+    const ids = sourceIds.filter(id => known.has(id));
+    const filings = await this.filingOf(this.db.orm, ctx.workspace.id, ids);
+    return ids.map(id => filings.get(id)!);
+  }
+
   // ----- browsing and saved views -------------------------------------------------------------------
+
+  /**
+   * The condition on `source` that puts a source in a saved view, as Files and folders lists it (browse, with every
+   * source whether in use or archived). An organising run's list and the count of what is still to organise read the
+   * same views (organise-run.service.ts, ADR-0021 §2, §9).
+   */
+  async viewCondition(ctx: RequestContext, view: BrowseView): Promise<SQL> {
+    switch (view) {
+      case 'unfiled':
+        return notExists(this.db.orm.select({ one: sql`1` }).from(sourceProject).where(eq(sourceProject.sourceId, source.id)));
+      case 'never_sent':
+        return eq(source.aiAllowed, false);
+      case 'waiting':
+        return sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id WHERE r.review_state = 'candidate' AND r.workspace_id = ${ctx.workspace.id})`;
+      case 'decided_now': {
+        const current = await currentRecordRows(this.db.orm, ctx.workspace.id, 'decision');
+        const ids = current.map(r => r.id);
+        return ids.length
+          ? sql`${source.id} IN (SELECT source_id FROM record_evidence WHERE source_id IS NOT NULL AND record_id IN (${sql.join(ids.map(i => sql`${i}`), sql`, `)}))`
+          : sql`false`;
+      }
+      case 'replaced':
+        return sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id
+          WHERE r.workspace_id = ${ctx.workspace.id} AND r.review_state = 'confirmed'
+            AND EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = r.id AND s.review_state = 'confirmed'))`;
+    }
+  }
 
   /**
    * Sources of a folder, a project or a saved view, newest first. `ai` (#18): never-send sources are left out.
@@ -458,23 +515,7 @@ export class OrganiseService {
         conditions.push(sql`${source.id} NOT IN (SELECT fs.source_id FROM folder_source fs JOIN folder f ON f.id = fs.folder_id WHERE f.project_id = ${query.projectId})`);
       }
     }
-    if (query.view === 'unfiled') {
-      conditions.push(notExists(this.db.orm.select({ one: sql`1` }).from(sourceProject).where(eq(sourceProject.sourceId, source.id))));
-    } else if (query.view === 'never_sent') {
-      conditions.push(eq(source.aiAllowed, false));
-    } else if (query.view === 'waiting') {
-      conditions.push(sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id WHERE r.review_state = 'candidate' AND r.workspace_id = ${ctx.workspace.id})`);
-    } else if (query.view === 'decided_now') {
-      const current = await currentRecordRows(this.db.orm, ctx.workspace.id, 'decision');
-      const ids = current.map(r => r.id);
-      conditions.push(ids.length
-        ? sql`${source.id} IN (SELECT source_id FROM record_evidence WHERE source_id IS NOT NULL AND record_id IN (${sql.join(ids.map(i => sql`${i}`), sql`, `)}))`
-        : sql`false`);
-    } else if (query.view === 'replaced') {
-      conditions.push(sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id
-        WHERE r.workspace_id = ${ctx.workspace.id} AND r.review_state = 'confirmed'
-          AND EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = r.id AND s.review_state = 'confirmed'))`);
-    }
+    if (query.view) conditions.push(await this.viewCondition(ctx, query.view));
     if (query.labelId) {
       conditions.push(sql`${source.id} IN (SELECT source_id FROM label_assignment
         WHERE label_id = ${query.labelId} AND state = 'confirmed' AND source_id IS NOT NULL AND workspace_id = ${ctx.workspace.id})`);
@@ -532,6 +573,21 @@ export class OrganiseService {
    * the pages and calls of one moment agree on which visit they belong to. No audit event: it changes nothing.
    * `opened`, on a page that shows one item, also puts that item first in the person's list (noteOpened).
    */
+  /**
+   * When the person's previous visit ended, as the visit call of this same page answers it, whether that call has run
+   * yet or not: once it has, the stored `previousVisitAt`; before it, a gap since `lastSeenAt` means this page starts a
+   * new visit, whose previous one ended then. Reads only.
+   */
+  async previousVisitAt(ctx: RequestContext): Promise<string | null> {
+    const row = (await this.db.orm.select({ value: personSetting.value }).from(personSetting).where(and(
+      eq(personSetting.workspaceId, ctx.workspace.id), eq(personSetting.actorId, ctx.actor.id), eq(personSetting.key, VISIT_KEY),
+    )))[0];
+    const value = (row?.value ?? {}) as { lastSeenAt?: unknown; previousVisitAt?: unknown };
+    const lastSeen = typeof value.lastSeenAt === 'string' ? value.lastSeenAt : null;
+    if (lastSeen && Date.parse(lastSeen) < Date.now() - VISIT_GAP_MINUTES * 60_000) return new Date(lastSeen).toISOString();
+    return typeof value.previousVisitAt === 'string' ? new Date(value.previousVisitAt).toISOString() : null;
+  }
+
   async visit(ctx: RequestContext, input: VisitRequest = {}): Promise<VisitResponse> {
     requireCapability(ctx.actor, 'read');
     if (input.opened) requireOwnPerson(ctx);
@@ -604,10 +660,11 @@ export class OrganiseService {
   /**
    * `GET /v1/me/recent`: the person's own list, newest first, each item with its title as it is now. Only ever the
    * caller's own (there is no way to name another person, and no role reads another's). An item that no longer exists
-   * in the workspace (deleted since) is left out and counted, never shown with its old title. In an AI context (#18)
-   * nothing is answered: 409 `ai_not_allowed`.
+   * in the workspace (deleted since) is left out and counted, never shown with its old title. With `extent=true`, each
+   * item also says how far the person got in it (owner decision 24, recent-extent.ts). In an AI context (#18) nothing
+   * is answered: 409 `ai_not_allowed`.
    */
-  async recent(ctx: RequestContext, query: RecentQuery, aiContext = false): Promise<RecentResponse> {
+  async recent(ctx: RequestContext, query: Pick<RecentQuery, 'limit'> & Partial<RecentQuery>, aiContext = false): Promise<RecentResponse> {
     requireOwnPerson(ctx);
     if (aiContext) throw aiNotAllowed('What a person opened is theirs alone; an AI client never receives it', {});
     const row = (await this.db.orm.select({ value: personSetting.value }).from(personSetting).where(and(
@@ -650,7 +707,11 @@ export class OrganiseService {
         aiAllowed: found.aiAllowed, archivedAt: iso(found.archivedAt),
       });
     }
-    return { items: items.slice(0, query.limit), leftOut };
+    const answered = items.slice(0, query.limit);
+    if (query.extent !== 'true') return { items: answered, leftOut };
+    // Owner decision 24: how far the person got in each, from the item as it is now (recent-extent.ts).
+    const extents = await extentsOf(this.db.orm, ws, answered);
+    return { items: answered.map(i => ({ ...i, extent: extents.get(extentKey(i)) ?? null })), leftOut };
   }
 
   /** `DELETE /v1/me/recent`: the person's list is gone; the next page they open starts a new one. Not audited (noteOpened). */

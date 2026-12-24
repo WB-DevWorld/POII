@@ -1,7 +1,7 @@
 // Files and folders (ADR-0015 §5): projects, folders, filing, browsing and a person's settings.
 import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
-  AI_CONTEXT_HEADER, BrowseQuery, CreateFolderRequest, ListFoldersQuery, CreateProjectRequest, FilingRequest, RecentQuery, UnfilingRequest, UpdateFolderRequest,
+  AI_CONTEXT_HEADER, BrowseQuery, CreateFolderRequest, ListFilingsQuery, ListFoldersQuery, CreateProjectRequest, FilingRequest, RecentQuery, UnfilingRequest, UpdateFolderRequest,
   UpdatePersonSettings, UpdateProjectRequest, VisitRequest, WITHHELD_HEADER,
   type BrowseResponse, type FolderListResponse, type FolderView, type PersonSettings, type ProjectView, type RecentResponse, type SourceFiling, type VisitResponse,
 } from '@poii/contracts';
@@ -52,8 +52,11 @@ export class FoldersController {
    * Folders of projects in use only, unless `archived=true`.
    */
   @Get()
-  list(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<FolderListResponse> {
-    return this.organise.listAllFolders(ctx, parse(ListFoldersQuery, query));
+  async list(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<FolderListResponse> {
+    const q = parse(ListFoldersQuery, query);
+    if (q.include !== 'projects') return this.organise.listAllFolders(ctx, q);
+    const [folders, projects] = await Promise.all([this.organise.listAllFolders(ctx, q), this.organise.listProjects(ctx, q.archived === 'true')]);
+    return { ...folders, projects };
   }
 
   @Post()
@@ -95,6 +98,12 @@ export class FilingController {
     return this.organise.unfile(ctx, parse(UnfilingRequest, body));
   }
 
+  /** Where each of several sources is filed, in one call (ListFilingsQuery). */
+  @Get('filings')
+  filings(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<SourceFiling[]> {
+    return this.organise.sourceFilings(ctx, parse(ListFilingsQuery, query).sourceIds);
+  }
+
   @Get('sources/:id/filing')
   filing(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<SourceFiling> {
     return this.organise.sourceFiling(ctx, parseId(id));
@@ -132,7 +141,7 @@ export class FilingController {
     return this.organise.visit(ctx, parse(VisitRequest, body));
   }
 
-  /** ADR-0023 §9 item 2: what the person opened last, newest first; only ever their own. */
+  /** ADR-0023 §9 item 2: what the person opened last, newest first; only ever their own. `extent=true`: how far they got in each (owner decision 24). */
   @Get('me/recent')
   recent(@Ctx() ctx: RequestContext, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined): Promise<RecentResponse> {
     return this.organise.recent(ctx, parse(RecentQuery, query), aiContextRequested(aiContext));

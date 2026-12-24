@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import type { ActorView, BrowseResponse, FolderView, ProjectView, RecordDetail, SourceFiling, SourceView, SuggestionsResponse } from '@poii/contracts';
+import type { BrowseResponse, FilesPageResponse, FolderView, ProjectView, RecordDetail, SourceFiling, SourceView, SuggestionsResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
@@ -8,16 +8,16 @@ import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { meTry } from '@/lib/me';
-import { foldersByProject } from '@/lib/folders';
+import { groupByProject } from '@/lib/folders';
 import { apiTry, type Problem, type Result } from '@/lib/api';
 import {
-  BROWSE_VIEWS, FILES_PAGE, browseQuery, filesHref, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, rowBadge,
+  BROWSE_VIEWS, FILES_PAGE, filesHref, filesPageQuery, folderChoices, folderLine, folderTree, markedText, openHref, parsePlace, pathText, rowBadge,
   shownArchived, splitProjects, whereFrom, type FilesArchived, type FilesPlace, type FolderNode,
 } from '@/lib/files';
 import { formatDay } from '@/lib/format';
 import { browseViewTerms, codeTitle, labelOf, sourceKindTerms } from '@/lib/labels';
 import { type SearchParams } from '@/lib/notices';
-import { SOURCE_SUGGESTIONS, actorNames, countBySource, suggestionsApiPath, suggestionsHref, type SuggestionsPlace } from '@/lib/suggestions';
+import { SOURCE_SUGGESTIONS, actorNames, suggestionsHref, type SuggestionsPlace } from '@/lib/suggestions';
 import {
   createFolderAction, createProjectAction, fileSourceAction, makeHomeAction, moveFolderAction, removeFolderAction, renameFolderAction,
   unfileSourceAction,
@@ -60,19 +60,6 @@ type Item = { source: SourceView; filing: SourceFiling };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** The first sentence of a glossary meaning: the page opens with one sentence (ADR-0023 §6); the glossary has the rest. */
 const firstSentence = (text: string) => (text.includes('. ') ? text.slice(0, text.indexOf('. ') + 1) : text);
-
-/** The waiting suggestions read at once to count them for the sources listed; past it, each source is asked alone. */
-const COUNTED = 500;
-
-/** How many suggestions wait for each listed source: from the one read of this place, or else one small read each. */
-async function waitingCounts(ids: string[], here: Result<SuggestionsResponse>): Promise<Map<string, number>> {
-  if (here.ok && here.data.total <= here.data.items.length) return countBySource(here.data.items);
-  const each = await Promise.all(ids.map(id => apiTry<SuggestionsResponse>(suggestionsApiPath({ source: id, limit: 1 }))));
-  return new Map(ids.map((id, i) => {
-    const r = each[i];
-    return [id, r?.ok ? r.data.total : 0];
-  }));
-}
 
 /** Hidden fields that bring an action back to the place it was taken from (files/actions.ts, `at.*`). */
 function AtFields({ place }: { place: FilesPlace }) {
@@ -177,29 +164,24 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
       : asked.project
         ? { kind: 'project', id: asked.project }
         : undefined;
-  const [projectsResult, foldersResult, listResult, hereResult, everythingResult, ...viewResults] = await Promise.all([
-    // The archived projects too, for their fold at the end of the tree.
-    apiTry<ProjectView[]>('/v1/projects?archived=true'),
-    // Every folder in one call (an archived project's are used only while it is in view).
-    foldersByProject(true),
-    apiTry<BrowseResponse>(browseQuery({ ...asked, archived: shown })),
-    apiTry<SuggestionsResponse>(suggestionsApiPath({ where, limit: COUNTED })),
-    // How many files there are in all, for the tree's "Everything" (A9), counted as the saved views are.
-    apiTry<BrowseResponse>(browseQuery({ archived: shown }, 1)),
-    ...BROWSE_VIEWS.map(view => apiTry<BrowseResponse>(browseQuery({ view, archived: shown }, 1))),
+  // The whole page in one call (GET /v1/files/page, owner's page budget), beside `?addTo=`'s record and who is asking.
+  const [pageResult, target, meResult] = await Promise.all([
+    apiTry<FilesPageResponse>(filesPageQuery({ ...asked, archived: shown }, SOURCE_SUGGESTIONS)),
+    // `?addTo=`: the page was opened from a record to choose the source of one more passage.
+    asked.addTo ? apiTry<RecordDetail>(`/v1/records/${asked.addTo}`) : null,
+    meTry(),
   ]);
+  const part = <T,>(pick: (p: FilesPageResponse) => T): Result<T> => (pageResult.ok ? { ok: true, data: pick(pageResult.data) } : pageResult);
+  const projectsResult = part(p => p.projects);
+  const listResult = part(p => p.browse);
+  const pageData = pageResult.ok ? pageResult.data : null;
   // Nothing active here: how many archived files the place holds, so the empty place says so and leads to them.
-  const hiddenArchived =
-    shown === 'active' && !asked.offset && listResult.ok && listResult.data.items.length === 0
-      ? await apiTry<BrowseResponse>(browseQuery({ ...asked, archived: 'archived', offset: undefined }, 1)).then(r => (r.ok ? r.data.total : 0))
-      : 0;
-  // `?addTo=`: the page was opened from a record to choose the source of one more passage.
-  const target = asked.addTo ? await apiTry<RecordDetail>(`/v1/records/${asked.addTo}`) : null;
+  const hiddenArchived = pageData?.hiddenArchived ?? 0;
   const picking = target?.ok ? target.data : null;
   const { inUse: projects, archived: archivedProjects } = splitProjects(projectsResult.ok ? projectsResult.data : []);
   // The folders of every project in use (for the tree and for filing), and of an archived one only while it is in view.
-  const withFolders = [...projects, ...archivedProjects.filter(p => p.id === asked.project)];
-  const allFolders = foldersResult.ok ? foldersResult.data : new Map<string, FolderView[]>();
+  const allFolders = groupByProject(pageData?.folders ?? []);
+  const withFolders = [...projects, ...archivedProjects.filter(p => allFolders.has(p.id))];
   const foldersOf = new Map<string, FolderView[]>(withFolders.map(p => [p.id, allFolders.get(p.id) ?? []]));
 
   // The place as it really is: a folder names its project, whatever the address said.
@@ -225,24 +207,15 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
   const list = listResult.ok ? listResult.data : null;
   const items: Item[] = list?.items ?? [];
   // The item whose details show: the one chosen, or else the first one (shown beside the list, never as a sheet).
-  let chosen: Item | null = place.item ? items.find(i => i.source.id === place.item) ?? null : items[0] ?? null;
-  let chosenProblem: Problem | null = null;
-  if (place.item && !chosen) {
-    const [source, filing] = await Promise.all([
-      apiTry<SourceView>(`/v1/sources/${place.item}`),
-      apiTry<SourceFiling>(`/v1/sources/${place.item}/filing`),
-    ]);
-    if (source.ok && filing.ok) chosen = { source: source.data, filing: filing.data };
-    else chosenProblem = !source.ok ? source.problem : !filing.ok ? filing.problem : null;
-  }
+  const picked = pageData?.chosen ?? null;
+  const chosen: Item | null = picked && 'source' in picked ? { source: picked.source, filing: picked.filing } : null;
+  const chosenProblem: Problem | null = picked && 'problem' in picked
+    ? { code: picked.problem.error, message: picked.problem.message, status: picked.problem.status }
+    : null;
   const explicit = !!place.item && !!chosen;
-  const [waiting, chosenSuggestions, actorsResult, meResult] = await Promise.all([
-    waitingCounts(items.map(i => i.source.id), hereResult),
-    chosen ? apiTry<SuggestionsResponse>(suggestionsApiPath({ source: chosen.source.id, limit: SOURCE_SUGGESTIONS })) : null,
-    chosen ? apiTry<ActorView[]>('/v1/actors') : null,
-    chosen ? meTry() : null,
-  ]);
-  const hereWaiting = where && hereResult.ok ? hereResult.data.total : 0;
+  const waiting = new Map((pageData?.waiting.bySource ?? []).map(w => [w.sourceId, w.count]));
+  const chosenSuggestions: Result<SuggestionsResponse> | null = picked && 'source' in picked ? { ok: true, data: picked.suggestions } : null;
+  const hereWaiting = where && pageData ? pageData.waiting.total : 0;
 
   // The page's heading never changes (A18); the place in view is named by the list's own heading: the folder, the
   // project, the saved view, or "Everything" at the top level (the tree's first node, A9).
@@ -307,7 +280,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           <a className={s.node} href={filesHref(keep)} aria-current={atRoot ? 'page' : undefined} data-testid="tree-everything">
             <Icon name="files" />
             <span className={s.nodeName}>Everything</span>
-            <span className={s.nodeCount}>{everythingResult.ok ? everythingResult.data.total : ''}</span>
+            <span className={s.nodeCount}>{pageData ? pageData.counts.everything : ''}</span>
           </a>
           {!projectsResult.ok ? <ProblemNotice problem={projectsResult.problem} title="The projects could not be loaded." /> : null}
           {projects.length ? (
@@ -345,8 +318,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
 
           <h2 className={s.paneTitle}>Saved views</h2>
           <ul className={s.branch} data-testid="files-views">
-            {BROWSE_VIEWS.map((view, i) => {
-              const count = viewResults[i];
+            {BROWSE_VIEWS.map(view => {
+              const count = pageData?.counts.views[view];
               return (
                 <li key={view}>
                   <a
@@ -359,7 +332,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   >
                     <Icon name="view" />
                     <span className={s.nodeName}>{labelOf(browseViewTerms, view)}</span>
-                    <span className={s.nodeCount}>{count?.ok ? count.data.total : ''}</span>
+                    <span className={s.nodeCount}>{count ?? ''}</span>
                   </a>
                 </li>
               );
@@ -721,8 +694,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                 foldersOf={foldersOf}
                 archived={new Set(archivedProjects.map(p => p.id))}
                 suggestions={chosenSuggestions}
-                names={actorNames(actorsResult?.ok ? actorsResult.data : [])}
-                canConfirm={meResult?.ok ? meResult.data.capabilities.canConfirm : true}
+                names={actorNames(pageData?.actors ?? [])}
+                canConfirm={meResult.ok ? meResult.data.capabilities.canConfirm : true}
               />
             ) : null}
           </section>

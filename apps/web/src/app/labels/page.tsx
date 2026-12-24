@@ -104,11 +104,15 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
   // The page's main action, "New topic", opens the form it leads to (`?new=topic#new-topic`), without scripts.
   const addingTopic = first(sp.new) === 'topic';
 
-  const [allResult, matchResult, meResult, newResult] = await Promise.all([
+  // All at once (owner's page budget: two rounds): the label being changed on its own (used only when it is not in the
+  // lists: archived or merged) and the rules (only when merging) are read beside the lists rather than after them.
+  const [allResult, matchResult, meResult, newResult, oneResult, rulesResult] = await Promise.all([
     apiTry<LabelView[]>(`/v1/labels${query({ limit: LABEL_LIMIT, archived: place.archived ? 'true' : undefined })}`),
     place.q ? apiTry<LabelView[]>(`/v1/labels${query({ q: place.q, limit: LABEL_LIMIT })}`) : null,
     meTry(),
     apiTry<SuggestionsResponse>(suggestionsApiPath({ kind: 'new_label', limit: NEW_LABELS_SHOWN })),
+    place.change && place.archived !== true ? apiTry<LabelView>(`/v1/labels/${place.change}`) : null,
+    place.change && place.into ? apiTry<RuleView[]>('/v1/rules') : null,
   ]);
   const all = allResult.ok ? allResult.data : [];
   const live = all.filter(l => !l.archivedAt);
@@ -120,12 +124,12 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
   let changing: LabelView | undefined = place.change ? all.find(l => l.id === place.change) : undefined;
   let changeProblem = null;
   if (place.change && !changing) {
-    const one = await apiTry<LabelView>(`/v1/labels/${place.change}`);
+    const one = oneResult ?? await apiTry<LabelView>(`/v1/labels/${place.change}`);
     if (one.ok) changing = one.data;
     else changeProblem = one.problem;
   }
   const into = changing && place.into ? live.find(l => l.id === place.into && l.kind === changing.kind) : undefined;
-  const rules = into ? await apiTry<RuleView[]>('/v1/rules') : null;
+  const rules = into ? rulesResult : null;
 
   const topics = shown.filter(l => l.kind === 'topic');
   const tags = shown.filter(l => l.kind === 'tag');

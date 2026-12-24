@@ -1,20 +1,21 @@
 import type { Metadata } from 'next';
-import type { BrowseResponse, CurrentDecision, FolderView, ProjectView, RecordSummary, SourceView, SuggestionsResponse } from '@poii/contracts';
+import { cache } from 'react';
+import type { BrowseResponse, CurrentDecision, FolderView, ProjectPageResponse, RecordSummary, SourceView } from '@poii/contracts';
 import { ReviewBadge } from '@/components/Badges';
 import { Icon } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { apiTry, type Result } from '@/lib/api';
+import { apiTry, query, type Result } from '@/lib/api';
 import { filesHref } from '@/lib/files';
 import { formatDay, sourceOrigin } from '@/lib/format';
 import { waitingTag } from '@/lib/home';
 import { browseViewTerms, codeTitle, labelOf, recordKindTerms, reviewStateTerms, sourceKindTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
-import { ORIGINS_READ } from '@/lib/project-connections';
+import { LINKS_READ, ORIGINS_READ } from '@/lib/project-connections';
 import {
   PROJECT_LIST, PROJECT_SECTIONS, PROJECT_SECTION_LABELS, isChat, projectHref, sectionOf, sourceRowHref, type ProjectSection,
 } from '@/lib/project-page';
 import { shortQuote } from '@/lib/short-quote';
-import { suggestionsApiPath, suggestionsHref } from '@/lib/suggestions';
+import { suggestionsHref } from '@/lib/suggestions';
 import { ProjectConnections } from './ProjectConnections';
 import s from './project.module.css';
 
@@ -34,10 +35,27 @@ const CHATS_READ = 200;
 /** How many of each list the Overview shows before "All …". */
 const OVERVIEW_ROWS = 3;
 
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
-  const { id } = await params;
-  const projects = await apiTry<ProjectView[]>('/v1/projects?archived=true');
-  return { title: (projects.ok ? projects.data.find(p => p.id === id)?.name : undefined) ?? 'Project' };
+/**
+ * The project with its section's parts, in one call (owner's page budget, `GET /v1/projects/:id/page`), shared by the
+ * title and the page.
+ */
+const projectPage = cache(async (id: string, section: ProjectSection, offset: number): Promise<Result<ProjectPageResponse> | null> => {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const sourcesLimit = section === 'chats' ? CHATS_READ : section === 'connections' ? ORIGINS_READ : PROJECT_LIST;
+  return apiTry<ProjectPageResponse>(`/v1/projects/${encodeURIComponent(id)}/page${query({
+    section, sourcesLimit, offset: section === 'files' && offset ? offset : undefined, linksRead: section === 'connections' ? LINKS_READ : undefined,
+  })}`);
+});
+
+const pageArgs = async (params: Promise<{ id: string }>, searchParams: SearchParams) => {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  return { id, sp, section: sectionOf(first(sp.section)), offset: Math.max(0, Number(first(sp.offset) ?? 0) || 0) };
+};
+
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }): Promise<Metadata> {
+  const { id, section, offset } = await pageArgs(params, searchParams);
+  const page = await projectPage(id, section, offset);
+  return { title: (page?.ok ? page.data.project.name : undefined) ?? 'Project' };
 }
 
 /** "Chat import from ChatGPT": the kind in its one label, and the app it came from when the source names one. */
@@ -162,37 +180,31 @@ function CardHead({ id, title, href, link }: { id: string; title: string; href: 
 }
 
 export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
-  const [{ id }, sp] = await Promise.all([params, searchParams]);
-  const section: ProjectSection = sectionOf(first(sp.section));
-  const offset = Math.max(0, Number(first(sp.offset) ?? 0) || 0);
-  const projects = await apiTry<ProjectView[]>('/v1/projects?archived=true');
-  const project = projects.ok ? projects.data.find(p => p.id === id) : undefined;
+  const { id, section, offset } = await pageArgs(params, searchParams);
+  const page = await projectPage(id, section, offset);
+  const project = page?.ok ? page.data.project : undefined;
 
-  if (!project) {
+  if (!project || !page?.ok) {
     return (
       <section>
         <h1>Project</h1>
-        {projects.ok ? (
+        {!page || !page.ok && page.problem.status === 404 ? (
           <p className="notice warn" role="status" data-testid="project-gone">
             This project is not there any more. It may have been removed. <a href="/files">Back to All files and folders</a>
           </p>
-        ) : (
-          <ProblemNotice problem={projects.problem} title="The project could not be loaded." />
-        )}
+        ) : !page.ok ? (
+          <ProblemNotice problem={page.problem} title="The project could not be loaded." />
+        ) : null}
       </section>
     );
   }
 
-  const inProject = `projectId=${project.id}`;
-  // Every section reads the sources, for the count on "Files and folders"; Records reads only that count.
-  const read = section === 'chats' ? CHATS_READ : section === 'connections' ? ORIGINS_READ : section === 'records' ? 1 : PROJECT_LIST;
-  const [decisions, questions, sources, folders, waiting] = await Promise.all([
-    section === 'overview' || section === 'records' ? apiTry<CurrentDecision[]>(`/v1/decisions/current?${inProject}`) : null,
-    section === 'overview' || section === 'records' ? apiTry<RecordSummary[]>(`/v1/questions/open?${inProject}`) : null,
-    apiTry<BrowseResponse>(`/v1/browse?${inProject}&scope=all&limit=${read}&offset=${section === 'files' ? offset : 0}`),
-    section === 'files' ? apiTry<FolderView[]>(`/v1/projects/${project.id}/folders`) : null,
-    section === 'overview' ? apiTry<SuggestionsResponse>(suggestionsApiPath({ where: { kind: 'project', id: project.id }, limit: 1 })) : null,
-  ]);
+  const part = <T,>(value: T | null): Result<T> | null => (value === null ? null : { ok: true, data: value });
+  const decisions = part<CurrentDecision[]>(page.data.decisions);
+  const questions = part<RecordSummary[]>(page.data.questions);
+  const sources: Result<BrowseResponse> = { ok: true, data: page.data.browse };
+  const folders = part<FolderView[]>(page.data.folders);
+  const waiting = page.data.waiting === null ? null : { ok: true as const, data: { total: page.data.waiting } };
   const items = sources.ok && section !== 'records' && section !== 'connections' ? sources.data.items.map(i => i.source) : [];
   const total = sources.ok ? sources.data.total : 0;
   const chats = items.filter(isChat);
@@ -417,7 +429,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         </section>
       ) : null}
 
-      {section === 'connections' ? <ProjectConnections projectId={project.id} sources={sources} /> : null}
+      {section === 'connections' ? <ProjectConnections projectId={project.id} sources={sources} loaded={page.data.connections} /> : null}
     </section>
   );
 }

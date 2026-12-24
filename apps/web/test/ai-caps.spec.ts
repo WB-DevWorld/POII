@@ -27,14 +27,14 @@ test('AI spending: the owner finds it in the menu, reads the limits and the ledg
     for (const period of ['daily', 'monthly'] as const) {
       const cap = caps.caps.find(c => c.provider === provider && c.period === period)!;
       const figures = period === 'daily' ? used.daily : used;
-      const row = card.locator(`tr[data-period="${period}"]`);
+      const row = card.locator(`li[data-period="${period}"]`);
       await expect(row.getByTestId('cap-limit')).toContainText(formatUsd(cap.capUsd));
       await expect(row.getByTestId('cap-limit').locator('[data-code]')).toHaveAttribute('data-code', cap.source);
       await expect(row.getByTestId('cap-spent')).toHaveText(formatUsd(figures.spentUsd));
       await expect(row.getByTestId('cap-left')).toHaveText(formatUsd(figures.remainingUsd));
     }
-    await expect(card.locator('tr[data-period="daily"]')).toContainText(`${usage.dayResetsAt.slice(0, 10)} 00:00 UTC`);
-    await expect(card.locator('tr[data-period="monthly"]')).toContainText(`${usage.monthResetsAt.slice(0, 10)} 00:00 UTC`);
+    await expect(card.locator('li[data-period="daily"]')).toContainText(`${usage.dayResetsAt.slice(0, 10)} 00:00 UTC`);
+    await expect(card.locator('li[data-period="monthly"]')).toContainText(`${usage.monthResetsAt.slice(0, 10)} 00:00 UTC`);
   }
 
   // The owner may manage the limits, but under local-owner there is no password to enter again: no form, the reason.
