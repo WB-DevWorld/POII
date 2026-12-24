@@ -13,7 +13,7 @@ import {
 import { JumpGroup, PassageRow, RecordRow, TechnicalDetails } from './Results';
 import s from './search.module.css';
 
-export const metadata: Metadata = { title: 'Search' };
+export const metadata: Metadata = { title: 'Search results' };
 
 // The search results page (ADR-0023 §4 to §6). One page for both ways in: the search field of the menu and "Find
 // only, no AI" both load `/search?q=`, a plain GET form, so it works without JavaScript. The field is repeated here
@@ -75,7 +75,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
 
   return (
     <section className={s.page}>
-      <h1>Search</h1>
+      <h1>Search results</h1>
       <p className="lede" data-testid="page-purpose">
         Find the words you remember in what was said and in your records, and open each result where it was said.
       </p>
