@@ -19,12 +19,13 @@
 // widens or continues a run: only a person's request does.
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import {
-  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, ORGANISE_RUN_JOB_KIND, ORGANISE_RUN_MAX_LISTED, ORGANISE_RUN_MAX_SOURCES,
-  OrganiseRunRequest, type AiOrganiseCost, type AiOrganiseCostResponse, type OrganiseRunEstimate, type OrganiseRunFrom,
-  type OrganiseRunRequestResult, type OrganiseRunResult, type OrganiseRunSource, type OrganiseRunSourceOutcome, type OrganiseRunStarted,
-  type OrganiseRunStop,
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, ORGANISE_FROM_MAX_SOURCES, ORGANISE_RUN_JOB_KIND, ORGANISE_RUN_MAX_LISTED,
+  ORGANISE_RUN_MAX_SOURCES,
+  OrganiseRunRequest, type AiOrganiseCost, type AiOrganiseCostResponse, type OrganisePending, type OrganisePendingFrom,
+  type OrganiseRunEstimate, type OrganiseRunFrom, type OrganiseRunRequestResult, type OrganiseRunResult, type OrganiseRunSource,
+  type OrganiseRunSourceOutcome, type OrganiseRunStarted, type OrganiseRunStop,
 } from '@poii/contracts';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { aiDisabled } from '../../adapters/off.ai-execution.js';
 import { lockProvider } from '../../ai/caps.js';
@@ -41,7 +42,7 @@ import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
 import { iso, newId, parse } from '../../common/util.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
-import { aiConsent, aiUsage, folder, importBatch, importItem, job, project, source } from '../../db/schema/index.js';
+import { aiConsent, aiUsage, folder, importBatch, job, project, source } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 import { JobCancelled, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import { aiProviderNames, aiTiers, TASK_DEFAULT_TIER, type AiExecution, type AiExecutionPort, type AiProviderName, type AiTier } from '../../ports/ai-execution.js';
@@ -50,11 +51,26 @@ import { AiService, requireAiExecute, requireTopTier } from './ai.service.js';
 
 type StartInput = z.output<typeof OrganiseRunRequest>;
 
-/** The most sources a list given by `from` is read to (a folder, a project, a view or a batch). */
-const FROM_MAX_SOURCES = 10_000;
+/** The most sources a list given by `from` is read to (a folder, a project, a view or a batch): its newest 10,000. */
+const FROM_MAX_SOURCES = ORGANISE_FROM_MAX_SOURCES;
 const HOUR_MS = 3_600_000;
 /** One cent in micro-USD: the smallest ceiling a consent can have. */
 const CENT_MICRO = 10_000;
+
+/**
+ * ADR-0021 §3: true when source `s` has something to send under `scope`: its current revision has a passage that no
+ * earlier organising request of that source covered (any passage under `all`), or is not indexed yet (its passages are
+ * known when the run reaches it). One SQL expression on `s`, so a run's list (stillToDo) and the count of what is still
+ * to do (pending) read exactly the same thing.
+ */
+function somethingToSend(scope: 'new' | 'all'): SQL {
+  const uncovered = scope === 'all'
+    ? sql`true`
+    : sql`NOT EXISTS (SELECT 1 FROM organise_passage_done d WHERE d.source_id = s.id AND d.passage_sha256 = p.normalised_sha256)`;
+  return sql`EXISTS (
+    SELECT 1 FROM (SELECT r.id, r.normalised_sha256 FROM source_revision r WHERE r.source_id = s.id ORDER BY r.revision_no DESC LIMIT 1) rev
+    WHERE rev.normalised_sha256 IS NULL OR EXISTS (SELECT 1 FROM source_passage p WHERE p.revision_id = rev.id AND ${uncovered}))`;
+}
 
 /** What the job holds, fixed when the run starts (ADR-0021 §9): the list, the provider, the tier, the scope and the consent. */
 const RunPayload = z.object({
@@ -418,46 +434,71 @@ export class OrganiseRunService implements OnModuleInit {
    */
   private async stillToDo(ids: string[], scope: 'new' | 'all'): Promise<string[]> {
     if (!ids.length) return [];
-    const uncovered = scope === 'all'
-      ? sql`true`
-      : sql`NOT EXISTS (SELECT 1 FROM organise_passage_done d WHERE d.source_id = s.id AND d.passage_sha256 = p.normalised_sha256)`;
     const todo = new Set<string>();
     for (let at = 0; at < ids.length; at += 1000) {
       const chunk = ids.slice(at, at + 1000);
       const result = await this.db.orm.execute<{ id: string }>(sql`
         SELECT s.id FROM source s
-        JOIN LATERAL (SELECT r.id, r.normalised_sha256 FROM source_revision r WHERE r.source_id = s.id ORDER BY r.revision_no DESC LIMIT 1) rev ON true
-        WHERE s.id IN (${sql.join(chunk.map(id => sql`${id}`), sql`, `)})
-          AND (rev.normalised_sha256 IS NULL OR EXISTS (SELECT 1 FROM source_passage p WHERE p.revision_id = rev.id AND ${uncovered}))`);
+        WHERE s.id IN (${sql.join(chunk.map(id => sql`${id}`), sql`, `)}) AND ${somethingToSend(scope)}`);
       for (const row of result.rows) todo.add(row.id);
     }
     return ids.filter(id => todo.has(id));
   }
 
-  /** The sources `from` names, newest first as Files and folders lists them (a batch in its own order). */
-  private async listFrom(ctx: RequestContext, from: OrganiseRunFrom): Promise<string[]> {
+  /**
+   * `GET /v1/ai/organise/pending` (ADR-0021 §2, §3): how many sources of `from` (a run's list, or one source as the
+   * Reader counts it), or of the whole workspace without it, have passages not organised yet, as a run's list under `new` reads them (never-send ones left out and
+   * counted apart; those with nothing new counted apart). Capability `read`, with AI on or off. One query after the
+   * list's own check, whatever the list's size; it sends, creates and audits nothing, and names no source.
+   *
+   * A list is read as a run reads it (readOrder): its first FROM_MAX_SOURCES, newest first (a batch's first items), so the
+   * counts never take in more than a run would. One more row is read to say whether the list goes on past them
+   * (`limited`). The whole workspace is not a run's list: it is counted whole, and never `limited`.
+   *
+   * Each source's state is worked out once (MATERIALIZED: otherwise PostgreSQL repeats the check in every count), and a
+   * never-send source is never checked. The check reads every passage of a source organised before, so its cost grows
+   * with the passages listed.
+   */
+  async pending(ctx: RequestContext, from: OrganisePendingFrom | undefined): Promise<OrganisePending> {
+    requireCapability(ctx.actor, 'read');
+    const read = from ? this.readOrder(ctx, from, await this.fromIds(ctx, from), FROM_MAX_SOURCES + 1) : null;
+    const row = (await this.db.orm.execute<{ sources: number; never_send: number; nothing_new: number; limited: boolean }>(sql`
+      WITH ${read ? sql`r AS MATERIALIZED (${read}),` : sql``} t AS MATERIALIZED (
+        SELECT CASE WHEN NOT s.ai_allowed THEN 2 WHEN ${somethingToSend('new')} THEN 1 ELSE 0 END AS state
+        FROM source s
+        WHERE s.workspace_id = ${ctx.workspace.id}${read ? sql` AND s.id IN (SELECT r.id FROM r WHERE r.n <= ${FROM_MAX_SOURCES})` : sql``}
+      )
+      SELECT count(*) FILTER (WHERE state = 1)::int AS sources, count(*) FILTER (WHERE state = 2)::int AS never_send,
+        count(*) FILTER (WHERE state = 0)::int AS nothing_new,
+        ${read ? sql`(SELECT count(*) FROM r) > ${FROM_MAX_SOURCES}` : sql`false`} AS limited
+      FROM t`)).rows[0];
+    return { sources: row?.sources ?? 0, neverSend: row?.never_send ?? 0, nothingNew: row?.nothing_new ?? 0, limited: row?.limited ?? false };
+  }
+
+  /**
+   * The ids of the sources `from` names, as one SQL query (column `id`; unordered, unlimited, a source possibly more than
+   * once), once `from` is found in this workspace: a folder and every folder below it, a project (everything filed in it,
+   * its folders included), the items an import batch brought in (the caller's own batch, or any with `oversee_work`, as
+   * the import library shows them), a saved view as Files and folders lists it, or (the count only) one source. An unknown
+   * `from`, or another workspace's, is 404 as an unknown id is. readOrder orders and limits it as a run reads it.
+   */
+  private async fromIds(ctx: RequestContext, from: OrganisePendingFrom): Promise<SQL> {
     const workspaceId = ctx.workspace.id;
-    const ids = async (query: ReturnType<typeof sql>) => (await this.db.orm.execute<{ id: string }>(query)).rows.map(r => r.id);
     switch (from.kind) {
       case 'folder': {
         const found = await this.db.orm.select({ id: folder.id }).from(folder).where(and(eq(folder.id, from.id), eq(folder.workspaceId, workspaceId)));
         if (!found.length) throw notFound('Folder');
-        return ids(sql`
+        return sql`
           WITH RECURSIVE below(id) AS (
             SELECT ${from.id}::uuid
             UNION SELECT f.id FROM folder f JOIN below b ON f.parent_folder_id = b.id WHERE f.workspace_id = ${workspaceId}
           )
-          SELECT s.id FROM source s
-          WHERE s.workspace_id = ${workspaceId} AND s.id IN (SELECT fs.source_id FROM folder_source fs WHERE fs.folder_id IN (SELECT id FROM below))
-          ORDER BY s.created_at DESC, s.id DESC LIMIT ${FROM_MAX_SOURCES}`);
+          SELECT fs.source_id AS id FROM folder_source fs WHERE fs.folder_id IN (SELECT id FROM below)`;
       }
       case 'project': {
         const found = await this.db.orm.select({ id: project.id }).from(project).where(and(eq(project.id, from.id), eq(project.workspaceId, workspaceId)));
         if (!found.length) throw notFound('Project');
-        return ids(sql`
-          SELECT s.id FROM source s
-          WHERE s.workspace_id = ${workspaceId} AND s.id IN (SELECT sp.source_id FROM source_project sp WHERE sp.project_id = ${from.id})
-          ORDER BY s.created_at DESC, s.id DESC LIMIT ${FROM_MAX_SOURCES}`);
+        return sql`SELECT sp.source_id AS id FROM source_project sp WHERE sp.project_id = ${from.id}`;
       }
       case 'import_batch': {
         // The asker's own batches; `oversee_work` (the owner) sees every batch, as the import library does.
@@ -466,22 +507,45 @@ export class OrganiseRunService implements OnModuleInit {
           can(ctx.actor, 'oversee_work') ? undefined : eq(importBatch.createdByActorId, ctx.actor.id),
         ));
         if (!found.length) throw notFound('Import batch');
-        const items = await this.db.orm.select({ id: importItem.sourceId }).from(importItem)
-          .where(and(eq(importItem.batchId, from.id), eq(importItem.importStatus, 'imported')))
-          .orderBy(importItem.position).limit(FROM_MAX_SOURCES);
-        return [...new Set(items.map(i => i.id).filter((id): id is string => !!id))];
+        return sql`SELECT i.source_id AS id FROM import_item i WHERE i.batch_id = ${from.id} AND i.import_status = 'imported' AND i.source_id IS NOT NULL`;
       }
-      case 'view': {
+      case 'view':
         // A saved view reads exactly as Files and folders shows it.
-        const out: string[] = [];
-        for (let offset = 0; out.length < FROM_MAX_SOURCES; offset += ORGANISE_RUN_MAX_SOURCES) {
-          const page = await this.organise.browse(ctx, { view: from.view, scope: 'top', offset, limit: ORGANISE_RUN_MAX_SOURCES });
-          out.push(...page.items.map(i => i.source.id));
-          if (page.items.length < ORGANISE_RUN_MAX_SOURCES) break;
-        }
-        return out;
+        return sql`SELECT ${source.id} AS id FROM ${source} WHERE ${eq(source.workspaceId, workspaceId)} AND ${await this.organise.viewCondition(ctx, from.view)}`;
+      case 'source': {
+        // The count only (a run takes one source as `sources`): the source itself, as a run of it would find it.
+        const found = await this.db.orm.select({ id: source.id }).from(source).where(and(eq(source.id, from.id), eq(source.workspaceId, workspaceId)));
+        if (!found.length) throw notFound('Source');
+        return sql`SELECT ${from.id}::uuid AS id`;
       }
     }
+  }
+
+  /**
+   * `from`'s list in the order a run reads it, to `limit` rows, as one SQL query: column `id`, and `n`, its place from 1.
+   * Newest first as Files and folders lists them (`listed` is fromIds' query for `from`); a batch in its own order, item by
+   * item (a source may come twice, an item may name none), as the import library lists them. listFrom reads it for a run
+   * and pending counts the same rows, so the two never differ.
+   */
+  private readOrder(ctx: RequestContext, from: OrganisePendingFrom, listed: SQL, limit: number): SQL {
+    if (from.kind === 'import_batch') {
+      return sql`
+        SELECT i.source_id AS id, row_number() OVER (ORDER BY i.position, i.id) AS n FROM import_item i
+        WHERE i.batch_id = ${from.id} AND i.import_status = 'imported'
+        ORDER BY n LIMIT ${limit}`;
+    }
+    return sql`
+      SELECT s.id, row_number() OVER (ORDER BY s.created_at DESC, s.id DESC) AS n FROM source s
+      WHERE s.workspace_id = ${ctx.workspace.id} AND s.id IN (${listed})
+      ORDER BY n LIMIT ${limit}`;
+  }
+
+  /** The sources `from` names, as a run takes them: the first FROM_MAX_SOURCES in readOrder's order, each once. */
+  private async listFrom(ctx: RequestContext, from: OrganiseRunFrom): Promise<string[]> {
+    // fromIds finds `from` first (404 when unknown here).
+    const read = this.readOrder(ctx, from, await this.fromIds(ctx, from), FROM_MAX_SOURCES);
+    const rows = (await this.db.orm.execute<{ id: string | null }>(read)).rows;
+    return [...new Set(rows.map(r => r.id).filter((id): id is string => !!id))];
   }
 
   // ----- the job ------------------------------------------------------------------------------------------------------------

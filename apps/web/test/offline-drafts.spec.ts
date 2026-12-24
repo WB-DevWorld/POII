@@ -301,3 +301,125 @@ test('without JavaScript the forms with drafts post as before, and nothing is ke
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
   await context.close();
 });
+
+/** Every server action reaches POII and is stored, but its answer never comes back, as when the connection drops mid-reply. */
+async function answerLost(context: BrowserContext, on: boolean) {
+  if (!on) return context.unrouteAll({ behavior: 'wait' });
+  await context.route('**/*', async route => {
+    if (route.request().method() !== 'POST' || !route.request().headers()['next-action']) return route.fallback();
+    await route.fetch(); // POII receives and stores it.
+    await route.abort('internetdisconnected'); // The browser never hears back.
+  });
+}
+
+async function sourcesTitled(request: APIRequestContext, title: string): Promise<string[]> {
+  const response = await request.get(`${api}/v1/sources?limit=200&archived=all`);
+  expect(response.ok()).toBe(true);
+  const body = (await response.json()) as { id: string; title: string }[];
+  return body.filter(s => s.title === title).map(s => s.id);
+}
+
+test('the answer is lost after POII stored a new source: the draft is kept, and sending it again saves no second source (quality audit EA-005)', async ({ page, context, request }) => {
+  const title = `Answer lost ${Date.now()}`;
+  const text = `We agreed the answer can be lost after the save (${title}).`;
+  await page.goto('/sources/new');
+  await page.getByLabel('Title').fill(title);
+  await page.getByLabel('Paste text or Markdown').fill(text);
+  await answerLost(context, true);
+  await page.getByRole('button', { name: 'Save source' }).click();
+  // The page cannot know the save arrived, so it keeps what was typed and says it could not reach POII.
+  await expect(page.getByTestId('draft-note')).toContainText('POII could not be reached');
+  expect(await draftsOnDevice(page)).toHaveLength(1);
+  // POII has it all the same.
+  const stored = await sourcesTitled(request, title);
+  expect(stored).toHaveLength(1);
+
+  await answerLost(context, false);
+  await page.getByRole('button', { name: 'Save source' }).click();
+  // POII answers the same text with the source it already has: one source, opened, and the draft goes.
+  await expect(page).toHaveURL(new RegExp(`/sources/${stored[0]}/read\\?notice=`));
+  await expect.poll(() => draftsOnDevice(page), WAIT).toEqual([]);
+  expect(await sourcesTitled(request, title)).toEqual(stored);
+});
+
+test('the answer is lost after POII stored a record edit: sending it again adds no second version (quality audit EA-005)', async ({ page, context, request }) => {
+  const { recordId } = await sourceWithDecision(request, `Edit answer lost ${Date.now()}`, 'We keep two regions.');
+  const versions = async () => ((await (await request.get(`${api}/v1/records/${recordId}`)).json()) as { versions: unknown[] }).versions.length;
+  const before = await versions();
+  await page.goto(`/records/${recordId}?edit=1`);
+  const edit = page.getByRole('form', { name: 'Edit record' });
+  await edit.getByLabel('Title').fill('Two regions, reviewed each quarter');
+  await answerLost(context, true);
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(edit.getByTestId('draft-note')).toContainText('POII could not be reached');
+  expect(await versions()).toBe(before + 1);
+
+  await answerLost(context, false);
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page).toHaveURL(/notice=/);
+  await expect.poll(() => draftsOnDevice(page), WAIT).toEqual([]);
+  expect(await versions()).toBe(before + 1);
+});
+
+test('the answer is lost after POII stored a marked passage: sending it again makes no second record (quality audit EA-005)', async ({ page, context, request }) => {
+  const run = Date.now();
+  const title = `Mark answer lost ${run}`;
+  const line = `We keep the mark-lost ${run} notes for a year.`;
+  const content = `${title}\n\nOwner: ${line}\n`;
+  const source = await post(request, '/v1/sources', { title, kind: 'paste', content, aiAllowed: true });
+  const start = content.indexOf(line);
+  const recordsOn = async () => {
+    const reading = (await (await request.get(`${api}/v1/sources/${source.id}/reading`)).json()) as { marks: { recordId: string }[] };
+    return new Set(reading.marks.map(m => m.recordId)).size;
+  };
+  await page.goto(`/sources/${source.id}/read?select=${start}-${start + line.length}#new-mark`);
+  const card = page.getByTestId('new-mark');
+  await card.getByLabel('Short title').fill(`Notes kept a year ${run}`);
+  await answerLost(context, true);
+  await card.getByRole('button', { name: 'Save for review' }).click();
+  await page.waitForTimeout(1500);
+  expect(await recordsOn()).toBe(1); // POII stored it.
+
+  await answerLost(context, false);
+  await page.reload();
+  const again = page.getByTestId('new-mark');
+  if (await again.count()) await again.getByRole('button', { name: 'Save for review' }).click();
+  await page.waitForTimeout(1500);
+  expect(await recordsOn()).toBe(1);
+});
+
+for (const undo of ['rejected', 'deleted'] as const) {
+  test(`a passage marked, its record ${undo}, then marked again the same way: a new record is made (quality audit EA-005)`, async ({ page, request }) => {
+    const run = Date.now();
+    const title = `Mark again ${undo} ${run}`;
+    const line = `We keep the mark-again ${run} notes for a year.`;
+    const content = `${title}\n\nOwner: ${line}\n`;
+    const source = await post(request, '/v1/sources', { title, kind: 'paste', content, aiAllowed: true });
+    const start = content.indexOf(line);
+    const recordTitle = `Notes kept a year ${run}`;
+    const candidates = async () => {
+      const list = (await (await request.get(`${api}/v1/records?reviewState=candidate&limit=100`)).json()) as { id: string; title: string }[] | { items: { id: string; title: string }[] };
+      return (Array.isArray(list) ? list : list.items).filter(r => r.title === recordTitle).map(r => r.id);
+    };
+    const mark = async () => {
+      await page.goto(`/sources/${source.id}/read?select=${start}-${start + line.length}#new-mark`);
+      const card = page.getByTestId('new-mark');
+      await card.getByLabel('Short title').fill(recordTitle);
+      await card.getByRole('button', { name: 'Save for review' }).click();
+      await expect(page).toHaveURL(/notice=marked/);
+    };
+    await mark();
+    const [first] = await candidates();
+    expect(first).toBeTruthy();
+    const done = undo === 'rejected'
+      ? await request.post(`${api}/v1/records/${first}/reject`, { data: { reason: 'Not a decision.' } })
+      : await request.delete(`${api}/v1/records/${first}`);
+    expect(done.ok()).toBe(true);
+    expect(await candidates()).toEqual([]);
+
+    await mark();
+    const again = await candidates();
+    expect(again).toHaveLength(1);
+    expect(again[0]).not.toBe(first);
+  });
+}

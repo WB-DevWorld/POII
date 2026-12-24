@@ -21,6 +21,7 @@ import {
   modelChoices, modelsLeftOut, parseModel, pinnedOf, startingHow,
 } from '@/lib/ai-ask';
 import { meTry } from '@/lib/me';
+import { frameCall } from '@/lib/frame';
 import { expiryChoices } from '@/lib/ai-consent';
 import { formatUsd } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
@@ -45,21 +46,14 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   const all = first(sp.all) === '1';
   const sourceParam = first(sp.source);
   const pinnedParam = pinnedOf(sourceParam, first(sp.revision), first(sp.select));
-  const [me, person, chats, source] = await Promise.all([
+  // Everything at once (owner's page budget: two rounds): the files "Look in" offers and the pinned passage are read
+  // before the answer on who is asking, since the API decides what each may read; only the AI parts wait for it.
+  const [me, person, chats, source, span, browse, frame] = await Promise.all([
     meTry(),
     offlinePerson(),
     apiTry<ChatView[]>(`/v1/chats${query({ mine: all ? undefined : '1', limit: 50 })}`),
     sourceParam && /^[0-9a-f-]{36}$/i.test(sourceParam) ? apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(sourceParam)}`) : null,
-  ]);
-  const canAsk = me.ok && me.data.capabilities.canPropose;
-  const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
-  const aiOn = me.ok && me.data.aiEnabled;
-  const ai = canAsk && aiOn && mayUseAi;
-  const [status, consents, usage, span, browse] = await Promise.all([
-    ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
-    ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
-    ai ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
-    pinnedParam && source?.ok
+    pinnedParam && /^[0-9a-f-]{36}$/i.test(pinnedParam.sourceId)
       ? apiTry<SourceSpanView>(
         `/v1/sources/${encodeURIComponent(pinnedParam.sourceId)}/revisions/${encodeURIComponent(pinnedParam.revisionId)}/span${query({
           startChar: pinnedParam.startChar, endChar: pinnedParam.endChar,
@@ -67,9 +61,20 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
       )
       : null,
     // The files "Look in" offers, as on Home, where the address names no source.
-    canAsk && !sourceParam ? apiTry<BrowseResponse>(`/v1/browse?limit=${LOOK_IN_READ}`) : null,
+    !sourceParam ? apiTry<BrowseResponse>(`/v1/browse?limit=${LOOK_IN_READ}`) : null,
+    frameCall(),
   ]);
-
+  const canAsk = me.ok && me.data.capabilities.canPropose;
+  const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
+  const aiOn = me.ok && me.data.aiEnabled;
+  const ai = canAsk && aiOn && mayUseAi;
+  // The spending left comes with the menu's own call when it is there (lib/frame).
+  const framed: AiUsageResponse | null = frame?.ok ? frame.data.aiUsage : null;
+  const [status, consents, usage] = await Promise.all([
+    ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
+    ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
+    ai ? (framed ? ({ ok: true, data: framed } as const) : apiTry<AiUsageResponse>('/v1/ai/usage')) : null,
+  ]);
   // The one source a chat may be about: not a chat, and not marked never send to AI (the API refuses both).
   const scoped = source?.ok && source.data.kind !== 'chat' && source.data.aiAllowed ? source.data : null;
   const pinned = scoped && pinnedParam && span?.ok ? { ...pinnedParam, text: span.data.text, revisionNo: span.data.revisionNo } : null;
@@ -83,7 +88,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   const leftOut = modelsLeftOut(providers, me.ok ? me.data.allowed : undefined);
   // The model the box starts with (MessageBox checks the recommended one, else the first).
   const selectedModel = parseModel((options.find(o => o.recommended) ?? options[0])?.value ?? '');
-  const lookIn = browse?.ok ? lookInFiles(browse.data.items.filter(item => !item.source.archivedAt), LOOK_IN_FILES) : [];
+  const lookIn = canAsk && browse?.ok ? lookInFiles(browse.data.items.filter(item => !item.source.archivedAt), LOOK_IN_FILES) : [];
 
   // ADR-0019 §2: a standing approval covers a new chat when it names Ask POII at the provider and model the form starts
   // with and waits for no renewal (as on a chat page); an approval to ask once covers one chat. Another model chosen in

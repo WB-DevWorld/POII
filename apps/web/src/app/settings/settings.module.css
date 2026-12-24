@@ -1,0 +1,26 @@
+/* Settings (owner decision 18): each gathered page is one row that is one link, its tile, its label in bold and a
+   line under it that says what it is for. The whole row is the 44 px target; the label underlines on hover and focus. */
+.link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) 0.875rem;
+  min-height: var(--target);
+  padding: var(--space-3) 0;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.link:hover .label,
+.link:focus-visible .label {
+  text-decoration: underline;
+}
+
+.label {
+  color: var(--fg);
+}
+
+/* Account, for the person's own sign-in, is apart: one line under the list. */
+.apart {
+  margin: var(--space-3) 0 0;
+}

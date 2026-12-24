@@ -12,10 +12,10 @@ import s from './RecordRow.module.css';
 // record's page under "Technical details".
 //
 // `quote` and `project` are shown when the list's API gives them and left out when it does not. A list built from
-// `RecordSummary` alone (GET /v1/records, /v1/questions/open, /v1/sources/:id/records, a change's `record`) carries
-// neither, so its rows show the sentence, who said it and the date; a list built from `CurrentDecision` or
-// `RecordDetail` passes `rowQuote(...)` and `rowProject(...)` (lib/rows.ts). When the summary gains those fields, the
-// lists pass them here and nothing else changes.
+// `RecordSummary` alone (/v1/questions/open, /v1/sources/:id/records, a change's `record`) carries neither, so its
+// rows show the sentence, who said it and the date; a list built from `RecordListItem` (GET /v1/records, with
+// `primaryEvidence` and `filedIn`), `CurrentDecision` or `RecordDetail` passes `rowQuote(...)` and `rowProject(...)`
+// (lib/rows.ts).
 
 /**
  * The tags a row can show after its words, in this order. A list shows its kind, review state and stage (the New

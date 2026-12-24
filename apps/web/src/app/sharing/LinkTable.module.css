@@ -1,7 +1,0 @@
-/* Share links as the owner sees them. "Opened … times" leads to when the link was opened: a control, so 44 px tall
-   (ADR-0023 §3), its words centred in that height. */
-.views {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-}

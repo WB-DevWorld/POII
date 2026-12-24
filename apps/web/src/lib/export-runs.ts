@@ -22,7 +22,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 function count(manifest: Record<string, unknown>, name: string): number | null {
   const value = manifest[name];
-  return Array.isArray(value) ? value.length : null;
+  // A listed export (GET /v1/exports?view=summary) gives each list as how many it holds.
+  return Array.isArray(value) ? value.length : typeof value === 'number' ? value : null;
 }
 
 /** The title a person gave a context pack when making it, if any. */

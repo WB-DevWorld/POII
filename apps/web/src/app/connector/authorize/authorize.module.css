@@ -1,0 +1,24 @@
+/* The consent page (owner decision 17): a narrow card, as a sheet, with the assistant's tile and name, one row for each
+   thing it asks to do, and Allow and Deny at the foot. */
+.request {
+  max-width: 35rem;
+}
+
+.scopes {
+  margin: var(--space-3) 0;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* A scope's tile is quiet: the assistant's own tile above carries the accent. */
+.scopes .quiet {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+}
