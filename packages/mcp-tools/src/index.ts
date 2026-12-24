@@ -291,6 +291,7 @@ export function createPoiiServer(api: PoiiApi, options: PoiiServerOptions = {}):
       description: 'Looks for an option among the records a person rejected and the confirmed ones that were replaced since, best match first, '
         + 'with the reason the person gave, who decided, when, and what took over from it. Use it before you recommend or propose an option. '
         + 'A record must hold all the words, so ask with two or three words naming the option ("nightly export"), not a whole question. '
+        + 'reopenWhen, where a person gave it, says what would make the option worth raising again: mention it if it has happened. '
         + 'Never-send-to-AI material is not searched. poii_record opens a hit with its evidence.',
       inputSchema: {
         option: z.string().trim().min(1).max(500).describe('Two or three words naming the option, e.g. "weekly backup"'),

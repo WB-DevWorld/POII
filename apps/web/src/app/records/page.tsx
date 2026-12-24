@@ -7,6 +7,7 @@ import { CurrentFacts, Staleness } from '@/components/CurrentFacts';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordList, RecordRow, ReplacementTags } from '@/components/RecordRow';
+import { ReopenWhen } from '@/components/ReopenWhen';
 import { meTry } from '@/lib/me';
 import { apiTry, query } from '@/lib/api';
 import { labelOf, lifecycleStatusTerms, recordKindTerms, reviewStateTerms } from '@/lib/labels';
@@ -74,6 +75,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
     counted('/v1/records/count'),
   ]);
   const canConfirm = me.ok && me.data.capabilities.canConfirm;
+  const askReopen = me.ok && (me.data.recordExtras?.includes('reopen_when') ?? false);
   const canPropose = me.ok && me.data.capabilities.canPropose;
   const waitingList = reviewState === 'candidate';
   const which: Which = waitingList ? 'waiting' : current ? 'decided' : 'all';
@@ -268,7 +270,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
               moreTags={<ReplacementTags record={r} />}
             >
               {r.reviewState === 'candidate' ? (
-                <Suggestion record={r} here={here} main={waitingList} canConfirm={canConfirm} canPropose={canPropose} />
+                <Suggestion record={r} here={here} main={waitingList} canConfirm={canConfirm} canPropose={canPropose} askReopen={askReopen} />
               ) : null}
             </RecordRow>
           ))}
@@ -333,12 +335,15 @@ function Suggestion({
   here,
   main,
   canConfirm,
+  askReopen,
   canPropose,
 }: {
   record: RecordListItem;
   here: string;
   main: boolean;
   canConfirm: boolean;
+  /** Ask what would reopen it (`recordExtras` of GET /v1/me, ADR-0027). */
+  askReopen: boolean;
   canPropose: boolean;
 }) {
   return (
@@ -376,6 +381,7 @@ function Suggestion({
               <input id={`reject-${r.id}`} name="reason" required maxLength={2000} />
               <SubmitButton className="secondary">Reject</SubmitButton>
             </div>
+            {askReopen ? <ReopenWhen id={`reopen-${r.id}`} /> : null}
           </ActionForm>
         </details>
       ) : null}

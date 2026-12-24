@@ -1,6 +1,6 @@
 // The three times on a record (ADR-0005): recorded (always known), effective and observed, each with a
 // status. Unknown and conflicting stay explicit. Pure functions.
-import type { TimeStatus } from '@poii/contracts';
+import type { TimePrecision, TimeStatus } from '@poii/contracts';
 import { AppError } from '../common/errors.js';
 
 export type TimeConflictValue = {
@@ -15,6 +15,8 @@ export interface TimesInput {
   observedAt?: string | null;
   observedAtStatus?: TimeStatus;
   timeConflicts?: TimeConflictValue[] | null;
+  effectiveAtPrecision?: TimePrecision | null;
+  observedAtPrecision?: TimePrecision | null;
 }
 
 export interface Times {
@@ -23,10 +25,13 @@ export interface Times {
   observedAt: Date | null;
   observedAtStatus: TimeStatus;
   timeConflicts: TimeConflictValue[] | null;
+  effectiveAtPrecision: TimePrecision | null;
+  observedAtPrecision: TimePrecision | null;
 }
 
 export const DEFAULT_TIMES: Times = {
   effectiveAt: null, effectiveAtStatus: 'unknown', observedAt: null, observedAtStatus: 'not_applicable', timeConflicts: null,
+  effectiveAtPrecision: null, observedAtPrecision: null,
 };
 
 function mergeOne(
@@ -52,6 +57,23 @@ function mergeOne(
   return { at, status: next };
 }
 
+/** How exact a time is: only a known one has it, and a new time does not inherit it from the time it replaces. */
+function mergePrecision(
+  field: 'effectiveAt' | 'observedAt',
+  current: { at: Date | null; precision: TimePrecision | null },
+  next: { at: Date | null; status: TimeStatus },
+  asked: TimePrecision | null | undefined,
+): TimePrecision | null {
+  if (next.status !== 'known') {
+    if (asked) throw new AppError(400, 'time_status_mismatch', `${field}Precision needs ${field}Status known`);
+    return null;
+  }
+  if (asked !== undefined) return asked;
+  // A form sends whole minutes, so the same minute is the same time.
+  const minute = (at: Date | null) => (at ? Math.floor(at.getTime() / 60_000) : null);
+  return minute(current.at) === minute(next.at) ? current.precision : null;
+}
+
 /** Merges requested times into the current ones and validates the combination. */
 export function mergeTimes(current: Times, input: TimesInput, isCreate = false): Times {
   const effective = mergeOne('effectiveAt', { at: current.effectiveAt, status: current.effectiveAtStatus }, input.effectiveAt, input.effectiveAtStatus, isCreate);
@@ -66,5 +88,7 @@ export function mergeTimes(current: Times, input: TimesInput, isCreate = false):
     observedAt: observed.at,
     observedAtStatus: observed.status,
     timeConflicts: conflicts?.length ? conflicts : null,
+    effectiveAtPrecision: mergePrecision('effectiveAt', { at: current.effectiveAt, precision: current.effectiveAtPrecision }, effective, input.effectiveAtPrecision),
+    observedAtPrecision: mergePrecision('observedAt', { at: current.observedAt, precision: current.observedAtPrecision }, observed, input.observedAtPrecision),
   };
 }

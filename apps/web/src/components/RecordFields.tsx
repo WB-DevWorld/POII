@@ -1,4 +1,4 @@
-import type { ActorView, LifecycleStatus, RecordKind, StatedRole, StatementMode, TimeStatus } from '@poii/contracts';
+import type { ActorView, LifecycleStatus, RecordKind, StatedRole, StatementMode, TimePrecision, TimeStatus } from '@poii/contracts';
 import { conflictLines, conflictsFor, inputFromIso, type ConflictSource, type TimeConflictValue } from '@/lib/format';
 import {
   actorKindTerms,
@@ -8,6 +8,7 @@ import {
   recordKindTerms,
   statedRoleTerms,
   statementModeTerms,
+  timePrecisionTerms,
   timeStatusTerms,
 } from '@/lib/labels';
 
@@ -16,6 +17,7 @@ const statuses: LifecycleStatus[] = ['proposed', 'decided', 'implemented', 'obse
 const roles: StatedRole[] = ['owner', 'assistant', 'third_party', 'unknown'];
 const humanModes: StatementMode[] = ['quoted', 'pasted', 'paraphrased'];
 const timeStatuses: TimeStatus[] = ['known', 'unknown', 'not_applicable', 'conflicting'];
+const timePrecisions: TimePrecision[] = ['year', 'month', 'day', 'minute'];
 
 export type RecordDefaults = {
   kind?: RecordKind | '';
@@ -29,6 +31,8 @@ export type RecordDefaults = {
   effectiveAtStatus?: TimeStatus;
   observedAt?: string | null;
   observedAtStatus?: TimeStatus;
+  effectiveAtPrecision?: TimePrecision;
+  observedAtPrecision?: TimePrecision;
   timeConflicts?: TimeConflictValue[] | null;
 };
 
@@ -43,6 +47,8 @@ export function TimeInputs({
   value,
   conflicts,
   sources = [],
+  askPrecision = false,
+  precision,
 }: {
   field: 'effective' | 'observed';
   idPrefix: string;
@@ -50,6 +56,9 @@ export function TimeInputs({
   value?: string | null;
   conflicts?: TimeConflictValue[] | null;
   sources?: ConflictSource[];
+  /** Ask how exact the time is (`recordExtras` of GET /v1/me, ADR-0027). */
+  askPrecision?: boolean;
+  precision?: TimePrecision;
 }) {
   const label = field === 'effective' ? 'True from (effective time)' : 'Seen in practice (observed time)';
   const id = `${idPrefix}-${field}`;
@@ -71,6 +80,19 @@ export function TimeInputs({
           <label htmlFor={`${id}-at`}>When (UTC), if known</label>
           <input id={`${id}-at`} type="datetime-local" name={`${field}At`} defaultValue={inputFromIso(value)} />
         </div>
+        {askPrecision ? (
+          <div>
+            <label htmlFor={`${id}-precision`}>How much of it is known?</label>
+            <select id={`${id}-precision`} name={`${field}AtPrecision`} defaultValue={precision ?? ''}>
+              <option value="">Not said</option>
+              {timePrecisions.map(p => (
+                <option key={p} value={p}>
+                  {labelOf(timePrecisionTerms, p)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
       </div>
       <label htmlFor={`${id}-conflicts`}>Times the sources give, if they disagree</label>
       <textarea
@@ -174,6 +196,7 @@ export function RecordFields({
   title,
   onTitleChange,
   conflictSources,
+  askPrecision = false,
 }: {
   idPrefix: string;
   actors: ActorView[];
@@ -182,6 +205,8 @@ export function RecordFields({
   onTitleChange?: (value: string) => void;
   /** Sources a competing time value can be said to come from. */
   conflictSources?: ConflictSource[];
+  /** Ask how exact each time is (`recordExtras` of GET /v1/me, ADR-0027). */
+  askPrecision?: boolean;
 }) {
   const titleProps = onTitleChange
     ? { value: title ?? '', onChange: (e: { target: { value: string } }) => onTitleChange(e.target.value) }
@@ -223,6 +248,8 @@ export function RecordFields({
         idPrefix={idPrefix}
         status={defaults.effectiveAtStatus}
         value={defaults.effectiveAt}
+        askPrecision={askPrecision}
+        precision={defaults.effectiveAtPrecision}
         conflicts={defaults.timeConflicts}
         sources={conflictSources}
       />
@@ -231,6 +258,8 @@ export function RecordFields({
         idPrefix={idPrefix}
         status={defaults.observedAtStatus}
         value={defaults.observedAt}
+        askPrecision={askPrecision}
+        precision={defaults.observedAtPrecision}
         conflicts={defaults.timeConflicts}
         sources={conflictSources}
       />

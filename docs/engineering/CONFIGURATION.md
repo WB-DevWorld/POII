@@ -85,6 +85,15 @@ Off by default: while off, its routes answer 404 ([ADR-0026](../adr/0026-capture
 | `POII_CAPTURE_MAX_CHAT_CHARS` | 5000000 | Yes | Saving a chat stops here |
 | `POII_CAPTURE_RATE_LIMIT_PER_MINUTE` | 120 | Yes | Requests from one connection |
 
+## Two optional fields of a record
+
+| Setting | Default | On the server | Meaning |
+| --- | --- | --- | --- |
+| `POII_REOPEN_WHEN_ENABLED` | `false` | Yes | A rejection may say what would make the record worth looking at again |
+| `POII_DATE_PRECISION_ENABLED` | `false` | Yes | A known time may say how exact it is |
+
+While off, the fields are not asked for and the API refuses them (`not_switched_on`). What was recorded before stays visible.
+
 ## Was this already ruled out, and why?
 
 | Setting | Default | On the server | Meaning |

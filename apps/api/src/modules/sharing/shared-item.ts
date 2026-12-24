@@ -129,6 +129,8 @@ export function sharedRecord(s: RecordSummary): SharedRecord {
     statedRole: s.statedRole, statementMode: s.statementMode, statedByDisplayName: s.statedByDisplayName,
     recordedAt: s.recordedAt, effectiveAt: s.effectiveAt, effectiveAtStatus: s.effectiveAtStatus,
     observedAt: s.observedAt, observedAtStatus: s.observedAtStatus,
+    ...(s.effectiveAtPrecision ? { effectiveAtPrecision: s.effectiveAtPrecision } : {}),
+    ...(s.observedAtPrecision ? { observedAtPrecision: s.observedAtPrecision } : {}),
   };
 }
 

@@ -14,7 +14,7 @@ import type { Db } from '../../db/client.js';
 type Kind = RuledOutItem['kind'];
 type Row = {
   id: string; kind: Kind; title: string; review_state: 'rejected' | 'confirmed';
-  rejection_reason: string | null; rejected_at: string | Date | null; rejected_by: string | null;
+  rejection_reason: string | null; reopen_when: string | null; rejected_at: string | Date | null; rejected_by: string | null;
   next_id: string | null; next_kind: Kind | null; next_title: string | null; next_supersedes: string | null;
   note: string | null; approved_at: string | Date | null; approved_by: string | null;
   matching: number;
@@ -47,7 +47,7 @@ export function ruledOutQuery(ws: string, q: string, limit: number, ai: boolean,
     ),
     top AS (SELECT id, rank FROM found ORDER BY rank DESC, id LIMIT ${limit})
     SELECT r.id, r.kind::text AS kind, r.title, r.review_state::text AS review_state,
-           r.rejection_reason, r.rejected_at, rejecter.display_name AS rejected_by,
+           r.rejection_reason, r.reopen_when, r.rejected_at, rejecter.display_name AS rejected_by,
            next.id AS next_id, next.kind::text AS next_kind, next.title AS next_title, next.supersedes_record_id AS next_supersedes,
            ok.note, ok.approved_at, ok.display_name AS approved_by,
            (SELECT count(*) FROM found)::int AS matching
@@ -97,6 +97,7 @@ function itemOf(row: Row, nextWithheld: boolean): RuledOutItem {
     const reason = row.rejection_reason?.trim() ? row.rejection_reason : null;
     return {
       ...base, how: 'rejected', reason, reasonState: reason ? 'given' : 'not_recorded',
+      ...(row.reopen_when ? { reopenWhen: row.reopen_when } : {}),
       ruledOutAt: time(row.rejected_at), ruledOutByDisplayName: row.rejected_by, replacedBy: null,
     };
   }

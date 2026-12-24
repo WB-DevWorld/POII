@@ -67,6 +67,8 @@ export async function toSummaries(exec: Exec, rows: RecordRow[]): Promise<Record
     effectiveAtStatus: r.effectiveAtStatus,
     observedAt: iso(r.observedAt),
     observedAtStatus: r.observedAtStatus,
+    ...(r.effectiveAtPrecision ? { effectiveAtPrecision: r.effectiveAtPrecision } : {}),
+    ...(r.observedAtPrecision ? { observedAtPrecision: r.observedAtPrecision } : {}),
     supersedesRecordId: r.supersedesRecordId,
     supersededByRecordId: next.get(r.id)?.id ?? null,
     supersededByReviewState: next.get(r.id)?.reviewState ?? null,
@@ -168,6 +170,7 @@ export async function loadDetail(exec: Exec, workspaceId: string, id: string): P
     timeConflicts: (row.timeConflicts as RecordDetail['timeConflicts']) ?? null,
     rejectedAt: iso(row.rejectedAt),
     rejectionReason: row.rejectionReason,
+    ...(row.reopenWhen ? { reopenWhen: row.reopenWhen } : {}),
     origin: row.origin ?? null,
     evidence,
     approvals,
@@ -186,12 +189,18 @@ export async function loadDetail(exec: Exec, workspaceId: string, id: string): P
 }
 
 /** A full snapshot of the record and its evidence, stored with every version. */
+/** ADR-0027: fields that exist only where someone filled them in, so a record without them keeps the snapshot it always had. */
+const OPTIONAL_FIELDS: ReadonlySet<string> = new Set(['reopenWhen', 'effectiveAtPrecision', 'observedAtPrecision']);
+
 export async function snapshotOf(exec: Exec, row: RecordRow): Promise<Record<string, unknown>> {
   const evidence = await exec.select().from(recordEvidence).where(eq(recordEvidence.recordId, row.id))
     .orderBy(asc(recordEvidence.createdAt), asc(recordEvidence.id));
   const { searchVector: _searchVector, ...fields } = row;
   const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(fields)) out[key] = value instanceof Date ? value.toISOString() : value;
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === null && OPTIONAL_FIELDS.has(key)) continue;
+    out[key] = value instanceof Date ? value.toISOString() : value;
+  }
   out.evidence = evidence.map(e => {
     const locator = e.locator as unknown as Locator;
     return {

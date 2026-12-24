@@ -17,6 +17,7 @@ export const reviewState = pgEnum('review_state', ['candidate', 'confirmed', 're
 export const lifecycleStatus = pgEnum('lifecycle_status', ['proposed', 'decided', 'implemented', 'observed', 'unknown']);
 export const statedRole = pgEnum('stated_role', ['owner', 'assistant', 'third_party', 'unknown']);
 export const statementMode = pgEnum('statement_mode', ['quoted', 'pasted', 'paraphrased', 'ai_extracted']);
+export const timePrecision = pgEnum('time_precision', ['year', 'month', 'day', 'minute']);
 export const timeStatus = pgEnum('time_status', ['known', 'unknown', 'not_applicable', 'conflicting']);
 export const evidenceRole = pgEnum('evidence_role', ['primary', 'supporting']);
 export const anchorResult = pgEnum('anchor_result', ['exact', 'moved', 'lost']);
@@ -209,11 +210,16 @@ export const record = pgTable('record', {
   effectiveAtStatus: timeStatus('effective_at_status').notNull().default('unknown'),
   observedAt: timestamp('observed_at', { withTimezone: true }),
   observedAtStatus: timeStatus('observed_at_status').notNull().default('not_applicable'),
+  /** How exact the known times are; null: nobody said, which is not the same as exact. */
+  effectiveAtPrecision: timePrecision('effective_at_precision'),
+  observedAtPrecision: timePrecision('observed_at_precision'),
   /** Competing values when a time status is `conflicting`: [{ value, sourceId, note }]. */
   timeConflicts: jsonb('time_conflicts').$type<Array<Record<string, unknown>>>(),
   supersedesRecordId: uuid('supersedes_record_id').references((): AnyPgColumn => record.id),
   rejectedAt: timestamp('rejected_at', { withTimezone: true }),
   rejectionReason: text('rejection_reason'),
+  /** What would make a rejected record worth looking at again; null: nobody said. */
+  reopenWhen: text('reopen_when'),
   /** Maintained from evidence: false when any cited source is never-send-to-AI. */
   aiAllowed: boolean('ai_allowed').notNull().default(true),
   /** ADR-0001: origin system, id and version when this record was copied or promoted from a peer. */

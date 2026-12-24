@@ -76,6 +76,7 @@ import type {
   StatedRole,
   StatementMode,
   SuggestionKind,
+  TimePrecision,
   TimeStatus,
 } from '@poii/contracts';
 import type { ThemeChoice } from './theme';
@@ -146,6 +147,13 @@ export const timeStatusTerms: Vocabulary<TimeStatus> = {
   unknown: { label: 'Not known', meaning: 'Nobody has recorded the time. Not the same as "never".' },
   not_applicable: { label: 'Not applicable', meaning: 'A time does not make sense for this record.' },
   conflicting: { label: 'Sources disagree', meaning: 'Sources give different times. Each competing value is listed.' },
+};
+
+export const timePrecisionTerms: Vocabulary<TimePrecision> = {
+  year: { label: 'Only the year', meaning: 'The month and day are not known.' },
+  month: { label: 'Year and month', meaning: 'The day is not known.' },
+  day: { label: 'The day', meaning: 'The time of day is not known.' },
+  minute: { label: 'To the minute', meaning: 'The whole date and time are known.' },
 };
 
 export const actorKindTerms: Vocabulary<ActorKind> = {
@@ -851,6 +859,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Who said it: role', field: 'statedRole', terms: statedRoleTerms },
   { heading: 'Who said it: how', field: 'statementMode', terms: statementModeTerms },
   { heading: 'Times', field: 'effectiveAtStatus, observedAtStatus', terms: timeStatusTerms },
+  { heading: 'Times: how exact', field: 'effectiveAtPrecision, observedAtPrecision', terms: timePrecisionTerms },
   { heading: 'Evidence', field: 'evidence role', terms: evidenceRoleTerms },
   { heading: 'Quoted passage after a source changes', field: 'anchorResult', terms: anchorResultTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },

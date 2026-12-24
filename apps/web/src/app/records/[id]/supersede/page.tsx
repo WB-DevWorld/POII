@@ -12,6 +12,7 @@ import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived } from '@/lib/offline-store';
 import { shortQuote } from '@/lib/rows';
+import { meTry } from '@/lib/me';
 
 export const metadata: Metadata = { title: 'Replace a record' };
 
@@ -19,12 +20,13 @@ type Params = Promise<{ id: string }>;
 
 export default async function SupersedePage({ params }: { params: Params }) {
   const { id } = await params;
-  const [result, actors, sources, person] = await Promise.all([
+  const [result, actors, sources, person, me] = await Promise.all([
     apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(id)}`),
     apiTry<ActorView[]>('/v1/actors'),
     // The newest 100 (owner's page budget: lists of at most 100); a passage of an older one is added from its own page.
     apiTry<SourceView[]>('/v1/sources?limit=100'),
     offlinePerson(),
+    meTry(),
   ]);
   if (!result.ok) {
     return (
@@ -119,7 +121,7 @@ export default async function SupersedePage({ params }: { params: Params }) {
             </div>
           </details>
         </fieldset>
-        <RecordFields idPrefix="sup" actors={actors.ok ? actors.data : []} defaults={{ ...record, timeConflicts: record.timeConflicts }} conflictSources={timeSources} />
+        <RecordFields idPrefix="sup" actors={actors.ok ? actors.data : []} defaults={{ ...record, timeConflicts: record.timeConflicts }} conflictSources={timeSources} askPrecision={me.ok && (me.data.recordExtras?.includes('date_precision') ?? false)} />
         <p className="hint">
           Once the replacement is confirmed, the old record stops being current and the confirmation records which record it replaced.
           Nothing is deleted.

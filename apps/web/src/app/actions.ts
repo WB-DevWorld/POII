@@ -13,7 +13,7 @@ import type {
   SourceView,
   UpdateRecordRequest,
 } from '@poii/contracts';
-import { lifecycleStatuses, recordKinds, reviewStates, statedRoles, statementModes, timeStatuses } from '@poii/contracts';
+import { lifecycleStatuses, recordKinds, reviewStates, statedRoles, statementModes, timePrecisions, timeStatuses } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
 import { apiJson, apiJsonReply, apiTry, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
@@ -106,8 +106,11 @@ async function statedByFrom(fd: FormData): Promise<string | null | undefined> {
 
 type TimeFields = Pick<
   UpdateRecordRequest,
-  'effectiveAt' | 'effectiveAtStatus' | 'observedAt' | 'observedAtStatus' | 'timeConflicts'
+  'effectiveAt' | 'effectiveAtStatus' | 'observedAt' | 'observedAtStatus' | 'timeConflicts' | 'effectiveAtPrecision' | 'observedAtPrecision'
 >;
+
+/** A choice that may be left empty. */
+const oneOfOrNull = <T extends string>(value: string, choices: readonly T[], what: string): T | null => (value ? oneOf(value, choices, what) : null);
 
 function timeField(fd: FormData, field: 'effective' | 'observed', conflicts: TimeConflictValue[]) {
   const statusName = `${field}AtStatus`;
@@ -117,7 +120,9 @@ function timeField(fd: FormData, field: 'effective' | 'observed', conflicts: Tim
   if (status === 'known') {
     const iso = isoFromInput(trimmed(fd, `${field}At`));
     if (!iso) throw new InputProblem(`${label} is marked known: enter a date (UTC), or choose unknown.`);
-    return { at: iso, status };
+    // Asked only while the field is switched on; an empty choice says "not said".
+    const precision = fd.has(`${field}AtPrecision`) ? oneOfOrNull(trimmed(fd, `${field}AtPrecision`), timePrecisions, `${label} precision`) : undefined;
+    return { at: iso, status, precision };
   }
   if (status === 'conflicting') {
     // The sources the form listed under the box, in the order of their numbers.
@@ -138,9 +143,9 @@ function timeField(fd: FormData, field: 'effective' | 'observed', conflicts: Tim
     }
     if (parsed.conflicts.length < 2) throw new InputProblem(`${label} is marked conflicting: list at least two competing values, one per line.`);
     for (const c of parsed.conflicts) conflicts.push({ ...c, note: c.note ? `${field}: ${c.note}` : field });
-    return { at: null, status };
+    return { at: null, status, precision: undefined };
   }
-  return { at: null, status };
+  return { at: null, status, precision: undefined };
 }
 
 function timesFrom(fd: FormData): TimeFields {
@@ -151,10 +156,12 @@ function timesFrom(fd: FormData): TimeFields {
   if (effective) {
     out.effectiveAt = effective.at;
     out.effectiveAtStatus = effective.status;
+    if (effective.precision !== undefined) out.effectiveAtPrecision = effective.precision;
   }
   if (observed) {
     out.observedAt = observed.at;
     out.observedAtStatus = observed.status;
+    if (observed.precision !== undefined) out.observedAtPrecision = observed.precision;
   }
   if (effective || observed) out.timeConflicts = conflicts.length ? conflicts : null;
   return out;
@@ -591,6 +598,8 @@ export async function replaceEarlierAction(_state: ActionState, fd: FormData): P
       effectiveAtStatus: record.effectiveAtStatus,
       observedAt: record.observedAt,
       observedAtStatus: record.observedAtStatus,
+      ...(record.effectiveAtPrecision ? { effectiveAtPrecision: record.effectiveAtPrecision } : {}),
+      ...(record.observedAtPrecision ? { observedAtPrecision: record.observedAtPrecision } : {}),
       timeConflicts: record.timeConflicts,
       evidence,
     };
@@ -612,8 +621,9 @@ export async function rejectRecordAction(_state: ActionState, fd: FormData): Pro
   const id = trimmed(fd, 'recordId');
   const reason = trimmed(fd, 'reason');
   if (!reason) return invalid('Say why the candidate is rejected.');
+  const reopenWhen = trimmed(fd, 'reopenWhen');
   try {
-    await apiJson(`/v1/records/${id}/reject`, { method: 'POST', body: { reason } });
+    await apiJson(`/v1/records/${id}/reject`, { method: 'POST', body: { reason, ...(reopenWhen ? { reopenWhen } : {}) } });
   } catch (error) {
     return failure(error);
   }

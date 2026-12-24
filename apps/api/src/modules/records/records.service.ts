@@ -10,7 +10,8 @@ import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
 import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
-import { DB } from '../../common/tokens.js';
+import { DB, SETTINGS } from '../../common/tokens.js';
+import type { Settings } from '../../config.js';
 import { newId } from '../../common/util.js';
 import { approvalAuthority, requireCapability, roleOf } from '../../authorization/authorization.js';
 import { activeRoleOf } from '../../common/membership.js';
@@ -36,12 +37,17 @@ type Supersede = z.output<typeof SupersedeRecordRequest>;
 type ListRecords = z.output<typeof ListRecordsQuery>;
 type RecordFilters = z.output<typeof CountRecordsQuery>;
 
+/** How exact the two times are, as sent or as stored. */
+type PrecisionInput = { effectiveAtPrecision?: string | null; observedAtPrecision?: string | null };
+
 const timesOf = (row: RecordRow): Times => ({
   effectiveAt: row.effectiveAt,
   effectiveAtStatus: row.effectiveAtStatus,
   observedAt: row.observedAt,
   observedAtStatus: row.observedAtStatus,
   timeConflicts: (row.timeConflicts as Times['timeConflicts']) ?? null,
+  effectiveAtPrecision: row.effectiveAtPrecision,
+  observedAtPrecision: row.observedAtPrecision,
 });
 
 /** The sources a record's competing time values name, lower-cased (ids are compared as PostgreSQL compares uuids). */
@@ -50,7 +56,19 @@ const conflictSourceIds = (conflicts: TimeConflictValue[] | null | undefined): S
 
 @Injectable()
 export class RecordsService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(SETTINGS) private readonly settings: Pick<Settings, 'reopenWhenEnabled' | 'datePrecisionEnabled'>,
+  ) {}
+
+  /** ADR-0027: refused rather than dropped, so nobody believes something was kept that was not. */
+  private checkPrecisionOn(input: PrecisionInput, had: PrecisionInput = {}) {
+    // What the record, or the one it replaces, already says may be sent back after the setting was switched off.
+    const added = (['effectiveAtPrecision', 'observedAtPrecision'] as const).some(key => input[key] && input[key] !== had[key]);
+    if (added && !this.settings.datePrecisionEnabled) {
+      throw badRequest('not_switched_on', 'How exact a time is cannot be recorded: POII_DATE_PRECISION_ENABLED is off');
+    }
+  }
 
   /**
    * A new candidate. `ai` (#18, X-POII-AI-Context; always for the connector, ADR-0015 §13): the caller is an AI, which
@@ -67,13 +85,16 @@ export class RecordsService {
         statedByActorId: input.statedByActorId ?? null, statedRole: input.statedRole, statementMode: input.statementMode,
       }, true);
       const times = mergeTimes(DEFAULT_TIMES, input, true);
+      let replaced: PrecisionInput | undefined;
       // A replacement may keep the sources its predecessor's competing values name (the supersede form starts from them).
       let alreadyNamed = new Set<string>();
       if (input.supersedesRecordId) {
         const predecessor = await findRecord(tx, ctx.workspace.id, input.supersedesRecordId);
         if (predecessor.reviewState === 'rejected') throw conflict('cannot_supersede_rejected', 'A rejected record cannot be superseded');
         alreadyNamed = conflictSourceIds(timesOf(predecessor).timeConflicts);
+        replaced = predecessor;
       }
+      this.checkPrecisionOn(input, replaced);
       await this.checkTimeConflictSources(tx, ctx, times.timeConflicts, alreadyNamed, ai);
       const evidence = [];
       for (const item of input.evidence) evidence.push(await this.buildEvidence(tx, ctx, item, ai));
@@ -296,6 +317,7 @@ export class RecordsService {
       const statusOnly = !Object.keys(patch).length;
       if (changed('lifecycleStatus', input.lifecycleStatus)) patch.lifecycleStatus = input.lifecycleStatus!;
       const before = timesOf(row);
+      this.checkPrecisionOn(input, row);
       const times = mergeTimes(before, input);
       // Only a list sent now is checked: a record whose list is left alone keeps it, whatever it names.
       if (input.timeConflicts) await this.checkTimeConflictSources(tx, ctx, input.timeConflicts, conflictSourceIds(before.timeConflicts), ai);
@@ -366,12 +388,17 @@ export class RecordsService {
 
   async reject(ctx: RequestContext, id: string, input: Reject): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'confirm');
+    if (input.reopenWhen !== undefined && !this.settings.reopenWhenEnabled) {
+      throw badRequest('not_switched_on', 'What would reopen a record cannot be recorded: POII_REOPEN_WHEN_ENABLED is off');
+    }
     await this.db.orm.transaction(async tx => {
       const row = await findRecord(tx, ctx.workspace.id, id, true);
       if (row.reviewState === 'rejected') throw conflict('already_rejected', 'The record is already rejected');
       if (row.reviewState === 'confirmed') throw conflict('already_confirmed', 'A confirmed record cannot be rejected; supersede it instead');
-      await changeRecord(tx, id, { reviewState: 'rejected', rejectedAt: new Date(), rejectionReason: input.reason }, 'reject', ctx.actor.id, input.reason);
-      await audit(tx, ctx, 'record.rejected', 'record', id, { reason: input.reason, authority: approvalAuthority(ctx.actor) });
+      await changeRecord(tx, id, { reviewState: 'rejected', rejectedAt: new Date(), rejectionReason: input.reason, reopenWhen: input.reopenWhen ?? null }, 'reject', ctx.actor.id, input.reason);
+      await audit(tx, ctx, 'record.rejected', 'record', id, {
+        reason: input.reason, ...(input.reopenWhen ? { reopenWhen: input.reopenWhen } : {}), authority: approvalAuthority(ctx.actor),
+      });
     });
     return loadDetail(this.db.orm, ctx.workspace.id, id);
   }
@@ -381,9 +408,13 @@ export class RecordsService {
     await this.db.orm.transaction(async tx => {
       const row = await findRecord(tx, ctx.workspace.id, id, true);
       if (row.reviewState === 'confirmed') requireCapability(ctx.actor, 'confirm');
-      const times = mergeTimes(timesOf(row), { observedAt: input.observedAt, observedAtStatus: input.observedAtStatus });
+      this.checkPrecisionOn(input, row);
+      const times = mergeTimes(timesOf(row), {
+        observedAt: input.observedAt, observedAtStatus: input.observedAtStatus, observedAtPrecision: input.observedAtPrecision,
+      });
       await changeRecord(tx, id, {
         lifecycleStatus: input.lifecycleStatus, observedAt: times.observedAt, observedAtStatus: times.observedAtStatus,
+        observedAtPrecision: times.observedAtPrecision,
       }, 'status', ctx.actor.id, input.note ?? null);
       await audit(tx, ctx, 'record.status_set', 'record', id, {
         from: row.lifecycleStatus, to: input.lifecycleStatus, observedAtStatus: times.observedAtStatus,

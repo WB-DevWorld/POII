@@ -146,6 +146,13 @@ export function lineRange(start: number, end: number): string {
   return start === end ? `line ${start}` : `lines ${start}–${end}`;
 }
 
+/** A known time cut to what is known of it: "2026", "2026-03", "2026-03-04"; the whole time when nobody said how exact it is. */
+export function formatTimeTo(iso: string, precision: string | null | undefined): string {
+  const length = ({ year: 4, month: 7, day: 10 } as Record<string, number>)[precision ?? ''];
+  const date = new Date(iso);
+  return length && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, length) : formatTime(iso);
+}
+
 export type TimeDisplay = { text: string; tone: 'known' | 'unknown' | 'na' | 'conflicting'; conflicts: string[] };
 
 /** Renders a record time with its status. Unknown and conflicting are always explicit. */
@@ -153,11 +160,12 @@ export function describeTime(
   value: string | null | undefined,
   status: TimeStatusValue | string | null | undefined,
   conflicts: TimeConflictValue[] | null | undefined = null,
+  precision: string | null | undefined = null,
 ): TimeDisplay {
   switch (status) {
     case 'known':
       return value
-        ? { text: formatTime(value), tone: 'known', conflicts: [] }
+        ? { text: formatTimeTo(value, precision), tone: 'known', conflicts: [] }
         : { text: 'marked known, but no time recorded', tone: 'unknown', conflicts: [] };
     case 'not_applicable':
       return { text: 'not applicable', tone: 'na', conflicts: [] };

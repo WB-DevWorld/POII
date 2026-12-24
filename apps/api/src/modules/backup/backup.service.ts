@@ -7,7 +7,7 @@ import { Readable } from 'node:stream';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   ActorKind, AnchorResult, Authority, BACKUP_FORMAT, BACKUP_VERSION, BackupDocument, EvidenceRole, Id, IsoTime, LifecycleStatus,
-  RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
+  RecordKind, ReviewState, StatedRole, StatementMode, TimePrecision, TimeStatus,
   type BackupView, type RestoreResponse,
 } from '@poii/contracts';
 import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
@@ -79,7 +79,8 @@ const RecordB = z.object({
   id: Id, workspaceId: Id, kind: RecordKind, title: z.string(), body: z.string(), reviewState: ReviewState, lifecycleStatus: LifecycleStatus,
   statedByActorId: Id.nullable(), statedRole: StatedRole, statementMode: StatementMode, recordedAt: ts, effectiveAt: tsN,
   effectiveAtStatus: TimeStatus, observedAt: tsN, observedAtStatus: TimeStatus, timeConflicts: z.array(json).nullable(),
-  supersedesRecordId: Id.nullable(), rejectedAt: tsN, rejectionReason: z.string().nullable(), aiAllowed: z.boolean(),
+  supersedesRecordId: Id.nullable(), rejectedAt: tsN, rejectionReason: z.string().nullable(), reopenWhen: z.string().nullable().optional(),
+  effectiveAtPrecision: TimePrecision.nullable().optional(), observedAtPrecision: TimePrecision.nullable().optional(), aiAllowed: z.boolean(),
   origin: json.nullable(), versionNo: z.number().int().positive(), createdByActorId: Id, updatedAt: ts,
 });
 const VersionB = z.object({

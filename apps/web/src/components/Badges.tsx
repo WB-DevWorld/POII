@@ -97,14 +97,17 @@ export function TimeValue({
   status,
   conflicts,
   sources = [],
+  precision,
 }: {
   value: string | null;
   status: string;
+  /** How exact a known time is, when someone said so: only that much of it is shown. */
+  precision?: string;
   conflicts?: TimeConflictValue[] | null;
   /** Titles for the sources competing values name; a source that is not listed is linked without a title. */
   sources?: ConflictSource[];
 }) {
-  const shown = describeTime(value, status, conflicts ?? null);
+  const shown = describeTime(value, status, conflicts ?? null, precision);
   // describeTime lists the competing values in their own order; only then does a value's source line up.
   const sourceIds = shown.conflicts.length === (conflicts?.length ?? 0) ? (conflicts ?? []).map(c => c.sourceId) : [];
   if (shown.tone === 'conflicting') {
@@ -138,5 +141,6 @@ export function TimeValue({
   }
   if (shown.tone === 'unknown') return <span className="tag warn" data-code="unknown" data-testid="time-status">{shown.text}</span>;
   if (shown.tone === 'na') return <span className="muted" data-code="not_applicable" data-testid="time-status">{shown.text}</span>;
-  return <time dateTime={value ?? undefined}>{shown.text}</time>;
+  // The machine-readable time says no more than the words do.
+  return <time dateTime={precision && precision !== 'minute' ? shown.text : value ?? undefined}>{shown.text}</time>;
 }

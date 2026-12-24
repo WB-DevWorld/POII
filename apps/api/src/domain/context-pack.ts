@@ -84,6 +84,9 @@ export interface PackRecord {
     effectiveAtStatus: string;
     observedAt: string | null;
     observedAtStatus: string;
+    /** Present only when someone said how exact the time is. */
+    effectiveAtPrecision?: string;
+    observedAtPrecision?: string;
     timeConflicts: PackRecordInput['timeConflicts'];
   };
   supersedesRecordId: string | null;
@@ -176,6 +179,8 @@ export function buildContextPack(input: ContextPackInput): ContextPack {
       times: {
         recordedAt: s.recordedAt, effectiveAt: s.effectiveAt, effectiveAtStatus: s.effectiveAtStatus,
         observedAt: s.observedAt, observedAtStatus: s.observedAtStatus, timeConflicts: item.timeConflicts,
+        ...(s.effectiveAtPrecision ? { effectiveAtPrecision: s.effectiveAtPrecision } : {}),
+        ...(s.observedAtPrecision ? { observedAtPrecision: s.observedAtPrecision } : {}),
       },
       supersedesRecordId: s.supersedesRecordId,
       supersededByRecordId: s.supersededByRecordId,
@@ -239,8 +244,8 @@ const HOW_TO_READ = [
 ];
 const quote = (text: string) => text.split(/\r?\n/).map(line => `> ${line}`).join('\n');
 
-function timeLine(label: string, value: string | null, status: string) {
-  return `${label}: ${value ?? '—'} (${status})`;
+function timeLine(label: string, value: string | null, status: string, precision?: string) {
+  return `${label}: ${value ?? '—'} (${status}${precision ? `, exact to the ${precision}` : ''})`;
 }
 
 export function renderMarkdown(
@@ -285,7 +290,7 @@ export function renderMarkdown(
     } else {
       out.push('- Approved by: nobody (not confirmed)');
     }
-    out.push(`- Times: ${timeLine('recorded', r.times.recordedAt, 'known')}; ${timeLine('effective', r.times.effectiveAt, r.times.effectiveAtStatus)}; ${timeLine('observed', r.times.observedAt, r.times.observedAtStatus)}`);
+    out.push(`- Times: ${timeLine('recorded', r.times.recordedAt, 'known')}; ${timeLine('effective', r.times.effectiveAt, r.times.effectiveAtStatus, r.times.effectiveAtPrecision)}; ${timeLine('observed', r.times.observedAt, r.times.observedAtStatus, r.times.observedAtPrecision)}`);
     if (r.times.timeConflicts?.length) {
       out.push(`- Conflicting times: ${r.times.timeConflicts.map(c => `${c.value ?? 'no date'}${c.sourceId ? ` (source ${code(c.sourceId)})` : ''}${c.note ? ` — ${c.note}` : ''}`).join('; ')}`);
     }

@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import {
   ActorKind, AnchorResult, Authority, EvidenceRole, LifecycleStatus, Locator, RecordKind, ReviewState,
-  StatedRole, StatementMode, TimeStatus,
+  StatedRole, StatementMode, TimePrecision, TimeStatus,
 } from './vocabulary.js';
 
 export const Id = z.uuid();
@@ -58,6 +58,8 @@ export const MeResponse = z.object({
   role: MemberRole.nullable().optional(),
   /** ADR-0016: every capability this actor holds (for example `manage_people` shows the People page). */
   allowed: z.array(Capability).optional(),
+  /** ADR-0027: the optional fields of a record this POII takes. Absent when none is switched on. */
+  recordExtras: z.array(z.enum(['reopen_when', 'date_precision'])).optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 
@@ -204,6 +206,12 @@ export const RecordTimes = z.object({
   observedAt: IsoTime.nullable().optional(),
   observedAtStatus: TimeStatus.optional(),
   timeConflicts: z.array(TimeConflict).nullable().optional(),
+  /**
+   * POII_DATE_PRECISION_ENABLED (ADR-0027): how exact the time is; null takes it away. Only for a known time. A new time
+   * sent without it is "not said": the earlier precision was about the earlier time.
+   */
+  effectiveAtPrecision: TimePrecision.nullable().optional(),
+  observedAtPrecision: TimePrecision.nullable().optional(),
 });
 
 export const CreateRecordRequest = RecordTimes.extend({
@@ -243,11 +251,16 @@ export const ConfirmRecordRequest = z.object({
   /** Defaults to supersedesRecordId when the record supersedes another. */
   antecedentRecordId: Id.optional(),
 });
-export const RejectRecordRequest = z.object({ reason: z.string().min(1).max(2000) });
+export const RejectRecordRequest = z.object({
+  reason: z.string().min(1).max(2000),
+  /** POII_REOPEN_WHEN_ENABLED (ADR-0027): what would have to change for this to be worth looking at again. */
+  reopenWhen: z.string().trim().min(1).max(1000).optional(),
+});
 export const SetStatusRequest = z.object({
   lifecycleStatus: LifecycleStatus,
   observedAt: IsoTime.nullable().optional(),
   observedAtStatus: TimeStatus.optional(),
+  observedAtPrecision: TimePrecision.nullable().optional(),
   note: z.string().max(2000).optional(),
 });
 export const SupersedeRecordRequest = CreateRecordRequest.omit({ supersedesRecordId: true });
@@ -293,6 +306,9 @@ export const RecordSummary = z.object({
   effectiveAtStatus: TimeStatus,
   observedAt: IsoTime.nullable(),
   observedAtStatus: TimeStatus,
+  /** How exact the two times are. Present only when someone said so. */
+  effectiveAtPrecision: TimePrecision.optional(),
+  observedAtPrecision: TimePrecision.optional(),
   supersedesRecordId: Id.nullable(),
   supersededByRecordId: Id.nullable(),
   /** Review state of `supersededByRecordId`: only `confirmed` means this record is replaced; `candidate` means a
@@ -320,6 +336,8 @@ export const RecordDetail = RecordSummary.extend({
   timeConflicts: z.array(TimeConflict).nullable(),
   rejectedAt: IsoTime.nullable(),
   rejectionReason: z.string().nullable(),
+  /** What would make a rejected record worth looking at again. Present only when the person said so. */
+  reopenWhen: z.string().optional(),
   origin: z.record(z.string(), z.unknown()).nullable(),
   evidence: z.array(EvidenceView),
   approvals: z.array(ApprovalView),
@@ -3266,6 +3284,9 @@ export const SharedRecord = z.object({
   effectiveAtStatus: TimeStatus,
   observedAt: IsoTime.nullable(),
   observedAtStatus: TimeStatus,
+  /** How exact the two times are. Present only when someone said so. */
+  effectiveAtPrecision: TimePrecision.optional(),
+  observedAtPrecision: TimePrecision.optional(),
 });
 export type SharedRecord = z.infer<typeof SharedRecord>;
 

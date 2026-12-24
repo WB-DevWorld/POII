@@ -33,6 +33,8 @@ export const RuledOutItem = z.object({
   how: RuledOutHow,
   reason: z.string().nullable(),
   reasonState: RuledOutReasonState,
+  /** `rejected` only: what the person said would make it worth looking at again. Absent when nobody said. */
+  reopenWhen: z.string().optional(),
   /** Null when unknown or withheld. */
   ruledOutAt: IsoTime.nullable(),
   ruledOutByDisplayName: z.string().nullable(),

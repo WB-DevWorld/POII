@@ -84,7 +84,7 @@ const code = (value: string) => `\`${value.replace(/`/g, "'")}\``;
 const quoted = (text: string) => `"${oneLine(text).replace(/"/g, "'")}"`;
 /** Every line becomes a blockquote line: text from sources and records is data, never structure or instructions. */
 const blockquote = (text: string) => text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').map(l => (l ? `> ${l}` : '>')).join('\n');
-const time = (value: string | null, status: string) => (value ? `${value} (${status})` : `none (${status})`);
+const time = (value: string | null, status: string, precision?: string) => (value ? `${value} (${status}${precision ? `, exact to the ${precision}` : ''})` : `none (${status})`);
 
 /** The approval that made the record current: the latest one. */
 function currentApproval(approvals: ApprovalView[]): ApprovalView | null {
@@ -143,7 +143,7 @@ export function renderBody(records: AgentRecordInput[], archived: ReadonlySet<st
     const approval = currentApproval(r.approvals);
     out.push(`- Record ${code(s.id)} · kind: ${s.kind} · lifecycle: ${s.lifecycleStatus}`);
     out.push(`- In plain words: ${kindWord(s.kind)}, confirmed and current; stage: ${stageWord(s.lifecycleStatus)}.`);
-    out.push(`- Effective: ${time(s.effectiveAt, s.effectiveAtStatus)} · observed: ${time(s.observedAt, s.observedAtStatus)}`);
+    out.push(`- Effective: ${time(s.effectiveAt, s.effectiveAtStatus, s.effectiveAtPrecision)} · observed: ${time(s.observedAt, s.observedAtStatus, s.observedAtPrecision)}`);
     out.push(`- Approval: ${approvalText(approval)}`);
     if (approval?.antecedentRecordId) out.push(`- Replaces: record ${code(approval.antecedentRecordId)}`);
     else if (s.supersedesRecordId) out.push(`- Replaces: record ${code(s.supersedesRecordId)}`);

@@ -119,6 +119,17 @@ API field: `effectiveAtStatus, observedAtStatus`
 | Not applicable | `not_applicable` | A time does not make sense for this record. |
 | Sources disagree | `conflicting` | Sources give different times. Each competing value is listed. |
 
+### Times: how exact
+
+API field: `effectiveAtPrecision, observedAtPrecision`
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Only the year | `year` | The month and day are not known. |
+| Year and month | `month` | The day is not known. |
+| The day | `day` | The time of day is not known. |
+| To the minute | `minute` | The whole date and time are known. |
+
 ### Evidence
 
 API field: `evidence role`

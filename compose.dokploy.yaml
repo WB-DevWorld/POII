@@ -143,6 +143,9 @@ services:
       POII_RELATED_RECORDS_ENABLED: ${POII_RELATED_RECORDS_ENABLED:-false}
       # "Was this already ruled out, and why?" for people's programs and connected assistants: needs nothing else.
       POII_RULED_OUT_ENABLED: ${POII_RULED_OUT_ENABLED:-false}
+      # Two optional fields of a record: what would reopen a rejected one, and how exact a time is. They need nothing else.
+      POII_REOPEN_WHEN_ENABLED: ${POII_REOPEN_WHEN_ENABLED:-false}
+      POII_DATE_PRECISION_ENABLED: ${POII_DATE_PRECISION_ENABLED:-false}
       # Team sign-in, administration and the audit log (ADR-0016 amendment). POII_TEAM_SIGNIN_ENABLED needs AccessLobby
       # sign-in on already, and each person admitted to POII at AccessLobby.
       POII_AUDIT_LOG_ENABLED: ${POII_AUDIT_LOG_ENABLED:-false}

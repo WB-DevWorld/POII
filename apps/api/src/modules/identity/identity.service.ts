@@ -37,6 +37,10 @@ export class IdentityService {
   me(ctx: RequestContext): MeResponse {
     requireCapability(ctx.actor, 'read');
     const caps = capabilitiesOf(ctx.actor);
+    const extras = [
+      ...(this.settings.reopenWhenEnabled ? ['reopen_when' as const] : []),
+      ...(this.settings.datePrecisionEnabled ? ['date_precision' as const] : []),
+    ];
     return {
       actor: toActorView(ctx.actor),
       workspace: { id: ctx.workspace.id, name: ctx.workspace.name },
@@ -46,6 +50,8 @@ export class IdentityService {
       role: roleOf(ctx.actor),
       // ADR-0015 §13 and ADR-0026 §5: manage_connectors is offered only while the connector or saving chats is on.
       allowed: allCapabilities.filter(c => caps[c] && (c !== 'manage_connectors' || this.settings.connector !== null || this.settings.capture !== null)),
+      // ADR-0027: absent while both are off, so nothing changes for anyone.
+      ...(extras.length ? { recordExtras: extras } : {}),
     };
   }
 

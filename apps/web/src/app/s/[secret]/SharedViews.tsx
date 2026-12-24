@@ -114,11 +114,11 @@ export function SharedStoryView({ item }: { item: Story }) {
         </div>
         <div>
           <dt>In effect from</dt>
-          <dd><TimeValue value={record.effectiveAt} status={record.effectiveAtStatus} conflicts={record.timeConflicts} /></dd>
+          <dd><TimeValue value={record.effectiveAt} status={record.effectiveAtStatus} precision={record.effectiveAtPrecision} conflicts={record.timeConflicts} /></dd>
         </div>
         <div>
           <dt>Last seen to hold</dt>
-          <dd><TimeValue value={record.observedAt} status={record.observedAtStatus} conflicts={record.timeConflicts} /></dd>
+          <dd><TimeValue value={record.observedAt} status={record.observedAtStatus} precision={record.observedAtPrecision} conflicts={record.timeConflicts} /></dd>
         </div>
         <div>
           <dt>Recorded</dt>

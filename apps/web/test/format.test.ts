@@ -99,6 +99,12 @@ test('formatTime renders UTC regardless of the server time zone', () => {
   assert.equal(formatTime('not a date'), 'not a date');
 });
 
+test('describeTime shows a known time only as far as it is known (ADR-0027)', () => {
+  const shown = (precision: string | null) => describeTime('1984-03-04T16:02:00Z', 'known', null, precision).text;
+  assert.deepEqual(['year', 'month', 'day', 'minute', null].map(shown), ['1984', '1984-03', '1984-03-04', '1984-03-04 16:02 UTC', '1984-03-04 16:02 UTC']);
+  assert.equal(describeTime(null, 'unknown', null, 'year').text, 'not known');
+});
+
 test('describeTime keeps unknown, not applicable and conflicting explicit', () => {
   assert.deepEqual(describeTime('2026-03-04T16:02:00Z', 'known'), { text: '2026-03-04 16:02 UTC', tone: 'known', conflicts: [] });
   assert.equal(describeTime(null, 'unknown').text, 'not known');

@@ -25,6 +25,7 @@ import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
 import { linkingOf, linkingQuery } from '@/lib/links';
 import { markedText } from '@/components/MarkedText';
+import { ReopenWhen } from '@/components/ReopenWhen';
 import { meTry } from '@/lib/me';
 import { ASK_PINNED_MAX, askHref } from '@/lib/ai-ask';
 import { SuggestionList } from '@/components/Suggestions';
@@ -480,6 +481,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         content={text}
         actors={detailsActors}
         supersedable={replaceable}
+        askPrecision={me.ok && (me.data.recordExtras?.includes('date_precision') ?? false)}
         initialSpan={placed && !placed.near ? placed.span : null}
         preId="reading-text"
         draft={draftSpec(person, 'source-record', [view.source.id], `source:${view.source.id}`, neverSendSource)}
@@ -1346,6 +1348,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                       {back(selected.evidenceId)}
                       <label htmlFor="mark-reject-reason">Why it is rejected</label>
                       <input id="mark-reject-reason" name="reason" required maxLength={2000} />
+                      {me.ok && me.data.recordExtras?.includes('reopen_when') ? <ReopenWhen id="mark-reject-reopen" /> : null}
                       <SubmitButton className="secondary">Reject</SubmitButton>
                     </DraftForm>
                     <p className="hint">It is kept for history with your reason, and cannot be confirmed afterwards.</p>

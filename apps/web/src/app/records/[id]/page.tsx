@@ -17,6 +17,7 @@ import { PageNotice } from '@/components/PageNotice';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { ReopenWhen } from '@/components/ReopenWhen';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
 import { meTry } from '@/lib/me';
 import { apiTry, query, type Result } from '@/lib/api';
@@ -107,6 +108,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const knownBy: Result<RecordKnownBy> | null = page.knownBy && !('problem' in page.knownBy) ? { ok: true, data: page.knownBy } : null;
   const known = knownBy?.ok ? knownBy.data : null;
   const canConfirm = me.ok ? me.data.capabilities.canConfirm : true;
+  const extras = me.ok ? me.data.recordExtras ?? [] : [];
   const canDelete = me.ok ? me.data.capabilities.canDelete : true;
   const isCandidate = record.reviewState === 'candidate';
   const isConfirmed = record.reviewState === 'confirmed';
@@ -179,6 +181,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <p className="notice danger" role="status">
           Rejected {formatTime(record.rejectedAt)}
           {record.rejectionReason ? `: ${record.rejectionReason}` : ''}
+          {record.reopenWhen ? <><br /><span data-testid="reopen-when">Worth looking at again if: {record.reopenWhen}</span></> : null}
         </p>
       ) : null}
       {isCandidate && canConfirm ? (
@@ -231,6 +234,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                 <input type="hidden" name="recordId" value={record.id} />
                 <label htmlFor="reject-reason">Reason</label>
                 <input id="reject-reason" name="reason" required maxLength={2000} />
+                {extras.includes('reopen_when') ? <ReopenWhen id="reject-reopen" /> : null}
                 <SubmitButton className="secondary">Reject</SubmitButton>
               </DraftForm>
             </div>
@@ -362,13 +366,13 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <div>
           <dt>True from (effective)</dt>
           <dd data-testid="time-effective">
-            <TimeValue value={record.effectiveAt} status={record.effectiveAtStatus} conflicts={conflictsFor('effective', conflicts)} sources={timeSources} />
+            <TimeValue value={record.effectiveAt} status={record.effectiveAtStatus} precision={record.effectiveAtPrecision} conflicts={conflictsFor('effective', conflicts)} sources={timeSources} />
           </dd>
         </div>
         <div>
           <dt>Seen in practice (observed)</dt>
           <dd data-testid="time-observed">
-            <TimeValue value={record.observedAt} status={record.observedAtStatus} conflicts={conflictsFor('observed', conflicts)} sources={timeSources} />
+            <TimeValue value={record.observedAt} status={record.observedAtStatus} precision={record.observedAtPrecision} conflicts={conflictsFor('observed', conflicts)} sources={timeSources} />
           </dd>
         </div>
       </dl>
@@ -522,11 +526,11 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                     <option key={s} value={s}>{labelOf(lifecycleStatusTerms, s)}</option>
                   ))}
                 </select>
-                <TimeInputs field="effective" idPrefix="edit" status={record.effectiveAtStatus} value={record.effectiveAt} conflicts={conflicts} sources={timeSources} />
-                <TimeInputs field="observed" idPrefix="edit" status={record.observedAtStatus} value={record.observedAt} conflicts={conflicts} sources={timeSources} />
+                <TimeInputs field="effective" idPrefix="edit" status={record.effectiveAtStatus} value={record.effectiveAt} conflicts={conflicts} sources={timeSources} askPrecision={extras.includes('date_precision')} precision={record.effectiveAtPrecision} />
+                <TimeInputs field="observed" idPrefix="edit" status={record.observedAtStatus} value={record.observedAt} conflicts={conflicts} sources={timeSources} askPrecision={extras.includes('date_precision')} precision={record.observedAtPrecision} />
               </>
             ) : (
-              <RecordFields idPrefix="edit" actors={actors.ok ? actors.data : []} defaults={{ ...record, timeConflicts: conflicts }} conflictSources={timeSources} />
+              <RecordFields idPrefix="edit" actors={actors.ok ? actors.data : []} defaults={{ ...record, timeConflicts: conflicts }} conflictSources={timeSources} askPrecision={extras.includes('date_precision')} />
             )}
             <label htmlFor="edit-note">Change note (optional)</label>
             <input id="edit-note" name="note" maxLength={2000} />

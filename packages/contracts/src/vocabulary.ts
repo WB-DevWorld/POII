@@ -9,6 +9,8 @@ export const reviewStates = ['candidate', 'confirmed', 'rejected'] as const;
 export const lifecycleStatuses = ['proposed', 'decided', 'implemented', 'observed', 'unknown'] as const;
 export const statedRoles = ['owner', 'assistant', 'third_party', 'unknown'] as const;
 export const statementModes = ['quoted', 'pasted', 'paraphrased', 'ai_extracted'] as const;
+/** How exact a known time is, when the person said so. Not said is not the same as exact, and stays absent. */
+export const timePrecisions = ['year', 'month', 'day', 'minute'] as const;
 export const timeStatuses = ['known', 'unknown', 'not_applicable', 'conflicting'] as const;
 export const actorKinds = ['person', 'ai_assistant', 'agent_token', 'system'] as const;
 export const authorities = ['owner', 'delegated'] as const;
@@ -20,6 +22,8 @@ export const ReviewState = z.enum(reviewStates);
 export const LifecycleStatus = z.enum(lifecycleStatuses);
 export const StatedRole = z.enum(statedRoles);
 export const StatementMode = z.enum(statementModes);
+export const TimePrecision = z.enum(timePrecisions);
+export type TimePrecision = z.infer<typeof TimePrecision>;
 export const TimeStatus = z.enum(timeStatuses);
 export const ActorKind = z.enum(actorKinds);
 export const Authority = z.enum(authorities);

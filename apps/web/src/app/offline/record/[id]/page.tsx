@@ -73,11 +73,11 @@ export default async function RecordCopyPage({ params }: { params: Promise<{ id:
         </div>
         <div>
           <dt>In effect from</dt>
-          <dd><TimeValue value={record.effectiveAt} status={record.effectiveAtStatus} /></dd>
+          <dd><TimeValue value={record.effectiveAt} status={record.effectiveAtStatus} precision={record.effectiveAtPrecision} /></dd>
         </div>
         <div>
           <dt>Last seen to hold</dt>
-          <dd><TimeValue value={record.observedAt} status={record.observedAtStatus} /></dd>
+          <dd><TimeValue value={record.observedAt} status={record.observedAtStatus} precision={record.observedAtPrecision} /></dd>
         </div>
         <div>
           <dt>Recorded</dt>

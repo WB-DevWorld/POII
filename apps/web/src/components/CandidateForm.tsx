@@ -23,6 +23,8 @@ type Props = {
   preId?: string;
   /** Typed drafts (app/offline/DraftForm.tsx): the title and text stay on the device until they can be sent. */
   draft?: DraftSpec;
+  /** Ask how exact each time is (`recordExtras` of GET /v1/me, ADR-0027). */
+  askPrecision?: boolean;
 };
 
 type KeptSpan = Span & { role: EvidenceRoleValue };
@@ -32,7 +34,7 @@ type KeptSpan = Span & { role: EvidenceRoleValue };
  * follow. A candidate can cite several passages of this source: keep a span, then select the next one. Without
  * JavaScript the offset inputs can be typed by hand and the form still submits (with one span).
  */
-export function CandidateForm({ action, sourceId, sourceTitle, revisionId, content, actors, supersedable, initialSpan, preId, draft }: Props) {
+export function CandidateForm({ action, sourceId, sourceTitle, revisionId, content, actors, supersedable, initialSpan, preId, draft, askPrecision }: Props) {
   const [title, setTitle] = useState(initialSpan ? titleFromExcerpt(content.slice(initialSpan.start, initialSpan.end)) : '');
   const [kept, setKept] = useState<KeptSpan[]>([]);
   const selection = useSpanSelection({
@@ -106,6 +108,7 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
         onTitleChange={setTitle}
         // A new candidate cites this source, so this is the one source a competing time value can name here.
         conflictSources={[{ id: sourceId, title: sourceTitle }]}
+        askPrecision={askPrecision}
       />
       {supersedable.length ? (
         <>

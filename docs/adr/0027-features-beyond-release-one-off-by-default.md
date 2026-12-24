@@ -31,6 +31,8 @@ Status: proposed · 2026-12-23 · Applies the owner's decision of 2026-12-23 (re
 | Feature | Settings (off by default) | Needs from the owner to switch on |
 | --- | --- | --- |
 | "Was this already ruled out, and why?" for connected assistants and programs: rejected records and replaced decisions, with the reason a person gave | `POII_RULED_OUT_ENABLED` | Nothing |
+| What would reopen it: a rejection may also say what would make the record worth looking at again. "Already ruled out?" gives it too | `POII_REOPEN_WHEN_ENABLED` | Nothing |
+| How exact a time is: year, month, day or minute. It cannot be added later, because nobody will remember which dates were rough | `POII_DATE_PRECISION_ENABLED` | Nothing |
 
 Every setting above is passed to the API service only, in `compose.dokploy.yaml`, and `infra/scripts/check_compose.py` fails if a switch is missing, on by default, or given to another service. Design details are in each feature's own ADR or amendment (team sign-in: an amendment to ADR-0016).
 
