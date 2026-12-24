@@ -3650,6 +3650,12 @@ export const SharedEvidence = z.object({
   available: z.boolean(),
   startLine: z.number().int().positive(),
   endLine: z.number().int().positive(),
+  /**
+   * ADR-0025 §3, §7: in a file that is not text, where the passage lies (page, sheet and cells, slide or its notes,
+   * paragraph under its heading), as its locator names it; absent for a text source. Shown only with the passage: a
+   * never-send source's evidence is left out with it unless the link includes never-send material.
+   */
+  place: Place.optional(),
   excerpt: z.string(),
 });
 export type SharedEvidence = z.infer<typeof SharedEvidence>;
@@ -3667,6 +3673,8 @@ export const SharedMark = z.object({
   spans: z.array(z.object({
     startChar: z.number().int().nonnegative(),
     endChar: z.number().int().nonnegative(),
+    /** ADR-0025 §3, §7: in a file that is not text, where the passage lies, as its locator names it; absent for a text source. */
+    place: Place.optional(),
     anchorResult: AnchorResult,
     role: EvidenceRole,
   })),
