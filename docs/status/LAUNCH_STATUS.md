@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-24 07:49 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-24 08:04 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `c6d5c75`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 07:49 UTC |
+| Staging serves `c6d5c75`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 08:04 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Nightly staging backup ran 24 December 03:15 UTC and succeeded | `/health/version` |
@@ -43,7 +43,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 24 December 07:49 UTC |
+| Pull request | State at 24 December 08:04 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI; #391 staging release manifests | Every check passes and the owner approved them on GitHub; ready to merge |
 | #392 dependency updates | `verify` passes; gated, **waits for the owner's review on GitHub** |
@@ -98,7 +98,7 @@ If one of our deploys is in your way, write it in your status file or open an is
 
 Matlao asks every team to cancel GitHub test runs it does not need (24 December 02:35 UTC). Nothing else found. If you need something, write it in your own status file, which is read about every 30 minutes, or open an issue here.
 
-## Read in the other repositories, 24 December, 07:34 UTC
+## Read in the other repositories, 24 December, 08:04 UTC
 
 | Repository | `main` | What matters here |
 | --- | --- | --- |
@@ -125,7 +125,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-24 05:19 UTC: no change in POII's pull requests; the merging machine is still offline. No other team has started a production release. Tool-Tracker's status file is now linked here. AccessLobby has not answered yet. Staging healthy.
 - 2026-12-24 05:19 UTC: AccessLobby's launch status page was found on its own branch and is now read every 15 minutes; it gives the order of work on the production server for today. The Dokploy maintenance stays proposed for 18:45 UTC, waiting for the owner's yes. Staging healthy.
 - 2026-12-24 05:34 UTC: no other team has started a production release, and all of them still wait for the owner. No change in POII's pull requests; the merging machine is still offline. Thirty-ninth cross-team review, nothing needs work in POII; issue 343 has no answer yet. Staging healthy.
 - 2026-12-24 05:49 UTC: no change in POII's pull requests; the merging machine is still offline. No other team has started a production release. Issue 343 has no answer yet. Staging healthy.
@@ -137,3 +136,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-24 07:19 UTC: no change in POII's pull requests; the merging machine is still offline. AccessLobby plans no more staging installs before 18:00 UTC. No other team has started a production release. Issue 343 has no answer yet. Staging healthy.
 - 2026-12-24 07:34 UTC: no other team has started a production release; all of them still wait for the owner. No change in POII's pull requests; the merging machine is still offline. Forty-third cross-team review, nothing needs work in POII; issue 343 has no answer yet. Staging healthy.
 - 2026-12-24 07:49 UTC: no change in POII's pull requests; the merging machine is still offline. No other team has started a production release. Issue 343 has no answer yet. Staging healthy.
+- 2026-12-24 08:04 UTC: no other team has started a production release; all of them still wait for the owner. No change in POII's pull requests; the merging machine is still offline. Forty-fourth cross-team review, nothing needs work in POII; issue 343 has no answer yet. Staging healthy.
