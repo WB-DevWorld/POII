@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  FileBroughtIn, Locator, OrganisePendingQuery, OrganiseRunRequest, Place, ReadingPart, RecordKind, StatementMode, filePartKinds,
-  filePartStates, fileReadReasons, fileReadStates, placeKinds, statedRoles,
+  FileBroughtIn, FileReadAgain, FilesReadAgain, Locator, MAX_READ_AGAIN_LISTED, OrganisePendingQuery, OrganiseRunRequest, Place,
+  READ_AGAIN_JOB, READ_ALL_AGAIN_JOB, ReadAgainOutcome, ReadingPart, RecordKind, StatementMode, filePartKinds, filePartStates,
+  fileReadReasons, fileReadStates, placeKinds, statedRoles,
 } from '../src/index.js';
 
 test('vocabulary keeps attribution separate from approval', () => {
@@ -98,4 +99,21 @@ test('ADR-0025 §4: a reading view may carry the parts of a file; each part is w
   ]) {
     assert.equal(ReadingPart.safeParse(bad).success, false, JSON.stringify(bad));
   }
+});
+
+test('ADR-0025 §5: reading a file again names what it did, and the owner\'s run lists what changed', () => {
+  assert.deepEqual([...ReadAgainOutcome.options], ['unchanged', 'revision_added', 'not_stored', 'source_changed']);
+  assert.deepEqual([READ_AGAIN_JOB, READ_ALL_AGAIN_JOB], ['source.read_again', 'source.read_all_again']);
+  const id = '019277a0-0000-7000-8000-000000000000';
+  const unchanged = {
+    sourceId: id, readRevisionId: id, outcome: 'unchanged', revisionId: null, textMadeBy: { name: 'poii.pdf-text', version: 1 },
+    reading: { state: 'read', reason: null }, code: null,
+  };
+  assert.deepEqual(FileReadAgain.parse(unchanged), unchanged);
+  const added = { ...unchanged, outcome: 'revision_added', revisionId: id, reanchored: { exact: 1, moved: 0, lost: 2 } };
+  assert.deepEqual(FileReadAgain.parse(added), added);
+  assert.equal(FileReadAgain.safeParse({ ...unchanged, outcome: 'read_again' }).success, false);
+  const run = { files: 2, unchanged: 1, revisionsAdded: 1, notStored: 0, sourceChanged: 0, changed: [added], more: false };
+  assert.deepEqual(FilesReadAgain.parse(run), run);
+  assert.equal(FilesReadAgain.safeParse({ ...run, changed: Array(MAX_READ_AGAIN_LISTED + 1).fill(added) }).success, false);
 });

@@ -4,6 +4,7 @@ import type {
   ReadingPart, ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionOriginal, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
+import type { FileReadAgain, ReadAgainOutcome } from '@poii/contracts'; // ADR-0025 §5
 import { endSourceConsents } from '../../ai/consent.js';
 import { assertSourceReadableByAi, recordsForAi, splitsSurrogatePair } from '../../ai/disclosure.js';
 import { forgetResultsOfSource } from '../../ai/result-cache.js';
@@ -23,6 +24,7 @@ import {
 import type { Exec, SourceRow } from '../../db/types.js';
 import { computeLocator, DELETED_EXCERPT, reanchor } from '../../domain/locator.js';
 import { normalisedSha256 } from '../../domain/normalise.js';
+import { crossesSheets, placeOf, type MapPart } from '../../domain/place.js'; // ADR-0025 §3
 import { readingLayout } from '../../domain/reading-layout.js';
 import { countLines } from '../../domain/text.js';
 import type { Extraction, ExtractorInfo } from '../../file-reading/extractor.js'; // ADR-0025
@@ -131,6 +133,77 @@ async function lockChat(tx: Exec, workspaceId: string, sourceId: string) {
 
 function assertStorableText(content: string) {
   if (content.includes('\u0000')) throw badRequest('invalid_content', 'Content may not contain NUL characters');
+}
+
+/** ADR-0025 §2: a file revision's held original, as its columns name it. */
+interface FileOriginal {
+  storageKey: string;
+  sha256: string;
+  byteLength: number;
+  mediaType: string;
+  /** Where the bytes came from (`{ uploadId, uploadSha256 }` for a file brought in). Ids and hashes only. */
+  from: Record<string, unknown>;
+  /** The name the file arrived under; data, never instructions. */
+  fileName: string | null;
+}
+
+/** ADR-0025 §2: the columns of a file's revision: its text layer, its original and how the text was made from it. */
+function fileRevisionValues(
+  ctx: RequestContext, ids: { sourceId: string; revisionId: string; revisionNo: number }, note: string | null, original: FileOriginal,
+  extractor: ExtractorInfo, ex: Extraction,
+) {
+  const text = ex.text;
+  const libraries = { ...extractor.libraries };
+  const leftOut = Object.fromEntries(Object.entries(ex.leftOut).filter(([, n]) => typeof n === 'number' && n > 0));
+  return {
+    id: ids.revisionId, sourceId: ids.sourceId, revisionNo: ids.revisionNo, contentText: text, contentSha256: sha256Hex(text),
+    byteLength: Buffer.byteLength(text, 'utf8'), lineCount: countLines(text), storageKey: original.storageKey, note,
+    createdByActorId: ctx.actor.id, normalisedSha256: normalisedSha256(text),
+    originalSha256: original.sha256, originalByteLength: original.byteLength, originalMediaType: original.mediaType, originalFrom: original.from,
+    textMadeBy: extractor.name, textMadeByVersion: extractor.version, textMadeWith: Object.keys(libraries).length ? libraries : null,
+    readState: ex.state, readReason: ex.reason, readLimit: ex.reason === 'too_large' ? ex.limit : null,
+    readLeftOut: Object.keys(leftOut).length ? leftOut : null, originalFileName: original.fileName ? original.fileName.slice(0, 500) || null : null,
+  };
+}
+
+/** ADR-0025 §3: writes a file revision's map, once, with its revision. */
+async function writeFileParts(tx: Exec, ctx: RequestContext, revisionId: string, parts: Extraction['parts']): Promise<void> {
+  const rows = parts.map((p, ordinal) => ({
+    id: newId(), workspaceId: ctx.workspace.id, revisionId, ordinal, kind: p.kind, number: p.number, name: p.name, level: p.level,
+    hidden: p.hidden, startChar: p.start, endChar: p.end, state: p.state, lineRuns: p.lineRuns ? p.lineRuns.map(r => [...r] as [number, number, number]) : null,
+    createdByActorId: ctx.actor.id,
+  }));
+  for (let i = 0; i < rows.length; i += 500) await tx.insert(sourceRevisionPart).values(rows.slice(i, i + 500));
+}
+
+/** ADR-0025 §3: a reading's map, as a place is worked out from it. */
+function mapOfParts(parts: Extraction['parts']): MapPart[] {
+  return parts.map(p => ({ kind: p.kind, number: p.number, name: p.name, startChar: p.start, endChar: p.end, state: p.state, lineRuns: p.lineRuns }));
+}
+
+/** ADR-0025 §7: what an audit event says about a file: hashes, sizes, type and state; never its name or its text. */
+function fileAuditOf(original: Pick<FileOriginal, 'sha256' | 'byteLength' | 'mediaType'>, extractor: ExtractorInfo, ex: Extraction) {
+  return {
+    originalSha256: original.sha256, originalByteLength: original.byteLength, mediaType: original.mediaType,
+    readState: ex.state, readReason: ex.reason, textMadeBy: extractor.name, textMadeByVersion: extractor.version, parts: ex.parts.length,
+  };
+}
+
+/** ADR-0025 §5: one row of a map, compared field by field (the map a reading gives against the one a revision holds). */
+const partKey = (p: { kind: string; number: number; name: string | null; level: number | null; hidden: boolean; start: number; end: number; state: string; lineRuns: ReadonlyArray<readonly number[]> | null }) =>
+  JSON.stringify([p.kind, p.number, p.name, p.level, p.hidden, p.start, p.end, p.state, p.lineRuns]);
+
+/** ADR-0025 §5: reading a file's original again, as the read-again job hands it over to be stored. */
+export interface ReadAgain {
+  sourceId: string;
+  /** The revision whose original was read; only that revision, still the current one, is compared and followed. */
+  readRevisionId: string;
+  /** The original's type as recognised this time (the extractor's answer stands over the first bytes'). */
+  mediaType: string;
+  extractor: ExtractorInfo;
+  extraction: Extraction;
+  /** The owner's run over every file this reading belongs to; null for one file. */
+  runJobId: string | null;
 }
 
 @Injectable()
@@ -566,7 +639,15 @@ export class SourcesService {
     }
   }
 
-  private async reanchorEvidence(tx: Exec, ctx: RequestContext, sourceId: string, revisionId: string, revisionNo: number, newText: string) {
+  /**
+   * Re-anchors every evidence locator on this source to a new revision (ADR-0005): `exact`, `moved` or `lost`, never
+   * silently re-pointed; a lost span keeps its old revision and offsets. ADR-0025 §3: for a file, `map` is the new
+   * revision's map and a re-anchored locator's `place` is worked out from it again, like its lines (a text revision has
+   * no map, and its locators no place). A span that would run from one sheet into another is lost: no passage may.
+   */
+  private async reanchorEvidence(
+    tx: Exec, ctx: RequestContext, sourceId: string, revisionId: string, revisionNo: number, newText: string, map: readonly MapPart[] | null = null,
+  ) {
     const counts = { exact: 0, moved: 0, lost: 0 };
     const evidence = await tx.select().from(recordEvidence).where(eq(recordEvidence.sourceId, sourceId));
     const texts = new Map<string, string>();
@@ -579,14 +660,17 @@ export class SourcesService {
         texts.set(e.revisionId, oldText);
       }
       const locator = e.locator as unknown as Locator;
-      const outcome = reanchor(oldText, locator.startChar, locator.endChar, newText);
+      const found = reanchor(oldText, locator.startChar, locator.endChar, newText);
+      const outcome = found.result !== 'lost' && map && crossesSheets(map, found.startChar!, found.endChar!) ? { result: 'lost' as const } : found;
       counts[outcome.result]++;
       if (outcome.result === 'lost') {
         if (e.anchorResult === 'lost') continue;
-        // Never silently re-pointed: a lost span keeps its old revision and offsets.
+        // Never silently re-pointed: a lost span keeps its old revision and offsets (and its place).
         await tx.update(recordEvidence).set({ anchorResult: 'lost' }).where(eq(recordEvidence.id, e.id));
       } else {
         const next = computeLocator(newText, revisionId, outcome.startChar!, outcome.endChar!);
+        const place = map ? placeOf(map, newText, next.startChar, next.endChar) : null;
+        if (place) next.place = place;
         await tx.update(recordEvidence).set({ revisionId, locator: next, anchorResult: outcome.result }).where(eq(recordEvidence.id, e.id));
       }
       const notes = changedRecords.get(e.recordId) ?? [];
@@ -827,33 +911,16 @@ export class SourcesService {
     assertStorableText(text);
     const sha = sha256Hex(text);
     const textBytes = Buffer.byteLength(text, 'utf8');
-    const libraries = { ...input.extractor.libraries };
-    const leftOut = Object.fromEntries(Object.entries(ex.leftOut).filter(([, n]) => typeof n === 'number' && n > 0));
-    const revisionColumns = (sourceId: string, revisionId: string, revisionNo: number) => ({
-      id: revisionId, sourceId, revisionNo, contentText: text, contentSha256: sha, byteLength: textBytes, lineCount: countLines(text),
-      storageKey: input.original.storageKey, note: input.note ?? null, createdByActorId: ctx.actor.id, normalisedSha256: normalisedSha256(text),
-      originalSha256: input.originalSha256, originalByteLength: input.originalByteLength, originalMediaType: input.original.mediaType,
-      originalFrom: { uploadId: input.uploadId, uploadSha256: input.originalSha256 },
-      textMadeBy: input.extractor.name, textMadeByVersion: input.extractor.version,
-      textMadeWith: Object.keys(libraries).length ? libraries : null,
-      readState: ex.state, readReason: ex.reason, readLimit: ex.reason === 'too_large' ? ex.limit : null,
-      readLeftOut: Object.keys(leftOut).length ? leftOut : null, originalFileName: input.fileName.slice(0, 500) || null,
-    });
-    const writeParts = async (tx: Exec, revisionId: string) => {
-      const rows = ex.parts.map((p, ordinal) => ({
-        id: newId(), workspaceId: ctx.workspace.id, revisionId, ordinal, kind: p.kind, number: p.number, name: p.name, level: p.level,
-        hidden: p.hidden, startChar: p.start, endChar: p.end, state: p.state, lineRuns: p.lineRuns ? p.lineRuns.map(r => [...r] as [number, number, number]) : null,
-        createdByActorId: ctx.actor.id,
-      }));
-      for (let i = 0; i < rows.length; i += 500) await tx.insert(sourceRevisionPart).values(rows.slice(i, i + 500));
+    const original: FileOriginal = {
+      storageKey: input.original.storageKey, sha256: input.originalSha256, byteLength: input.originalByteLength, mediaType: input.original.mediaType,
+      from: { uploadId: input.uploadId, uploadSha256: input.originalSha256 }, fileName: input.fileName,
     };
+    const revisionColumns = (sourceId: string, revisionId: string, revisionNo: number) =>
+      fileRevisionValues(ctx, { sourceId, revisionId, revisionNo }, input.note ?? null, original, input.extractor, ex);
+    const writeParts = (tx: Exec, revisionId: string) => writeFileParts(tx, ctx, revisionId, ex.parts);
+    const fileAudit = fileAuditOf(original, input.extractor, ex);
     // Its passages are cut by the same map, as the reading view lays it out (domain/reading-layout.ts).
     const mapParts = ex.parts.map(p => ({ kind: p.kind, level: p.level, startChar: p.start, endChar: p.end, state: p.state, lineRuns: p.lineRuns }));
-    const fileAudit = {
-      originalSha256: input.originalSha256, originalByteLength: input.originalByteLength, mediaType: input.original.mediaType,
-      readState: ex.state, readReason: ex.reason, textMadeBy: input.extractor.name, textMadeByVersion: input.extractor.version,
-      parts: ex.parts.length,
-    };
     const result = await this.db.orm.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.sources:${ctx.workspace.id}`}))`);
       const again = await this.arrivedAgain(tx, ctx, input);
@@ -902,7 +969,7 @@ export class SourcesService {
       await tx.insert(sourceArrival).values(this.fileArrivalRow(ctx, src, revisionId, 'revision_added', input, false));
       // The source's type is its current original's (ADR-0025 §2).
       if (src.mediaType !== input.original.mediaType) await tx.update(source).set({ mediaType: input.original.mediaType }).where(eq(source.id, src.id));
-      const reanchored = await this.reanchorEvidence(tx, ctx, src.id, inserted.id, inserted.revisionNo, text);
+      const reanchored = await this.reanchorEvidence(tx, ctx, src.id, inserted.id, inserted.revisionNo, text, mapOfParts(ex.parts));
       await audit(tx, ctx, 'source.revision_added', 'source', src.id, { revisionId, revisionNo: inserted.revisionNo, contentSha256: sha, reanchored, file: fileAudit });
       return {
         sourceId: src.id, mediaType: input.original.mediaType, revisionId, outcome: 'revision_added' as const, deduplicated: false, neverSendTightened: false,
@@ -912,6 +979,86 @@ export class SourcesService {
     if ('row' in result && result.row) await this.afterCreated(ctx, result.row);
     const { row: _row, ...stored } = result as StoredFile & { row?: SourceRow };
     return stored;
+  }
+
+  /**
+   * ADR-0025 §5, "Read again": what reading a file's original again gave, against the revision it was read from, which
+   * must still be the source's current revision (otherwise `source_changed`, nothing stored). In one transaction with
+   * its audit event (`source.read_again`, every outcome; hashes, sizes, codes and versions, never the file's name or text):
+   * - the same text and the same map: `unchanged`, nothing created (the event says which extractor and version checked it);
+   * - a reading with no text where the current revision holds some (stopped, too large, damaged …): `not_stored`, with the
+   *   reason as its code, so a reading that stopped never takes a file's text and marks away;
+   * - text that another revision of the source already has: `not_stored`, `revision_content_exists` (one source holds one
+   *   revision per text until source_revision_hash_unique is dropped by its contract migration, ADR-0003);
+   * - otherwise a new revision of the same source, made from the same original (the same stored object, the same
+   *   `original_from` and file name), with its map, passages and never-send flags, and its evidence re-anchored with
+   *   `place` worked out from its map: `revision_added`. No arrival: nothing arrived; the same bytes were read again.
+   */
+  async storeReadAgain(ctx: RequestContext, input: ReadAgain): Promise<FileReadAgain> {
+    requireCapability(ctx.actor, 'propose');
+    const ex = input.extraction;
+    assertStorableText(ex.text);
+    const sha = sha256Hex(ex.text);
+    const reading = { state: ex.state, reason: ex.reason };
+    const textMadeBy = { name: input.extractor.name, version: input.extractor.version };
+    const answer = (outcome: ReadAgainOutcome, extra: Partial<FileReadAgain> = {}): FileReadAgain => ({
+      sourceId: input.sourceId, readRevisionId: input.readRevisionId, outcome, revisionId: null,
+      textMadeBy: outcome === 'source_changed' ? null : textMadeBy, reading: outcome === 'source_changed' ? null : reading, code: null, ...extra,
+    });
+    return this.db.orm.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.sources:${ctx.workspace.id}`}))`);
+      const src = (await tx.select().from(source)
+        .where(and(eq(source.id, input.sourceId), eq(source.workspaceId, ctx.workspace.id))).for('update'))[0];
+      const revisions = src ? await revisionsOf(tx, src.id) : [];
+      const current = revisions[revisions.length - 1];
+      const recorded = async (result: FileReadAgain, more: Record<string, unknown> = {}) => {
+        await audit(tx, ctx, 'source.read_again', 'source', input.sourceId, {
+          outcome: result.outcome, readRevisionId: input.readRevisionId, ...(result.code ? { code: result.code } : {}),
+          ...(input.runJobId ? { runJobId: input.runJobId } : {}), ...more,
+        });
+        return result;
+      };
+      if (!src || src.kind === 'chat' || !current || current.id !== input.readRevisionId || current.readState === null || current.originalSha256 === null) {
+        return recorded(answer('source_changed'));
+      }
+      const original: FileOriginal = {
+        storageKey: current.storageKey!, sha256: current.originalSha256, byteLength: current.originalByteLength!, mediaType: input.mediaType,
+        from: { ...((await tx.select({ from: sourceRevision.originalFrom }).from(sourceRevision).where(eq(sourceRevision.id, current.id)))[0]?.from ?? {}) },
+        fileName: current.originalFileName ?? null,
+      };
+      // What checked it: this reading's extractor and version, and the revision's own, so the event says both.
+      const checked = {
+        ...fileAuditOf(original, input.extractor, ex),
+        libraries: { ...input.extractor.libraries },
+        revisionTextMadeBy: current.textMadeBy, revisionTextMadeByVersion: current.textMadeByVersion,
+        revisionReadState: current.readState, revisionReadReason: current.readReason,
+      };
+      const held = await tx.select().from(sourceRevisionPart).where(eq(sourceRevisionPart.revisionId, current.id)).orderBy(asc(sourceRevisionPart.ordinal));
+      const sameMap = held.length === ex.parts.length
+        && held.every((p, i) => partKey({ ...p, start: p.startChar, end: p.endChar }) === partKey(ex.parts[i]!));
+      if (sha === current.contentSha256 && sameMap) return recorded(answer('unchanged'), { file: checked });
+      if (ex.state === 'not_read' && current.readState !== 'not_read') {
+        return recorded(answer('not_stored', { code: ex.reason }), { file: checked });
+      }
+      const sameText = revisions.find(r => r.contentSha256 === sha);
+      if (sameText) {
+        return recorded(answer('not_stored', { code: 'revision_content_exists' }), { file: checked, sameTextRevisionId: sameText.id });
+      }
+      const revisionId = newId();
+      const revisionNo = current.revisionNo + 1;
+      await tx.insert(sourceRevision).values(fileRevisionValues(ctx, { sourceId: src.id, revisionId, revisionNo }, null, original, input.extractor, ex));
+      await writeFileParts(tx, ctx, revisionId, ex.parts);
+      // Its passages are cut by its map, as when it was brought in (domain/reading-layout.ts, ADR-0025 §4, §6).
+      await writePassages(tx, {
+        id: revisionId, sourceId: src.id, workspaceId: ctx.workspace.id, contentText: ex.text, origin: src.origin, title: src.title, createdByActorId: ctx.actor.id,
+        parts: ex.parts.map(p => ({ kind: p.kind, level: p.level, startChar: p.start, endChar: p.end, state: p.state, lineRuns: p.lineRuns })),
+      });
+      if (!src.aiAllowed) await keepNeverSendFlags(tx, { sourceIds: [src.id] });
+      // The source's type is its current original's (ADR-0025 §2): an extractor may recognise the same bytes better.
+      if (src.mediaType !== input.mediaType) await tx.update(source).set({ mediaType: input.mediaType }).where(eq(source.id, src.id));
+      const reanchored = await this.reanchorEvidence(tx, ctx, src.id, revisionId, revisionNo, ex.text, mapOfParts(ex.parts));
+      return recorded(answer('revision_added', { revisionId, reanchored }), { revisionId, revisionNo, contentSha256: sha, reanchored, file: checked });
+    });
   }
 
   /** Records citing this source, including through evidence that became unavailable when it was deleted. */
