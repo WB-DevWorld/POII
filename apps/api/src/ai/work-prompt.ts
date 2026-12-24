@@ -157,16 +157,51 @@ export const wrapRead = (key: string, hex: string, text: string): string => `<<<
 /** A page of a list (titles are data too), between markers of its own. */
 export const wrapList = (hex: string, text: string): string => `<<<POII-LIST ${hex}>>>\n${text}\n<<<END POII-LIST ${hex}>>>`;
 
+/** "3", "3 and 7", "2 to 5, 9 and 12": numbers in order, runs of three or more as a range; at most 12 groups. */
+function numbersText(numbers: readonly number[]): string {
+  const sorted = [...new Set(numbers)].sort((a, b) => a - b);
+  const groups: string[] = [];
+  for (let i = 0; i < sorted.length;) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j++;
+    if (j - i >= 2) groups.push(`${sorted[i]} to ${sorted[j]}`);
+    else for (let k = i; k <= j; k++) groups.push(String(sorted[k]));
+    i = j + 1;
+  }
+  const shown = groups.length > 12 ? [...groups.slice(0, 12), `${groups.length - 12} more`] : groups;
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : (shown[0] ?? '');
+}
+
+const NO_TEXT_PARTS: ReadonlyArray<[kind: string, one: string, many: string]> = [['page', 'Page', 'Pages'], ['slide', 'Slide', 'Slides'], ['sheet', 'Sheet', 'Sheets']];
+
+/**
+ * ADR-0024 §6: for a file read in part (ADR-0025 `read_in_part`), POII's words for the pages, slides or sheets that hold
+ * no text, by number ("Pages 3 and 7 hold no text."), so the model knows what it cannot read there. Null when every part
+ * holds text, and for a file with no such parts (text, Word).
+ */
+export function noTextLine(parts: ReadonlyArray<{ kind: string; number: number; state: string }>): string | null {
+  const said = NO_TEXT_PARTS.flatMap(([kind, one, many]) => {
+    const numbers = parts.filter(p => p.kind === kind && p.state === 'no_text').map(p => p.number);
+    if (!numbers.length) return [];
+    const single = new Set(numbers).size === 1;
+    return [`${single ? one : many} ${numbersText(numbers)} ${single ? 'holds' : 'hold'} no text.`];
+  });
+  return said.length ? said.join(' ') : null;
+}
+
 /**
  * The inside of a file read: POII's line saying which characters these are and how long the file is, then the text as a
  * reader sees it from `start` to `end` (ADR-0024 §2). `readerStart` is where that text starts, for the citation check.
+ * `noText`: for a file read in part, which of its parts hold no text (noTextLine), at the end of POII's line.
  */
-export function fileReadText(input: { fileKey: string; attached: boolean; start: number; end: number; total: number; reader: string }): { text: string; readerStart: number } {
+export function fileReadText(input: {
+  fileKey: string; attached: boolean; start: number; end: number; total: number; reader: string; noText?: string | null;
+}): { text: string; readerStart: number } {
   const what = `${input.attached ? 'Attached file' : 'File'} ${input.fileKey}`;
   const line = input.start === 0 && input.end === input.total
     ? `${what}, whole: ${input.total} characters.`
     : `${what}, characters ${input.start} to ${input.end} of ${input.total}.${input.end < input.total ? ` To read on, ask from ${input.end}.` : ''}`;
-  const head = `${line}\n\n`;
+  const head = `${line}${input.noText ? ` ${input.noText}` : ''}\n\n`;
   return { text: `${head}${input.reader}`, readerStart: head.length };
 }
 

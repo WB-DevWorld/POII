@@ -152,6 +152,7 @@ Each of these reads the same two flags and the same text as today. None gets a s
 
 - **Never-send** covers the text layer through `source.ai_allowed` and, through evidence, `record.ai_allowed`, exactly as for a text source. Project defaults and never-send arrivals tighten a file the same way.
 - **The original's bytes are never sent to an AI provider in release one**, whatever the flag says, in either Ask POII mode. No code that builds a provider request can read them: it is given text only. A later ADR may change this; until then an attachment in "Work with a model" (the ADR being written for ADR-0023 §7) that is a file is read by this ADR's extractor and only its text layer can be sent.
+- **Attaching a file in "Work with a model"** (decided by the owner on 2026-12-14, option A; ADR-0024 §6): a file that is not text is attached by a job that reads it in the reading child, as bringing it into Files does, runs the never-send checks on its text, and only then keeps the source and attaches it. A match keeps nothing: no source, no arrival, no copy of the original. Its sizes are §9's; a text longer than a read is sent as its first part. Preview and Send wait until every file of the message is read. Built by the PR "Work with a model: attach PDF and office files" (§11), not by the PRs of this ADR.
 - **Downloading the original** is a new read route. In release one (**default, owner to confirm**):
   - signed-in people who may read the source can download it (owner, approver, viewer);
   - agent tokens, connector tokens and share links cannot;
@@ -260,6 +261,7 @@ Small PRs. "Gated" names the class; a PR in a routine path that adds a parser of
 | 8 | "Read again": the job, re-anchoring, the audit event, the owner's run over every file | Gated: `modules/sources` | 1 day |
 | 9 | The import library reads these files; `place` in packs, search hits and the MCP tools | Gated: export format, identity (`packages/mcp-tools`) | 1 day |
 | 10 | Acceptance claims in `docs/release-one-status.md`; the measurement at staging's limits; the Compose change if open question 5 says so | Gated: Compose, if changed | 0.5 to 1 day |
+| after | "Work with a model: attach PDF and office files" (ADR-0024 §6, the owner's decision of 2026-12-14): attaching such a file in a chat reads it by a job first (§7); lands after these PRs and after ADR-0024 §15 PR 7 | Gated: AI spend and information policy (`modules/chats`, `modules/sources`, the contract, the Ask pages) | 1.5 days |
 
 Fixtures are invented and small, made by a script so their content can be reviewed. No real document enters the repository.
 

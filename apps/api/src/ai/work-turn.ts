@@ -27,6 +27,7 @@
 //   instructions and every message, the model's replies included. The envelope binds what later rounds may be drawn from.
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { AppError, badRequest, conflict } from '../common/errors.js';
+import { loadRevisionMaps } from '../common/revision-maps.js';
 import { canonicalJson, sha256Hex } from '../common/util.js';
 import {
   aiPreview, chatAttachment, chatInstruction, chatKey, chatMaterial, chatRead, chatRound, chatRoundReply, chatTurn, source, sourceRevision,
@@ -45,7 +46,7 @@ import { chatReadsWithNeverSendMessage, chatsWithNeverSendTitle, messageNeverSen
 import { aiNotAllowed, splitsSurrogatePair, withheldNames } from './disclosure.js';
 import { rebuildChatRead } from './work-chat-read.js';
 import {
-  fileReadText, knownWorkInstructionsVersion, LAST_READ_NOTE, readMarkerHex, refusalLine, searchResultText, STOPPED_NO_ANSWER,
+  fileReadText, knownWorkInstructionsVersion, LAST_READ_NOTE, noTextLine, readMarkerHex, refusalLine, searchResultText, STOPPED_NO_ANSWER,
   workInstructions, workMessageText, wrapList, wrapRead, type WorkRefusal,
 } from './work-prompt.js';
 import { knownWorkToolsVersion, workTools } from './work-tools.js';
@@ -145,10 +146,13 @@ export const workEnvelopeSha256 = (e: WorkEnvelope): string => sha256Hex(canonic
 export function fileReadResult(input: {
   readId: string; readKey: string; kind: 'attachment' | 'read_file'; fileKey: string; sourceId: string; revisionId: string; start: number; end: number;
   revisionText: string; origin: Record<string, unknown> | null; parts: readonly MapPart[] | null | undefined;
+  /** For a file read in part: which of its parts hold no text (noTextLines), said in POII's line. */
+  noText?: string | null;
 }): { text: string; item: AiAskSentItem } {
   const reader = spanReaderText(input.revisionText, input.origin ?? {}, input.start, input.end, input.parts);
   const inner = fileReadText({
     fileKey: input.fileKey, attached: input.kind === 'attachment', start: input.start, end: input.end, total: input.revisionText.length, reader: reader.text,
+    noText: input.noText ?? null,
   });
   return {
     text: wrapRead(input.readKey, readMarkerHex(input.readId), inner.text),
@@ -167,6 +171,16 @@ export async function revisionMaps(exec: Exec, workspaceId: string, revisions: R
   const maps = new Map<string, MapPart[]>();
   for (const rev of revisions) if (rev.readState !== null && !maps.has(rev.id)) maps.set(rev.id, await revisionPartsOf(exec, workspaceId, rev.id));
   return maps;
+}
+
+/**
+ * ADR-0024 §6: for each of `revisionIds` that is a file with pages, slides or sheets that hold no text (read in part),
+ * POII's words for them (work-prompt.ts noTextLine). Read from the revision's map, which never changes, so a request
+ * rebuilt later says the same. One query.
+ */
+export async function noTextLines(exec: Exec, revisionIds: readonly string[]): Promise<Map<string, string | null>> {
+  const maps = await loadRevisionMaps(exec, revisionIds);
+  return new Map([...maps].map(([id, parts]) => [id, noTextLine(parts)]));
 }
 
 /**
@@ -217,6 +231,7 @@ export async function servedReadResults(exec: Exec, workspaceId: string, chatId:
       .where(and(inArray(sourceRevision.id, revisionIds), eq(source.workspaceId, workspaceId)))
     : [];
   const maps = await revisionMaps(exec, workspaceId, revisions);
+  const noText = await noTextLines(exec, revisions.map(r => r.id));
   const searchIds = served.filter(r => r.kind === 'search').map(r => r.id);
   const material = searchIds.length ? await exec.select().from(chatMaterial).where(inArray(chatMaterial.chatReadId, searchIds)) : [];
   const built = material.length ? await itemsFromStore(exec, workspaceId, material) : new Map<string, AiAskSentItem | null>();
@@ -229,7 +244,7 @@ export async function servedReadResults(exec: Exec, workspaceId: string, chatId:
       if (rev && rev.kind !== 'chat' && fileKey && row.endChar <= rev.text.length) {
         const r = fileReadResult({
           readId: row.id, readKey: row.readKey, kind: row.kind, fileKey, sourceId: row.sourceId, revisionId: row.revisionId, start: row.startChar,
-          end: row.endChar, revisionText: rev.text, origin: rev.origin as Record<string, unknown> | null, parts: maps.get(rev.id),
+          end: row.endChar, revisionText: rev.text, origin: rev.origin as Record<string, unknown> | null, parts: maps.get(rev.id), noText: noText.get(rev.id) ?? null,
         });
         result = { text: r.text, items: [r.item] };
       }
@@ -400,6 +415,7 @@ export async function planAttachments(exec: Exec, input: {
   const revisions = await exec.select({ id: sourceRevision.id, sourceId: sourceRevision.sourceId, text: sourceRevision.contentText, readState: sourceRevision.readState })
     .from(sourceRevision).where(inArray(sourceRevision.id, attached.map(a => a.revisionId)));
   const maps = await revisionMaps(exec, input.workspaceId, revisions);
+  const noText = await noTextLines(exec, revisions.map(r => r.id));
   let budget = Math.floor(input.limits.maxInputChars / 2);
   let orderNo = existing.reduce((n, r) => Math.max(n, r.orderNo), 0);
   let keyNo = input.nextReadKeyNo;
@@ -422,7 +438,7 @@ export async function planAttachments(exec: Exec, input: {
       }
       const r = fileReadResult({
         readId: reused.id, readKey: reused.readKey, kind: 'attachment', fileKey, sourceId: a.sourceId, revisionId: rev.id, start: reused.startChar,
-        end: reused.endChar, revisionText: rev.text, origin: src.origin as Record<string, unknown> | null, parts: maps.get(rev.id),
+        end: reused.endChar, revisionText: rev.text, origin: src.origin as Record<string, unknown> | null, parts: maps.get(rev.id), noText: noText.get(rev.id) ?? null,
       });
       if (sha256Hex(r.text) !== reused.textSha256) {
         throw conflict('preview_stale', 'A file attached to this message changed; ask again in a new message', { check: 'attachment' });
@@ -457,7 +473,7 @@ export async function planAttachments(exec: Exec, input: {
     const readKey = `R${keyNo++}`;
     const r = fileReadResult({
       readId: id, readKey, kind: 'attachment', fileKey, sourceId: a.sourceId, revisionId: rev.id, start: 0, end, revisionText: rev.text,
-      origin: src.origin as Record<string, unknown> | null, parts: maps.get(rev.id),
+      origin: src.origin as Record<string, unknown> | null, parts: maps.get(rev.id), noText: noText.get(rev.id) ?? null,
     });
     budget -= end;
     const insert = {

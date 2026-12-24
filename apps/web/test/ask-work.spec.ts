@@ -7,7 +7,8 @@ import { expect, test } from './security-guard';
 
 // Ask POII, "Work with a model" (ADR-0024 §13): choosing the mode on /ask, "Look in", Attach, "Your own instructions",
 // "Check before it is sent" with "Ask once", the steps and the reads of a question, What was sent, the round check of
-// "Ask every time", and the scope page; with JavaScript on a computer and without it on a phone. The real built API and
+// "Ask every time", the scope page, and a PDF attached (read by a job of the API's before anything is sent, the owner's
+// decision of 2026-12-14); with JavaScript on a computer and without it on a phone. The real built API and
 // web app, in a clean install of their own whose API answers the provider hosts with a MOCKED provider (clean-install.ts,
 // `mockAi`; mock-ai-provider.mjs plays a model that lists, reads the first file listed, then answers citing it and adds
 // one statement of its own): fake keys, and no request ever reaches a real AI provider.
@@ -23,6 +24,9 @@ const FOLDER = 'Pricing';
 const SOURCE_TITLE = `Pricing talks, March ${runId}`;
 const QUESTION = 'When does the price list change?';
 const ATTACHED = `Delivery notes ${runId}\n\nDecision: the van leaves at seven.\n`;
+/** A PDF to attach: one page, with a decision the mocked model quotes when the question asks about the file attached. */
+const PDF_DECISION = `Decision: the waybill is signed on arrival (${runId}).`;
+const waybillPdf = () => makePdf({ pages: [{ lines: [`Waybill ${runId}`, PDF_DECISION] }] });
 const CHAT_URL = /\/ask\/([0-9a-f-]{36})(\?[^#]*)?#turn-(\d+)$/;
 let clean: CleanInstall | undefined;
 let chatId = '';
@@ -319,6 +323,90 @@ test('with JavaScript on a phone: /ask with the mode, and the chat of this mode 
     await expect(page.getByTestId('ask-evidence')).toHaveAttribute('data-view', 'sent');
     await expect(page.getByTestId('ask-evidence').getByTestId('ask-work-sent-step')).toHaveCount(3);
     await expectNoSidewaysScroll(page, 'a chat of Work with a model, a phone');
+  } finally {
+    await context.close();
+  }
+});
+
+/**
+ * A PDF attached to a question of this mode, by the message box: the action waits while POII reads it (a job of the
+ * API's; "Reading the file…" in the chat when it takes longer), then Check before it is sent lists it, and the answer
+ * cites it, with the page its text came from. With JavaScript on a computer, and without it on a phone.
+ */
+async function attachPdfAndAsk(page: Page, fileName: string) {
+  await page.goto(web('/ask?mode=model'));
+  const start = page.getByTestId('ask-start-form');
+  await expect(start.getByTestId('ask-attach')).toHaveAttribute('accept', /\.pdf/);
+  await expect(start.getByTestId('ask-work-part')).toContainText('PDFs, Word, PowerPoint and Excel files');
+  await start.getByTestId('ask-attach').setInputFiles({ name: fileName, mimeType: 'application/pdf', buffer: waybillPdf() });
+  await start.locator('[data-testid="ask-work-how-choice"][data-how="approve"]').check();
+  await start.getByTestId('ask-message-field').fill('What does the attached file say?');
+  await start.getByRole('button', { name: 'Send', exact: true }).click();
+}
+
+/** Check before it is sent, after the PDF was read: the attachment sent whole, its text in the first request. */
+async function expectPdfChecked(page: Page) {
+  await expect(page).toHaveURL(/\/ask\/[0-9a-f-]{36}\/turns\/1\/preview\?how=approve$/, { timeout: 60_000 });
+  const attachments = page.getByTestId('ask-work-check-attachments');
+  await expect(attachments.getByRole('listitem')).toHaveCount(1);
+  await expect(attachments.getByRole('listitem')).toHaveAttribute('data-code', 'whole');
+  const request = page.getByTestId('ask-work-request').first();
+  await expect(request).toContainText('Attached file F1, whole:');
+  await expect(request).toContainText(PDF_DECISION);
+}
+
+/** The answer: it quotes the PDF, the file is listed under the question, and its read says which page was sent. */
+async function expectPdfAnswered(page: Page) {
+  const turn = page.locator('#turn-1');
+  await expect(turn.getByTestId('ask-work-attached')).toContainText('Attached: waybill');
+  await expect(turn.getByTestId('ask-work-attached-reading'), 'read whole: nothing more to say').toHaveCount(0);
+  await expect(turn.locator('[data-testid="ask-statement"][data-code="source"]')).toContainText(PDF_DECISION);
+  const looked = turn.getByTestId('ask-work-looked');
+  await looked.locator('summary').click();
+  await expect(looked.getByTestId('ask-work-step')).toHaveText([/^Step 1: your question, with 1 file you attached · Answered$/]);
+  await expect(looked.getByTestId('ask-work-read')).toHaveCount(1);
+  await expect(looked.getByTestId('ask-work-read-places')).toHaveText('page 1');
+}
+
+test('a PDF attached is read before anything is sent: Check before it is sent lists it, and the answer cites its page', async ({ page }) => {
+  test.setTimeout(180_000);
+  await attachPdfAndAsk(page, 'waybill.pdf');
+  await test.step('Check before it is sent, once the file is read', async () => {
+    await expectPdfChecked(page);
+    await expectNoSeriousAxeFindings(page, 'Check before it is sent, a PDF attached');
+    await page.getByRole('button', { name: 'Approve for this chat and send' }).click();
+  });
+  await test.step('the answer, from the PDF', async () => {
+    const id = await chatOpened(page, 1);
+    await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'answered', { timeout: 30_000 });
+    await expectPdfAnswered(page);
+    await expect(page.getByTestId('ask-work-reading'), 'nothing is being read any more').toHaveCount(0);
+    await expectNoSeriousAxeFindings(page, 'a chat with a PDF attached');
+    await expectTouchTargets(page, 'a chat with a PDF attached');
+    await page.goto(web(`/ask/${id}/turns/1/sent`));
+    await expect(page.getByTestId('ask-work-read-places')).toHaveText('page 1');
+    await expect(page.getByTestId('ask-work-message').filter({ hasText: PDF_DECISION })).not.toHaveCount(0);
+    await expectNoSeriousAxeFindings(page, 'What was sent, a PDF attached');
+  });
+});
+
+test('without JavaScript on a phone: a PDF attached by a plain form post is read, checked, sent and answered', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const context = await phone(browser, false);
+  try {
+    const page = await context.newPage();
+    await attachPdfAndAsk(page, 'waybill-phone.pdf');
+    await expectPdfChecked(page);
+    await expectNoSidewaysScroll(page, 'Check before it is sent, a PDF attached, a phone without JavaScript');
+    await page.getByRole('button', { name: 'Approve for this chat and send' }).click();
+    await chatOpened(page, 1);
+    if ((await page.locator('#turn-1').getAttribute('data-state')) === 'waiting') {
+      await page.locator('#turn-1').getByRole('link', { name: 'Check again' }).click();
+    }
+    await expect(page.locator('#turn-1')).toHaveAttribute('data-state', 'answered', { timeout: 30_000 });
+    await expectPdfAnswered(page);
+    await expectNoSidewaysScroll(page, 'a chat with a PDF attached, a phone without JavaScript');
+    await expectTouchTargets(page, 'a chat with a PDF attached, a phone without JavaScript');
   } finally {
     await context.close();
   }
