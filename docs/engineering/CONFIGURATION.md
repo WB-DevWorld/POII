@@ -106,6 +106,8 @@ Each is off by default and only the API reads it; while off, its routes answer 4
 | `POII_AI_TRANSCRIPTION_PROVIDER` | `off` | Yes | Who transcribes recordings: off, or openai |
 | `POII_AI_TRANSCRIPTION_MODEL` | empty | Yes | The transcription model |
 | `POII_AI_TRANSCRIPTION_MAX_MINUTES` | empty | Yes | Longest recording sent to transcribe |
+| `POII_WORK_APPS_ENABLED` | `false` | Yes | Read GitHub, Slack, Jira, Google Drive and email into sources |
+| `POII_WORK_APPS_ENCRYPTION_KEY` | empty | Yes | 32 random bytes in base64 that encrypt each work app connection |
 
 ## Storage, uploads and search
 

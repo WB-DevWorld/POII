@@ -54,6 +54,7 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | AI allowance | `aiAllowance`, `PUT` and `DELETE /v1/people/:actorId/ai-allowance` | The owner lets one approver use AI, with the password entered again: a daily limit per provider of their own (the workspace’s limits apply too, and the first reached stops), and Most capable only if allowed. Off unless the owner turns it on; taking it away stops their next AI call. |
 | Assistant (on the Assistants page) | connector client (`POST /v1/connector/clients`), client ID | An assistant such as claude.ai or ChatGPT that the owner registered, so it can reach POII through the connector as a remote MCP server once a person allows it. Its client ID goes into the assistant's connector settings. Disabling it revokes every connection it has. |
 | Connection | connector grant (`connector_grant`, `DELETE /v1/connector/grants/:id`) | One person allowed one assistant. Its calls are recorded as "‹name›, through the connector". Revoking it stops it on its next request; connecting again makes a new connection. |
+| Work app | `/v1/connector-apps`, `connector_app` | GitHub, Slack, Jira, Google Drive or a mailbox that POII reads into sources, from the places the owner names, once the owner connects it. POII never writes to it. Not an Assistant, which reads POII. |
 
 ## Codes and their labels
 
@@ -1081,6 +1082,28 @@ API field: `aiAllowed` of a connection (`GET /v1/captures/connections`; ADR-0026
 | --- | --- | --- |
 | Keep chats from this tool away from AI | `false` | Each new chat saved from this tool is marked never send to AI. Only a person with authority can allow one later, in POII. |
 | Chats from this tool may be sent to AI | `true` | New chats saved from this tool may be sent to AI, like any source that allows it. The tool, or a copied never-send passage, can still keep one away from AI. |
+
+### Work apps: which app
+
+API field: `settings.app` (`GET /v1/connector-apps`; ADR-0027)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| GitHub | `github` | Issues and pull requests of the repositories the owner names. |
+| Slack | `slack` | Messages of the channels the owner names, with their threads. |
+| Jira | `jira` | Issues of the Jira Cloud projects the owner names. |
+| Google Drive | `google_drive` | Documents shared with the service account the owner made for POII. |
+| Email | `email` | Messages in the mailbox folders the owner names. |
+
+### Work apps: connections
+
+API field: `state` (`GET /v1/connector-apps`; ADR-0027)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Connected | `ready` | POII can read it, when someone asks or at its time. |
+| Reading | `reading` | POII is reading it now, or is about to. |
+| Needs attention | `needs_attention` | The app refused the key or a place. POII does not read it by itself until the owner changes the connection. |
 
 ### AI organising: why a suggestion was left out
 

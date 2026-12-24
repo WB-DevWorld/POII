@@ -53,6 +53,8 @@ import {
   connectorGrantStateTerms,
   connectorRegisteredByTerms,
   connectorScopeTerms,
+  workAppStateTerms,
+  workAppTerms,
   evidenceRoleTerms,
   exportKindTerms,
   fileLeftOutTerms,
@@ -255,6 +257,9 @@ const connectorRegisteredBy = (() => {
   assert.ok(match?.[1], 'ConnectorClientView.registeredBy not found in api.ts');
   return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1] ?? '');
 })();
+// Work apps (ADR-0027).
+const workApps = enumCodes('WorkApp');
+const workAppStates = enumCodes('WorkAppState');
 // Organising runs (ADR-0021 §9): each source's outcome and why a run ended.
 const organiseRunOutcomes = enumCodes('OrganiseRunSourceOutcome');
 const organiseRunStops = enumCodes('OrganiseRunStop');
@@ -357,6 +362,8 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [connectorScopes, connectorScopeTerms, 'connector scope'],
   [connectorGrantStates, connectorGrantStateTerms, 'connector connection state'],
   [connectorRegisteredBy, connectorRegisteredByTerms, 'connector registeredBy'],
+  [workApps, workAppTerms, 'work app'],
+  [workAppStates, workAppStateTerms, 'work app connection state'],
   [suggestionKinds, suggestionKindTerms, 'suggestion kind'],
   [suggestionDropReasons, suggestionLeftOutReasonTerms, 'suggestion drop reason'],
   [organiseRunOutcomes, organiseRunOutcomeTerms, 'organising run outcome'],
@@ -426,6 +433,8 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(connectorScopes, ['read', 'propose']);
   assert.deepEqual(connectorGrantStates, ['active', 'revoked']);
   assert.deepEqual(connectorRegisteredBy, ['owner', 'open_registration']);
+  assert.deepEqual(workApps, ['github', 'slack', 'jira', 'google_drive', 'email']);
+  assert.deepEqual(workAppStates, ['ready', 'reading', 'needs_attention']);
   assert.deepEqual(suggestionKinds, ['label', 'new_label', 'filing']);
   assert.deepEqual(suggestionDropReasons, [
     'unknown_ref', 'bad_new_label', 'not_allowed_here', 'quote_not_found', 'already_there', 'rejected_before', 'duplicate', 'over_limit',

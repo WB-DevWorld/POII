@@ -204,6 +204,8 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   // Off here too (POII_TEAM_ADMIN_ENABLED); team-admin.signin.spec.ts opens it with people.
   { name: 'Team admin', path: '/settings/team' },
   { name: 'Audit log', path: '/settings/audit' },
+  // ADR-0027: off in this run, so this is the page that says so; work-apps.spec.ts checks it switched on.
+  { name: 'Work apps', path: '/settings/connector-apps' },
   { name: 'Sign in', path: '/signin', menu: false },
   // What the service worker shows when POII cannot be reached (ADR-0015 §10): kept on the device, so no menu.
   { name: 'The offline page', path: '/offline', menu: false },

@@ -1,7 +1,8 @@
 import { aiConfig, aiEnabledSetting, type AiSettings } from './ai/settings.js';
 import {
-  accessLobbySettings, auditLogSetting, authSettings, captureSettings, connectorSettings, identitySettings, metricsTokenSetting, teamAdminSetting, teamSignInSetting, webBaseUrlSetting, type AccessLobbySettings,
-  type AuthSettings, type CaptureSettings, type ConnectorSettings,
+  accessLobbySettings, auditLogSetting, authSettings, captureSettings, connectorAppsSettings, connectorSettings, identitySettings, metricsTokenSetting, teamAdminSetting,
+  teamSignInSetting, webBaseUrlSetting, workAppsEnabled, type AccessLobbySettings, type AuthSettings, type CaptureSettings, type ConnectorAppsSettings,
+  type ConnectorSettings,
 } from './auth/settings.js';
 import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
 import { readingLimitsFromEnv, type ReadingLimits } from './file-reading/limits.js';
@@ -64,6 +65,10 @@ export interface Settings {
   teamAdmin: boolean;
   /** ADR-0016 Amendment 1, part C: invited people sign in with AccessLobby too; needs `accesslobby`. */
   teamSignIn: boolean;
+  /** ADR-0027: apps POII reads from. Null, and every route of theirs 404, unless POII_WORK_APPS_ENABLED=true and the encryption key is right. */
+  connectorApps: ConnectorAppsSettings | null;
+  /** Why work apps are off although they are switched on, or null; as accesslobbyRefused, the setting's name, never its value. */
+  connectorAppsRefused: string | null;
   /** ADR-0017: how often the job runner looks for work. */
   jobs: { pollMs: number };
   /** ADR-0017: resumable uploads. */
@@ -147,6 +152,18 @@ function featureSetting(env: NodeJS.ProcessEnv, name: string): boolean {
   return value === 'true';
 }
 
+/** ADR-0027: a missing or wrong work-apps key turns work apps off and says so; it never keeps POII from starting. */
+function connectorAppsOrRefusal(env: NodeJS.ProcessEnv) {
+  workAppsEnabled(env); // Outside the try: a value that is neither true nor false stops the start, as ADR-0027 §2 says.
+  try {
+    return { connectorApps: connectorAppsSettings(env), connectorAppsRefused: null };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(JSON.stringify({ event: 'config.connector_apps_refused', reason, effect: 'Work apps are off; everything else works' }));
+    return { connectorApps: null, connectorAppsRefused: reason };
+  }
+}
+
 export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOptions = {}): Settings {
   // ADR-0015 §8: the server holds only the age key that locks backups. A private key in a backup setting stops the start.
   refuseAgePrivateKeys(env);
@@ -195,6 +212,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     auditLog: auditLogSetting(env), // ADR-0016 §4, read in auth/settings.ts
     teamSignIn: teamSignInSetting(env), // ADR-0016 Amendment 1, part C, read in auth/settings.ts
     teamAdmin: teamAdminSetting(env), // ADR-0016 Amendment 1, part B, read in auth/settings.ts
+    ...connectorAppsOrRefusal(env), // ADR-0027 work apps
   };
 }
 
