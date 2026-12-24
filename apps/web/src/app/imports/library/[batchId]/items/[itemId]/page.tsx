@@ -64,6 +64,8 @@ export default async function ItemPage({ params }: { params: Params }) {
     );
   }
   const { item, text, layout } = preview.data;
+  // A file's map (ADR-0025 §4, §9): its text is drawn under its pages, sheets and slides, as the Reader draws it.
+  const parts = preview.data.parts?.map(p => ({ ...p, lineRuns: p.lineRuns ?? null }));
   const [before, after] = await Promise.all([
     item.position > 0 ? apiTry<ImportItemList>(`/v1/import-batches/${batchId}/items?offset=${item.position - 1}&limit=1`) : null,
     apiTry<ImportItemList>(`/v1/import-batches/${batchId}/items?offset=${item.position + 1}&limit=1`),
@@ -154,7 +156,7 @@ export default async function ItemPage({ params }: { params: Params }) {
         />
       </header>
 
-      <ItemText text={text} layout={layout} blocks={blocks} label={conversation ? 'The conversation' : 'The document'} />
+      <ItemText text={text} layout={layout} blocks={blocks} parts={parts} label={conversation ? 'The conversation' : 'The document'} />
 
       <ActionForm action={decideOneAction} aria-label="Choose what to do with this item" className={s.actbar} testId="decide-one">
         <input type="hidden" name="batchId" value={batchId} />

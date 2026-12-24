@@ -660,6 +660,21 @@ export const FILE_ACCEPT = [
   '.png,.jpg,.jpeg,.webp,.heic,.gif,.tif,.tiff,image/*',
 ].join(',');
 
+/**
+ * What the import library's upload field suggests to the file picker (ADR-0015 §4, ADR-0025 §9): an export (a ZIP or
+ * its JSON), the text documents the library reads (the API's DOCUMENT_EXTENSIONS, CSV and TSV as text), and the files
+ * it reads before they are brought in: PDF, Word, Excel and PowerPoint (ADR-0025 §1). Pictures, old Office files and the
+ * other kinds POII keeps unread are left out: the library only lists them as not read. Only a hint: the content decides.
+ */
+export const LIBRARY_ACCEPT = [
+  '.zip,.json,application/zip,application/json',
+  '.md,.markdown,.txt,.text,.csv,.tsv,text/plain,text/markdown,text/csv,text/tab-separated-values',
+  '.pdf,application/pdf',
+  '.docx,.docm,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx,.pptm,application/vnd.openxmlformats-officedocument.presentationml.presentation',
+].join(',');
+
 /** For a new version of a source that is a file: the kinds POII keeps as files, without text. */
 export const FILE_ONLY_ACCEPT = FILE_ACCEPT.split(',').filter(a => !/^(\.md|\.markdown|\.txt|\.json|text\/|application\/json)/.test(a)).join(',');
 
