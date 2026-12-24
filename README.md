@@ -11,6 +11,7 @@ Own the knowledge, rent the intelligence. AI providers are replaceable workers; 
 - Start with [BUILD-BASELINE.md](BUILD-BASELINE.md): scope, journeys, data model, ports, acceptance and release policy.
 - Decisions are in [docs/adr/](docs/adr/). What is run and tested is in [CURRENT-WORK.md](CURRENT-WORK.md). What is deployed is in [LIVE-ENVIRONMENT-FACTS.md](LIVE-ENVIRONMENT-FACTS.md).
 - Agents read [AGENTS.md](AGENTS.md) first.
+- What we learned, what went wrong and what we would do differently is in [docs/lessons/](docs/lessons/README.md). It is written for the owner's other projects too.
 
 ## Run locally
 
