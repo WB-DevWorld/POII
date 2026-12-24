@@ -25,7 +25,7 @@ type Fresh = { url: string; drop: () => Promise<void> };
 // What a newer version adds, as its migrations would: a migration row, new tables, and a new column on a table this
 // version backs up. Tables this version leaves out on purpose (NOT_BACKED_UP, with the reason) are never reported.
 const NEWER_MIGRATION = '0099_from_a_newer_version';
-const NEWER_TABLES = ['record_poll', 'record_review'];
+const NEWER_TABLES = ['meeting_note_from_a_newer_version', 'vote_from_a_newer_version'];
 const NEWER_COLUMN = { table: 'record', column: 'review_due_at' };
 
 describe('backup: refused on a database newer than this version, never a partial good one (integration)', { skip: skipIntegration }, () => {

@@ -36,6 +36,7 @@ A **source** is original material. A **record** is a fact, requirement, decision
 | Ask POII (`chat.ts`) | `chat`, `chat_turn`, `chat_material`, `chat_citation`, `chat_proposal`; for "Work with a model", `chat_scope`, `chat_scope_item`, `chat_key`, `chat_attachment`, `chat_instruction`, `chat_round`, `chat_round_reply`, `chat_read` |
 | Sharing (`share-links.ts`) | `share_link`, `share_link_view` |
 | Operations (`ops.ts`) | `ops_backup_run` |
+| Features beyond release one, off by default (`index.ts`, ADR-0027) | `record_review` |
 
 ## Rules
 

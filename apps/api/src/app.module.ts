@@ -124,6 +124,10 @@ import { CaptureSettler } from './modules/connector/capture-settler.js';
 import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
 import { ChatsService } from './modules/chats/chats.service.js';
 
+// Checking records again (owner request 2026-12-23): only while POII_REVIEWS_ENABLED=true; otherwise its routes do not exist (404).
+import { ReviewsController } from './modules/reviews/reviews.controller.js';
+import { ReviewsService } from './modules/reviews/reviews.service.js';
+
 export { DB, SETTINGS };
 
 /** Largest accepted JSON body: a 20 MB source plus envelope, or a restore document with base64 originals. */
@@ -148,6 +152,7 @@ export function createPorts(settings: Settings, db: Db): Ports {
 export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl), ports: Ports = createPorts(settings, db)) {
   const connector = settings.connector !== null; // ADR-0015 §13
   const capture = settings.capture !== null; // ADR-0026
+  const reviews = settings.reviewsEnabled;
   @Module({
     controllers: [
       HealthController, IdentityController, SourcesController, RecordsController, ViewsController, QuestionsController, ChangesController, SearchController,
@@ -174,6 +179,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       FrameController, HomeController, FilesPageController, ReaderController, LabelPageController, ProjectPageController, RecordPageController, PicturePageController, // the frame, Home, Files and folders, the Reader, a label's, a project's and a record's page and the picture in one call each
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
       ...(capture ? [CaptureController] : []), // ADR-0026
+      ...(reviews ? [ReviewsController] : []), // checking records again
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -212,6 +218,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ChatsService, // ADR-0020 Ask POII
       ...(connector ? [ConnectorService] : []), // ADR-0015 §13
       ...(capture ? [CaptureService, CaptureSettler] : []), // ADR-0026
+      ...(reviews ? [ReviewsService] : []), // checking records again
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],
