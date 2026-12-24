@@ -1,15 +1,16 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import type { ActionState } from '@/lib/action-state';
 import type { Span } from '@/lib/offsets';
-import { recordKindTerms, reviewStateTerms } from '@/lib/labels';
-import { CodeTag } from './Badges';
 import { ActionForm, SubmitButton } from './ActionForm';
 import { SpanFields, useSpanSelection } from './SpanPicker';
 
 type Props = {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
-  record: { id: string; title: string; kind: string; reviewState: string };
+  record: { id: string; title: string };
+  /** Its kind and review state as tags, rendered on the server. */
+  tags: ReactNode;
   sourceId: string;
   revisionId: string;
   content: string;
@@ -22,14 +23,14 @@ type Props = {
  * "Cite this passage for an existing record": the same span picker as the candidate form, but the span is added
  * to a record that already exists. This is how a record comes to cite a second passage, in this source or another.
  */
-export function AddEvidenceForm({ action, record, sourceId, revisionId, content, initialSpan, preId }: Props) {
+export function AddEvidenceForm({ action, record, tags, sourceId, revisionId, content, initialSpan, preId }: Props) {
   const selection = useSpanSelection({ content, initialSpan, preId });
   return (
     <ActionForm action={action} className="card candidate-form" aria-label="Add selection as evidence" testId="add-evidence-form">
       <h2 id="add-evidence">Add a passage to an existing record</h2>
       <p data-testid="add-evidence-record">
         Record: <a href={`/records/${record.id}`}>{record.title}</a>{' '}
-        <CodeTag terms={recordKindTerms} code={record.kind} /> <CodeTag terms={reviewStateTerms} code={record.reviewState} />
+        {tags}
       </p>
       <p className="hint">
         {selection.enhanced
