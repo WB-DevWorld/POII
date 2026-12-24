@@ -70,11 +70,14 @@ export async function uploadBytes(bytes: Uint8Array<ArrayBuffer>, fileName: stri
   return upload.id;
 }
 
-/** Starts the job that brings in a completed upload as a new source. Returns the job to wait on. */
-export async function bringInUpload(uploadId: string, input: { title?: string; aiAllowed: boolean }): Promise<string> {
+/**
+ * Starts the job that brings in a completed upload as a new source. Returns the job to wait on. `projectId`: added from
+ * a project's page; the job files the source there once it has brought it in.
+ */
+export async function bringInUpload(uploadId: string, input: { title?: string; aiAllowed: boolean; projectId?: string }): Promise<string> {
   const accepted = await apiJson<FileJobAccepted>('/v1/sources/files', {
     method: 'POST',
-    body: { uploadId, aiAllowed: input.aiAllowed, ...(input.title ? { title: input.title } : {}) },
+    body: { uploadId, aiAllowed: input.aiAllowed, ...(input.title ? { title: input.title } : {}), ...(input.projectId ? { projectId: input.projectId } : {}) },
   });
   return accepted.jobId;
 }
