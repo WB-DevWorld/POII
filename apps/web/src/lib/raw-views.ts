@@ -140,6 +140,16 @@ export async function readWindow(stream: ReadableStream<Uint8Array>, from: numbe
 }
 
 /**
+ * Bytes `from` to `to` of an answer's body; null when it ended or broke off before they were in, so that a page says so
+ * and never shows part of a raw export, or nothing, as if it were all of it.
+ */
+export async function readAnswer(answer: Response, from: number, to: number): Promise<Uint8Array | null> {
+  if (!answer.body) return null;
+  const bytes = await readWindow(answer.body, from, to).catch(() => null);
+  return bytes?.byteLength === Math.max(0, to - from) ? bytes : null;
+}
+
+/**
  * The bytes as text, exactly: UTF-8, a byte-order mark kept as a character. Bytes that are not UTF-8 (JSON is UTF-8,
  * so a raw export should have none) show as U+FFFD, and `replaced` says so.
  */
