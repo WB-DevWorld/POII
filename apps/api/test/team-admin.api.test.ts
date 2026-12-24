@@ -160,7 +160,7 @@ describe('team admin (integration)', { skip: skipIntegration }, () => {
     assert.deepEqual([self.role, self.manageable, self.password, self.accessLobby], ['owner', false, true, false]);
     assert.deepEqual([joined.sessions, joined.manageable, joined.password], [1, true, true]);
     assert.ok(Math.abs(Date.parse(joined.lastSignInAt!) - Date.now()) < 60_000);
-    assert.deepEqual(team.features, { passwordSignIn: true, accessLobby: false, auditLog: true, connector: false, ai: false });
+    assert.deepEqual(team.features, { passwordSignIn: true, accessLobby: false, teamSignIn: false, auditLog: true, connector: false, ai: false });
     const pages = [TeamResponse.parse((await owner.get('/v1/team?limit=2')).body), TeamResponse.parse((await owner.get('/v1/team?limit=2&offset=2')).body)];
     assert.deepEqual(pages.flatMap(p => p.members.map(m => m.actorId)), team.members.slice(0, 4).map(m => m.actorId));
     assert.equal((await owner.get('/v1/team?limit=101')).status, 400);

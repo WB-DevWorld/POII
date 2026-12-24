@@ -61,6 +61,7 @@ export class TeamAdminService {
       features: {
         passwordSignIn: this.settings.identityAdapter === 'local-signin',
         accessLobby: this.settings.accesslobby !== null,
+        teamSignIn: this.settings.accesslobby !== null && this.settings.teamSignIn,
         auditLog: this.settings.auditLog,
         connector: this.settings.connector !== null,
         ai: this.settings.aiEnabled && this.ai.enabled,

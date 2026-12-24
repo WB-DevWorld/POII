@@ -105,7 +105,7 @@ AccessLobby's brief asks the owner seven questions, each with a recommended defa
 ### Not changed
 
 - Back-channel logout stays as built and is registered. It still ends every session of the linked user (residual risk above). It is narrowed to sessions matching both `sid` and `sub` when members can sign in with AccessLobby.
-- Owner-only linking stays (`OWNER_ONLY`). Members linking, and Join with `prompt=create` from an invitation, are later decisions (default 3).
+- Owner-only linking stays (`OWNER_ONLY`). Members linking, and Join with `prompt=create` from an invitation, are later decisions (default 3). Decided since in ADR-0016 Amendment 1, part C, switched off by default.
 - Password sign-in, `local-owner`, the link table and its unique constraints, and the rule that nothing is ever linked or matched by email.
 - POII never registers or changes its AccessLobby client. AccessLobby's project does that through its first-party registry (its runbook `docs/runbooks/register-poii.md`), staging first. The old request in `docs/runbooks/accesslobby-client-registration.md` is rewritten to point there.
 

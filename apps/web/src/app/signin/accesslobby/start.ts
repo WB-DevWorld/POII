@@ -22,13 +22,20 @@ export async function accessLobbyStatus(): Promise<AccessLobbyStatus | null> {
  * Starts a flow at the API and remembers its binding in this browser. Returns AccessLobby's authorization URL
  * (the caller redirects there) or an error code.
  */
-export async function startFlow(intent: FlowIntent, next?: string, fresh = false): Promise<{ url: string } | { code: string }> {
+export function startFlow(intent: 'signin' | 'link', next?: string, fresh = false): Promise<{ url: string } | { code: string }> {
+  return start(intent, intent === 'link' ? '/v1/auth/accesslobby/link' : '/v1/auth/accesslobby/sign-in',
+    intent === 'signin' ? { ...(next ? { next } : {}), ...(fresh ? { fresh: true } : {}) } : {});
+}
+
+/** Starts joining by an invitation with an AccessLobby account. The API refuses a link that cannot be used here already. */
+export function startJoin(secret: string, displayName: string): Promise<{ url: string } | { code: string }> {
+  return start('join', '/v1/auth/accesslobby/join', { secret, displayName });
+}
+
+async function start(intent: FlowIntent, path: string, body: Record<string, unknown>): Promise<{ url: string } | { code: string }> {
   let response: Response;
   try {
-    response = await apiRaw(intent === 'link' ? '/v1/auth/accesslobby/link' : '/v1/auth/accesslobby/sign-in', {
-      method: 'POST',
-      body: intent === 'signin' ? { ...(next ? { next } : {}), ...(fresh ? { fresh: true } : {}) } : {},
-    });
+    response = await apiRaw(path, { method: 'POST', body });
   } catch {
     return { code: 'api_unreachable' };
   }

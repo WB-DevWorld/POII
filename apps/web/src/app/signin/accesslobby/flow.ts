@@ -11,7 +11,8 @@ export const FLOW_COOKIE = 'poii_accesslobby_flow';
 export const FLOW_COOKIE_PATH = '/signin/accesslobby';
 const FLOW_SECONDS = 600;
 
-export type FlowIntent = 'signin' | 'link';
+/** `join`: by an invitation, with an AccessLobby account in place of a login and password (ADR-0016 Amendment 1, part C). */
+export type FlowIntent = 'signin' | 'link' | 'join';
 
 export function flowCookieOptions(maxAge = FLOW_SECONDS) {
   return { httpOnly: true, sameSite: 'lax' as const, secure: isSecureBaseUrl(process.env.WEB_BASE_URL), path: FLOW_COOKIE_PATH, maxAge };
@@ -19,7 +20,7 @@ export function flowCookieOptions(maxAge = FLOW_SECONDS) {
 
 /** `<intent>.<binding>` → parts, or null for anything else. */
 export function parseFlowCookie(value: string | undefined): { intent: FlowIntent; binding: string } | null {
-  const match = /^(signin|link)\.([A-Za-z0-9_-]{16,128})$/.exec(value ?? '');
+  const match = /^(signin|link|join)\.([A-Za-z0-9_-]{16,128})$/.exec(value ?? '');
   return match ? { intent: match[1] as FlowIntent, binding: match[2]! } : null;
 }
 
@@ -50,9 +51,25 @@ const MESSAGES: Record<string, string> = {
   email_not_verified: 'Verify your AccessLobby email to continue. Nothing was created or changed.',
   session_ended: 'Your AccessLobby sign-in session ended. Sign in again.',
   stale_authentication: 'AccessLobby did not ask you to sign in again, so AccessLobby was not linked. Start again.',
+  // ADR-0016 Amendment 1, part C: invited people.
+  owner_only: 'Only the owner signs in with AccessLobby on this POII. Sign in with your password, or ask the owner.',
+  membership_removed: 'You were removed from this POII. Ask the owner for a new invitation if you should be in.',
+  invitation_not_found: 'The invitation link does not work. Ask the person who invited you for a new one.',
+  invitation_used: 'The invitation was used in the meantime. Each link works once: ask for a new one.',
+  invitation_revoked: 'The invitation was withdrawn. Ask the person who made it for a new one.',
+  invitation_expired: 'The invitation has expired. Ask the person who invited you for a new one.',
 };
 
 export const accessLobbyMessage = (code: string | undefined): string | null => (code ? MESSAGES[code] ?? null : null);
+
+/** Where a flow that failed goes: Connect started on the Account page, the others are explained on the sign-in page. */
+export function failedFlowPath(intent: FlowIntent | undefined, code: string): string {
+  if (intent === 'link') return `/account?accesslobby=${code}`;
+  return `/signin?accesslobby=${code}${intent === 'join' ? '&join=1' : ''}`;
+}
+
+/** After a Join that failed for a reason that leaves the invitation as it was, the person can open their link again. */
+export const invitationStillWorks = (code: string | undefined): boolean => !!code && !code.startsWith('invitation_') && !code.endsWith('_already_linked');
 
 /** A code from an API error body, reduced to `[a-z0-9_]` so it is safe in a URL and in the page. */
 export async function errorCode(response: Response): Promise<string> {

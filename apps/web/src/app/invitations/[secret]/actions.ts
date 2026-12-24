@@ -8,6 +8,8 @@ import { redirect } from 'next/navigation';
 import type { ActionState } from '@/lib/action-state';
 import { apiRaw, ApiError, toProblem } from '@/lib/api';
 import { invitationRefusal, isInvitationSecret, joinProblem } from '@/lib/people';
+import { accessLobbyMessage } from '@/app/signin/accesslobby/flow';
+import { startJoin } from '@/app/signin/accesslobby/start';
 import { parseSessionSetCookie, SESSION_COOKIE, sessionCookieOptions } from '@/lib/session';
 
 const text = (fd: FormData, name: string): string => {
@@ -51,6 +53,24 @@ export async function acceptInvitationAction(_state: ActionState, fd: FormData):
   if (!issued) redirect('/signin?joined=1');
   (await cookies()).set(SESSION_COOKIE, issued.value, sessionCookieOptions(issued, process.env.WEB_BASE_URL));
   redirect('/start?notice=joined');
+}
+
+/**
+ * Joining with an AccessLobby account in place of a login and password (ADR-0016 Amendment 1, part C): the browser goes
+ * to AccessLobby and comes back to /signin/accesslobby/callback, where the API uses the invitation and signs them in.
+ */
+export async function joinWithAccessLobbyAction(_state: ActionState, fd: FormData): Promise<ActionState> {
+  const secret = text(fd, 'secret');
+  if (!isInvitationSecret(secret)) return NOT_A_LINK;
+  const displayName = text(fd, 'displayName').trim();
+  if (!displayName || displayName.length > 200) return { ok: false, problem: { code: 'invalid_input', message: 'Enter your name, up to 200 characters.' } };
+  const started = await startJoin(secret, displayName);
+  if ('code' in started) {
+    const refusal = invitationRefusal(started.code);
+    const message = refusal ? `${refusal.title}. ${refusal.message}` : accessLobbyMessage(started.code);
+    return { ok: false, problem: { code: started.code, message: message ?? 'Joining with AccessLobby could not start. Try again.' } };
+  }
+  redirect(started.url);
 }
 
 /**
