@@ -192,7 +192,7 @@ export const memberRoleTerms: Vocabulary<MemberRole> = {
   owner: { label: 'Owner', meaning: 'Can do everything, including inviting and removing people. There is one owner, who cannot be removed.' },
   admin: {
     label: 'Admin',
-    meaning: 'Does what an approver does and runs the team: invites and removes people, changes roles and reads the audit log. Cannot delete, back up, share links, use AI or change limits, and cannot make or change another admin.',
+    meaning: 'An approver who also runs the team: people, roles and the audit log. Cannot delete, back up, share, use AI, change limits or make another admin.',
   },
   approver: {
     label: 'Approver',
