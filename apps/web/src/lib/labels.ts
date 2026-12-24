@@ -11,6 +11,7 @@ import type {
   ReviewDueReason,
   VoteChoice,
   ReviewOutcome,
+  RelationKind,
   AiAllowanceState,
   AiCapScope,
   AiOrganiseReply,
@@ -203,6 +204,14 @@ export const voteChoiceTerms: Vocabulary<VoteChoice> = {
   agree: { label: 'Agree', meaning: 'Voted for confirming it as it stands.' },
   disagree: { label: 'Disagree', meaning: 'Voted against confirming it as it stands; the reason says why.' },
   abstain: { label: 'Abstain', meaning: 'Took part without voting for or against.' },
+};
+
+/** How another record relates to a record (`relations`; off unless POII_RELATED_RECORDS_ENABLED=true). */
+export const relationKindTerms: Vocabulary<RelationKind> = {
+  replaces: { label: 'Replaces', meaning: 'This record takes over from the other one once confirmed.' },
+  replaced_by: { label: 'Replaced by', meaning: 'The other record takes over from this one once confirmed.' },
+  same_source: { label: 'Same source', meaning: 'Both records quote passages of the same source.' },
+  same_label: { label: 'Same label', meaning: 'Both records carry the same confirmed label.' },
 };
 
 /** Record history entries (`changeKind`). Not a contract enum export, so listed here with the API's values. */
@@ -880,6 +889,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Checked again', field: 'outcome', terms: reviewOutcomeTerms },
   { heading: 'Due for a check', field: 'reason', terms: reviewDueReasonTerms },
   { heading: 'Vote', field: 'choice', terms: voteChoiceTerms },
+  { heading: 'Related records', field: 'relations', terms: relationKindTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
   { heading: 'The current picture: still open', field: 'open questions', terms: questionStateTerms },

@@ -77,6 +77,11 @@ export interface Settings {
    * routes exists (404).
    */
   votesEnabled: boolean;
+  /**
+   * The view of how records relate (owner request 2026-12-23): replacements, shared sources and shared labels around
+   * one record. Off unless POII_RELATED_RECORDS_ENABLED=true; while off, its route does not exist (404).
+   */
+  relatedRecordsEnabled: boolean;
 }
 
 /** ADR-0017 defaults. A part of 8 MiB stays far below Cloudflare's 100 MB request limit. */
@@ -143,6 +148,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     aiEnabled: aiEnabledSetting(env),
     reviewsEnabled: reviewsEnabledSetting(env),
     votesEnabled: flagSetting(env, 'POII_VOTES_ENABLED'),
+    relatedRecordsEnabled: flagSetting(env, 'POII_RELATED_RECORDS_ENABLED'),
     webBaseUrl: webBaseUrlSetting(env), // ADR-0004, read in auth/settings.ts
     ai: aiConfig(env), // #13 AI
     ...accessLobbyOrRefusal(env, identityAdapter, options), // #17 AccessLobby OIDC
