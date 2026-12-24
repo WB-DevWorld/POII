@@ -123,7 +123,7 @@ export function hookSettingsText(hookPath = HOOK_PATH_PLACEHOLDER): string {
 }
 
 /** The connections of one tool: the ones still saving or switched off first, the stopped ones last; each newest first. */
-export function connectionsOf(connections: readonly CaptureConnectionView[], tool: CaptureTool): CaptureConnectionView[] {
+export function connectionsOf<C extends CaptureConnectionView>(connections: readonly C[], tool: CaptureTool): C[] {
   const mine = connections.filter(c => c.tool === tool);
   return [...mine.filter(c => !c.stoppedAt), ...mine.filter(c => c.stoppedAt)];
 }
@@ -135,6 +135,32 @@ export function connectionsOf(connections: readonly CaptureConnectionView[], too
 export function grantsToAllow(grants: readonly ConnectorGrantView[], connections: readonly CaptureConnectionView[]): ConnectorGrantView[] {
   const saving = new Set(connections.filter(c => c.connectorGrantId && !c.stoppedAt).map(c => c.connectorGrantId));
   return grants.filter(g => g.state === 'active' && !saving.has(g.id));
+}
+
+/** How many connections the page asks for at a time; each brings its newest chats. */
+export const CONNECTIONS_PER_PAGE = 20;
+/** How many of a connection's chats the page asks for at a time, once its older ones are asked for. */
+export const CHATS_PER_PAGE = 50;
+
+/** What of the saved chats the page shows: from which connection on, and one connection's chats beyond its newest. */
+export type CaptureView = { connectionsFrom: number; chatsOf: string | null; chatsFrom: number };
+
+const count = (value: string | string[] | undefined) => (typeof value === 'string' && /^\d{1,6}$/.test(value) ? Number(value) : 0);
+
+/** Reads the page's address: `from`, `chats` (a connection's id) and `chatsFrom`; anything else counts as not given. */
+export function captureView(params: Record<string, string | string[] | undefined>): CaptureView {
+  const chatsOf = typeof params.chats === 'string' && isId(params.chats) ? params.chats : null;
+  return { connectionsFrom: count(params.from), chatsOf, chatsFrom: chatsOf ? count(params.chatsFrom) : 0 };
+}
+
+/** The page's address for a view. */
+export function captureHref(view: Partial<CaptureView>): string {
+  const params = new URLSearchParams();
+  if (view.connectionsFrom && view.connectionsFrom > 0) params.set('from', String(view.connectionsFrom));
+  if (view.chatsOf) params.set('chats', view.chatsOf);
+  if (view.chatsOf && view.chatsFrom) params.set('chatsFrom', String(view.chatsFrom));
+  const query = params.toString();
+  return `/settings/connector${query ? `?${query}` : ''}#capture-title`;
 }
 
 /** Why a connection is not saving, in words; null while it saves or waits. `activeGrants`: null when not known. */

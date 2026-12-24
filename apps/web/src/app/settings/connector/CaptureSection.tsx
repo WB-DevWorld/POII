@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import type { CaptureChatView, CaptureConnectionView, CaptureTool, ConnectorGrantView } from '@poii/contracts';
+import type { CaptureChatView, CaptureConnectionListItem, CaptureConnectionView, CaptureTool, ConnectorGrantView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge } from '@/components/Badges';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, type Result } from '@/lib/api';
 import {
-  CAPTURE_TOOLS, captureListState, chatGaps, chatSummary, connectionsOf, connectionSummary, grantsToAllow, stoppedBecause, TOOL_LISTS, waitingWords,
+  CAPTURE_TOOLS, captureHref, captureListState, CHATS_PER_PAGE, chatGaps, chatSummary, CONNECTIONS_PER_PAGE, connectionsOf,
+  connectionSummary, grantsToAllow, stoppedBecause, TOOL_LISTS, waitingWords, type CaptureView,
 } from '@/lib/connector-capture';
 import { formatDay, formatTime } from '@/lib/format';
 import {
@@ -32,8 +33,12 @@ const connectionTone = { waiting: 'warn', saving: 'ok', stopped: 'danger' } as c
 const chatTone: Record<CaptureChatView['state'], string> = { saving: 'ok', ended: '', stopped: '', limit: 'warn', deleted: 'danger' };
 
 /** `connector`: null while the connector is off; its connections (`grants`) null when they could not be loaded. */
-export async function CaptureSection({ connector }: { connector: Connector }) {
-  const connections = await apiTry<CaptureConnectionView[]>('/v1/captures/connections');
+export async function CaptureSection({ connector, view }: { connector: Connector; view: CaptureView }) {
+  // One call for every tool, its connections and their newest chats; a second, beside it, only for the older chats asked for.
+  const [connections, older] = await Promise.all([
+    apiTry<CaptureConnectionListItem[]>(`/v1/captures/connections?limit=${CONNECTIONS_PER_PAGE}&offset=${view.connectionsFrom}`),
+    view.chatsOf ? apiTry<CaptureChatView[]>(`/v1/captures/chats?connection=${view.chatsOf}&limit=${CHATS_PER_PAGE}&offset=${view.chatsFrom}`) : null,
+  ]);
   if (!connections.ok) {
     const state = captureListState(connections.problem);
     return (
@@ -62,9 +67,6 @@ export async function CaptureSection({ connector }: { connector: Connector }) {
   }
 
   const all = connections.data;
-  const chats = new Map(
-    await Promise.all(all.map(async c => [c.id, await apiTry<CaptureChatView[]>(`/v1/captures/chats?connection=${encodeURIComponent(c.id)}`)] as const)),
-  );
   const apiUrl = await linkOrigin();
   const liveHookIds = all.filter(c => c.way === 'hook' && !c.stoppedAt).map(c => c.id);
   const activeGrants = connector?.grants ? new Set(connector.grants.filter(g => g.state === 'active').map(g => g.id)) : null;
@@ -84,7 +86,8 @@ export async function CaptureSection({ connector }: { connector: Connector }) {
           key={tool}
           tool={tool}
           connections={connectionsOf(all, tool)}
-          chats={chats}
+          view={view}
+          older={older}
           activeGrants={activeGrants}
           extra={
             tool === 'claude_code' ? (
@@ -95,14 +98,21 @@ export async function CaptureSection({ connector }: { connector: Connector }) {
           }
         />
       ))}
+      {view.connectionsFrom > 0 || all.length === CONNECTIONS_PER_PAGE ? (
+        <nav aria-label="Pages of connected tools" className="row actions" data-testid="capture-connection-pages">
+          {view.connectionsFrom > 0 ? <Link href={captureHref({ connectionsFrom: view.connectionsFrom - CONNECTIONS_PER_PAGE })}>Newer connections</Link> : null}
+          {all.length === CONNECTIONS_PER_PAGE ? <Link href={captureHref({ connectionsFrom: view.connectionsFrom + CONNECTIONS_PER_PAGE })}>Older connections</Link> : null}
+        </nav>
+      ) : null}
     </section>
   );
 }
 
-function ToolCard({ tool, connections, chats, activeGrants, extra }: {
+function ToolCard({ tool, connections, view, older, activeGrants, extra }: {
   tool: CaptureTool;
-  connections: CaptureConnectionView[];
-  chats: Map<string, Result<CaptureChatView[]>>;
+  connections: CaptureConnectionListItem[];
+  view: CaptureView;
+  older: Result<CaptureChatView[]> | null;
   activeGrants: ReadonlySet<string> | null;
   extra: ReactNode;
 }) {
@@ -139,7 +149,7 @@ function ToolCard({ tool, connections, chats, activeGrants, extra }: {
       ) : (
         <ul className={styles.connections} aria-label={`${name}: connections`}>
           {connections.map(c => (
-            <ConnectionItem key={c.id} connection={c} chats={chats.get(c.id) ?? null} activeGrants={activeGrants} />
+            <ConnectionItem key={c.id} connection={c} view={view} older={view.chatsOf === c.id ? older : null} activeGrants={activeGrants} />
           ))}
         </ul>
       )}
@@ -149,14 +159,19 @@ function ToolCard({ tool, connections, chats, activeGrants, extra }: {
   );
 }
 
-function ConnectionItem({ connection: c, chats, activeGrants }: {
-  connection: CaptureConnectionView;
-  chats: Result<CaptureChatView[]> | null;
+function ConnectionItem({ connection: c, view, older, activeGrants }: {
+  connection: CaptureConnectionListItem;
+  view: CaptureView;
+  /** The page of its chats that was asked for; null shows its newest ones. */
+  older: Result<CaptureChatView[]> | null;
   activeGrants: ReadonlySet<string> | null;
 }) {
   const name = c.assistantDisplayName || labelOf(captureToolTerms, c.tool);
   const ai = String(c.aiAllowed) as 'true' | 'false';
   const because = stoppedBecause(c, activeGrants);
+  const chats: Result<CaptureChatView[]> = older ?? { ok: true, data: c.recentChats };
+  const from = older ? view.chatsFrom : 0;
+  const more = chats.ok && from + chats.data.length < c.chats;
   return (
     <li data-testid="capture-connection" data-connection-id={c.id} data-state={c.state} data-tool={c.tool}>
       <h4 className={styles.connectionName}>{name}</h4>
@@ -210,15 +225,25 @@ function ConnectionItem({ connection: c, chats, activeGrants }: {
         </>
       )}
       <h5>Saved chats</h5>
-      {!chats ? null : !chats.ok ? (
+      {!chats.ok ? (
         <ProblemNotice problem={chats.problem} title="The saved chats could not be loaded." />
       ) : chats.data.length === 0 ? (
-        <p className="hint" data-testid="capture-no-chats">None yet.</p>
+        <p className="hint" data-testid="capture-no-chats">{from > 0 ? 'No more saved chats.' : 'None yet.'}</p>
       ) : (
         <ul className={styles.chats} aria-label={`Chats saved through ${name}`}>
           {chats.data.map(chat => <ChatItem key={chat.id} chat={chat} />)}
         </ul>
       )}
+      {older || more ? (
+        <p className="row actions" data-testid="capture-chat-pages">
+          {older ? <Link href={captureHref({ connectionsFrom: view.connectionsFrom })}>Newest chats only</Link> : null}
+          {more ? (
+            <Link href={captureHref({ connectionsFrom: view.connectionsFrom, chatsOf: c.id, chatsFrom: older ? from + CHATS_PER_PAGE : 0 })}>
+              {older ? 'Older chats' : `All ${c.chats} saved chats`}
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
     </li>
   );
 }

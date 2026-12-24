@@ -3642,7 +3642,7 @@ export const CaptureTokenView = z.object({
 });
 export type CaptureTokenView = z.infer<typeof CaptureTokenView>;
 
-/** A connected tool (§5), as the owner sees it (`GET /v1/captures/connections`, newest first). */
+/** A connected tool (§5), as the owner sees it (`GET /v1/captures/connections` lists them with their newest chats). */
 export const CaptureConnectionView = z.object({
   id: Id,
   tool: CaptureTool,
@@ -3694,8 +3694,15 @@ export const UpdateCaptureConnectionRequest = z.strictObject({
 }).refine(body => body.saving !== undefined || body.aiAllowed !== undefined, { message: 'Nothing to change' });
 export type UpdateCaptureConnectionRequest = z.infer<typeof UpdateCaptureConnectionRequest>;
 
-/** `GET /v1/captures/chats?connection=<id>` (`manage_connectors`): the saved chats of one connection, newest first. */
-export const CaptureChatsQuery = z.object({ connection: Id });
+/**
+ * `GET /v1/captures/chats?connection=<id>` (`manage_connectors`): the saved chats of one connection, the one with the
+ * newest message first, `limit` at a time (owner's page budget: 50 by default, at most 100) from `offset`.
+ */
+export const CaptureChatsQuery = z.object({
+  connection: Id,
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
 export type CaptureChatsQuery = z.infer<typeof CaptureChatsQuery>;
 
 /** How many messages POII did not keep, by reason (CaptureRefusedReason). */
@@ -3740,6 +3747,25 @@ export const CaptureChatView = z.object({
   createdAt: IsoTime,
 });
 export type CaptureChatView = z.infer<typeof CaptureChatView>;
+
+/** How many of each connection's saved chats `GET /v1/captures/connections` carries. */
+export const CAPTURE_RECENT_CHATS = 5;
+
+/**
+ * `GET /v1/captures/connections` (`manage_connectors`): the connected tools, those not stopped first, then newest
+ * first, `limit` at a time from `offset`. Each carries its newest saved chats, so the Assistants page needs no call per
+ * connection (owner's API rules); the rest of a connection's chats are `GET /v1/captures/chats`. Fewer at a time than
+ * other lists, because each one carries chats.
+ */
+export const CaptureConnectionsQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type CaptureConnectionsQuery = z.infer<typeof CaptureConnectionsQuery>;
+
+/** One connected tool of that list, with its newest saved chats (at most CAPTURE_RECENT_CHATS). */
+export const CaptureConnectionListItem = CaptureConnectionView.extend({ recentChats: z.array(CaptureChatView).max(CAPTURE_RECENT_CHATS) });
+export type CaptureConnectionListItem = z.infer<typeof CaptureConnectionListItem>;
 
 // ----- Ask POII (ADR-0020 §10) -------------------------------------------------------------------
 // A chat is a source of kind `chat` whose id is the chat's id. Answers come from confirmed records first, with checked

@@ -4,8 +4,8 @@
 // `manage_connectors`. docs/api.md, "Saving chats from connected tools (ADR-0026)".
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import {
-  CaptureChatsQuery, CaptureMessagesRequest, CreateCaptureConnectionRequest, UpdateCaptureConnectionRequest, type CaptureChatView,
-  type CaptureConnectionView, type CaptureMessagesResponse, type CreatedCaptureConnectionResponse,
+  CaptureChatsQuery, CaptureConnectionsQuery, CaptureMessagesRequest, CreateCaptureConnectionRequest, UpdateCaptureConnectionRequest,
+  type CaptureChatView, type CaptureConnectionListItem, type CaptureConnectionView, type CaptureMessagesResponse, type CreatedCaptureConnectionResponse,
 } from '@poii/contracts';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
@@ -29,8 +29,8 @@ export class CaptureController {
   }
 
   @Get('connections')
-  connections(@Ctx() ctx: RequestContext): Promise<CaptureConnectionView[]> {
-    return this.capture.listConnections(ctx);
+  connections(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<CaptureConnectionListItem[]> {
+    return this.capture.listConnections(ctx, parse(CaptureConnectionsQuery, query));
   }
 
   /** Connects a tool: 201 with a new connection (a hook's capture token secret, shown once), 200 when it already saves. */
@@ -54,7 +54,7 @@ export class CaptureController {
 
   @Get('chats')
   chats(@Ctx() ctx: RequestContext, @Query() query: unknown): Promise<CaptureChatView[]> {
-    return this.capture.listChats(ctx, parse(CaptureChatsQuery, query).connection);
+    return this.capture.listChats(ctx, parse(CaptureChatsQuery, query));
   }
 
   /** "Show the newest messages now" (§2). */

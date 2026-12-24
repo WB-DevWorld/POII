@@ -20,10 +20,12 @@
 // this service checks the token's scope and connection itself.
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  CAPTURE_MAX_MESSAGES_PER_REQUEST, CAPTURE_MAX_REQUEST_CHARS, CAPTURE_MAX_WAITING_MESSAGES, CAPTURE_QUIET_MINUTES,
-  CAPTURE_SETTLE_EVERY_MINUTES, CAPTURE_TOKEN_SCOPE, type CaptureChatView, type CaptureConnectionView, type CaptureMessagesRequest,
-  type CaptureMessagesResponse, type CaptureNeverSendReason, type CaptureRefusedMessage, type CaptureRefusedReason, type CaptureSaves,
-  type CaptureTool, type CreateCaptureConnectionRequest, type CreatedCaptureConnectionResponse, type UpdateCaptureConnectionRequest,
+  CAPTURE_MAX_MESSAGES_PER_REQUEST, CAPTURE_MAX_REQUEST_CHARS, CAPTURE_MAX_WAITING_MESSAGES, CAPTURE_QUIET_MINUTES, CAPTURE_RECENT_CHATS,
+  CAPTURE_SETTLE_EVERY_MINUTES, CAPTURE_TOKEN_SCOPE, type CaptureChatsQuery, type CaptureChatView,
+  type CaptureConnectionListItem, type CaptureConnectionsQuery, type CaptureConnectionView,
+  type CaptureMessagesRequest, type CaptureMessagesResponse, type CaptureNeverSendReason, type CaptureRefusedMessage,
+  type CaptureRefusedReason, type CaptureSaves, type CaptureTool, type CreateCaptureConnectionRequest, type CreatedCaptureConnectionResponse,
+  type UpdateCaptureConnectionRequest,
 } from '@poii/contracts';
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
@@ -109,6 +111,9 @@ function newChatKey(): string {
   return key;
 }
 
+/** When a chat last got a message (its start, before the first): the order of every list of chats. */
+const lastActivity = sql`coalesce(${captureChat.lastMessageAt}, ${captureChat.createdAt})`;
+
 const addMinutes = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60_000);
 
 @Injectable()
@@ -128,11 +133,26 @@ export class CaptureService {
 
   // ----- connections (§5) ---------------------------------------------------------------------------------------
 
-  async listConnections(ctx: RequestContext): Promise<CaptureConnectionView[]> {
+  /** The connected tools, those not stopped first, each with its newest saved chats: one call for the whole screen. */
+  async listConnections(ctx: RequestContext, page: CaptureConnectionsQuery): Promise<CaptureConnectionListItem[]> {
     requireCapability(ctx.actor, 'manage_connectors');
-    const rows = await this.db.orm.select().from(captureConnection).where(eq(captureConnection.workspaceId, ctx.workspace.id))
-      .orderBy(desc(captureConnection.createdAt), desc(captureConnection.id));
-    return this.connectionViews(this.db.orm, rows);
+    const exec = this.db.orm;
+    const rows = await exec.select().from(captureConnection).where(eq(captureConnection.workspaceId, ctx.workspace.id))
+      .orderBy(sql`(${captureConnection.stoppedAt} IS NOT NULL)`, desc(captureConnection.createdAt), desc(captureConnection.id))
+      .limit(page.limit).offset(page.offset);
+    if (!rows.length) return [];
+    const ranked = exec.select({
+      id: captureChat.id,
+      place: sql<number>`row_number() OVER (PARTITION BY ${captureChat.connectionId} ORDER BY ${lastActivity} DESC, ${captureChat.id} DESC)`.as('place'),
+    }).from(captureChat).where(and(inArray(captureChat.connectionId, rows.map(r => r.id)), eq(captureChat.workspaceId, ctx.workspace.id))).as('ranked');
+    const [views, newest] = await Promise.all([
+      this.connectionViews(exec, rows),
+      exec.select({ chat: captureChat }).from(captureChat)
+        .innerJoin(ranked, and(eq(ranked.id, captureChat.id), sql`${ranked.place} <= ${CAPTURE_RECENT_CHATS}`))
+        .orderBy(sql`${lastActivity} DESC`, desc(captureChat.id))
+        .then(found => this.chatViews(exec, found.map(f => f.chat))),
+    ]);
+    return views.map(view => ({ ...view, recentChats: newest.filter(chat => chat.connectionId === view.id) }));
   }
 
   /** Connects a tool. Claude Code: a new connection with its capture token (the secret only in this reply). */
@@ -296,12 +316,12 @@ export class CaptureService {
 
   // ----- saved chats --------------------------------------------------------------------------------------------
 
-  async listChats(ctx: RequestContext, connectionId: string): Promise<CaptureChatView[]> {
+  async listChats(ctx: RequestContext, page: CaptureChatsQuery): Promise<CaptureChatView[]> {
     requireCapability(ctx.actor, 'manage_connectors');
-    await this.findConnection(this.db.orm, ctx, connectionId);
+    await this.findConnection(this.db.orm, ctx, page.connection);
     const rows = await this.db.orm.select().from(captureChat)
-      .where(and(eq(captureChat.connectionId, connectionId), eq(captureChat.workspaceId, ctx.workspace.id)))
-      .orderBy(desc(captureChat.createdAt), desc(captureChat.id));
+      .where(and(eq(captureChat.connectionId, page.connection), eq(captureChat.workspaceId, ctx.workspace.id)))
+      .orderBy(sql`${lastActivity} DESC`, desc(captureChat.id)).limit(page.limit).offset(page.offset);
     return this.chatViews(this.db.orm, rows);
   }
 

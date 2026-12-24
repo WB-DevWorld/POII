@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { CaptureChatView, CaptureConnectionView, ConnectorGrantView } from '@poii/contracts';
 import {
-  captureListState, captureProblem, chatGaps, chatSummary, connectionsOf, connectionSummary, DEFAULT_TOKEN_DAYS, ENV_FILE, envFileText, grantsToAllow,
+  captureHref, captureListState, captureProblem, captureView, chatGaps, chatSummary, connectionsOf, connectionSummary, DEFAULT_TOKEN_DAYS, ENV_FILE, envFileText, grantsToAllow,
   HOOK_PATH_PLACEHOLDER, hookSettingsText, optInFileText, parseConnectAssistant, parseConnectHook, stoppedBecause, TOOL_LISTS, waitingWords,
 } from '../src/lib/connector-capture';
 
@@ -178,4 +178,13 @@ test('the API’s answers in the page’s words: saving off, not allowed, stoppe
   assert.match(captureProblem({ code: 'invalid_expiry', message: 'x', status: 400 }, 'connect').message, /within 366 days/);
   const other = { code: 'api_timeout', message: 'slow' };
   assert.deepEqual(captureProblem(other, 'connect'), other);
+});
+
+test('which page of the lists the address asks for; anything malformed counts as not given', () => {
+  assert.deepEqual(captureView({}), { connectionsFrom: 0, chatsOf: null, chatsFrom: 0 });
+  assert.deepEqual(captureView({ from: '20', chats: GRANT, chatsFrom: '50' }), { connectionsFrom: 20, chatsOf: GRANT, chatsFrom: 50 });
+  assert.deepEqual(captureView({ from: '-1', chats: '../x', chatsFrom: '50' }), { connectionsFrom: 0, chatsOf: null, chatsFrom: 0 });
+  assert.deepEqual(captureView({ from: ['20', '40'], chatsFrom: '1e3' }), { connectionsFrom: 0, chatsOf: null, chatsFrom: 0 });
+  assert.equal(captureHref({}), '/settings/connector#capture-title');
+  assert.equal(captureHref({ connectionsFrom: 20, chatsOf: GRANT, chatsFrom: 50 }), `/settings/connector?from=20&chats=${GRANT}&chatsFrom=50#capture-title`);
 });

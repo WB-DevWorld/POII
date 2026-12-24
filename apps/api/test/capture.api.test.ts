@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import {
-  CaptureChatView, CaptureConnectionView, CaptureMessagesResponse, CreatedCaptureConnectionResponse, SourceDetail,
+  CAPTURE_RECENT_CHATS, CaptureChatView, CaptureConnectionListItem, CaptureConnectionView, CaptureMessagesResponse, CreatedCaptureConnectionResponse, SourceDetail,
 } from '@poii/contracts';
 import { and, eq, sql } from 'drizzle-orm';
 import { auditEvent, captureChat, captureMessage, ownerToken, sourceTombstone } from '../src/db/schema/index.js';
@@ -95,6 +95,42 @@ describe('saving chats from connected tools (integration)', { skip: skipIntegrat
     const row = (await api.db.orm.select().from(ownerToken).where(eq(ownerToken.id, connection.token!.id)))[0]!;
     assert.deepEqual(row.scopes, ['capture']);
     assert.equal(row.captureConnectionId, connection.id);
+  });
+
+  test('the list of connections is one call for the screen: each carries its newest chats, capped; the lists are paged', async () => {
+    const first = await connectHook();
+    const second = await connectHook();
+    const sent: string[] = [];
+    for (let i = 0; i < CAPTURE_RECENT_CHATS + 2; i++) {
+      const reply = CaptureMessagesResponse.parse((await first.send({ chat: `paged-${i}`, messages: [prompt('t1', `Question ${i}`)] })).body);
+      sent.push(reply.chat!);
+    }
+    // The oldest chat gets a newer message, so it comes first again.
+    assert.equal((await first.send({ chat: 'paged-0', ended: true, messages: [prompt('t2', 'One more question')] })).status, 200);
+    const order = [sent[0]!, ...sent.slice(1).reverse()];
+    await second.send({ chat: 'other-tool-chat', messages: [prompt('t1', 'Elsewhere')] });
+
+    const reply = await owner.get('/v1/captures/connections');
+    const listed = (reply.body as unknown[]).map(c => CaptureConnectionListItem.parse(c));
+    const mine = listed.find(c => c.id === first.connection.id)!;
+    assert.equal(mine.chats, sent.length, 'the count is of every chat');
+    assert.deepEqual(mine.recentChats.map(c => c.chat), order.slice(0, CAPTURE_RECENT_CHATS), 'the ones with the newest messages');
+    assert.deepEqual(listed.find(c => c.id === second.connection.id)!.recentChats.map(c => c.connectionId), [second.connection.id], 'each its own');
+    assert.ok(!JSON.stringify(reply.body).includes('One more question'), 'never text');
+
+    const page = async (query: string) => ((await owner.get(`/v1/captures/chats?connection=${first.connection.id}${query}`)).body as unknown[])
+      .map(c => CaptureChatView.parse(c).chat);
+    assert.deepEqual(await page(''), order);
+    assert.deepEqual([...await page('&limit=4'), ...await page('&limit=4&offset=4')], order);
+    assert.equal((await owner.get(`/v1/captures/chats?connection=${first.connection.id}&limit=101`)).status, 400);
+    assert.equal((await owner.get('/v1/captures/connections?limit=51')).status, 400);
+    assert.equal(((await owner.get('/v1/captures/connections?limit=1')).body as unknown[]).length, 1);
+
+    // Stopped ones come last, whatever their age.
+    await owner.del(`/v1/captures/connections/${second.connection.id}`);
+    const after = ((await owner.get('/v1/captures/connections?limit=50')).body as unknown[]).map(c => CaptureConnectionListItem.parse(c));
+    const firstStopped = after.findIndex(c => c.stoppedAt !== null);
+    assert.ok(firstStopped > 0 && after.slice(firstStopped).every(c => c.stoppedAt !== null));
   });
 
   test('the capture token reaches nothing else; nothing else reaches the capture route', async () => {
