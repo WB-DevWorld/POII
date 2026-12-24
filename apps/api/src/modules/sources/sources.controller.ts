@@ -1,14 +1,17 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import {
   AddRevisionRequest, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, UpdateSourceRequest,
   ReadingQuery, type ReadingView, RecognitionQuery, type RecognitionView, type RecordSummary, type RevisionMeta, type RevisionView, type SourceArrivalView, type SourceDetail, type SourceView,
   AI_CONTEXT_HEADER, SourceSpanQuery, WITHHELD_HEADER, type SourceSpanView, type WithheldRecord, // #18
+  ORIGINAL_SHA256_HEADER, OriginalQuery, // ADR-0023 §8
 } from '@poii/contracts';
+import { Readable } from 'node:stream';
 import { aiContextRequested } from '../../ai/disclosure.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
+import { OriginalsService } from './originals.service.js';
 import { RecognitionService } from './recognition.service.js';
 import { SourcesService } from './sources.service.js';
 
@@ -17,6 +20,7 @@ export class SourcesController {
   constructor(
     @Inject(SourcesService) private readonly sources: SourcesService,
     @Inject(RecognitionService) private readonly recognition: RecognitionService,
+    @Inject(OriginalsService) private readonly originals: OriginalsService,
   ) {}
 
   /** 201 when created; 200 with deduplicated: true when an identical source already exists. */
@@ -94,6 +98,32 @@ export class SourcesController {
   ): Promise<SourceSpanView> {
     requireCapability(ctx.actor, 'read');
     return this.sources.getSpan(ctx, parseId(id), parseId(revisionId), parse(SourceSpanQuery, query), aiContextRequested(aiContext));
+  }
+
+  /**
+   * The held original of one revision (the current one unless `?revisionId=` names another), byte for byte. ADR-0023
+   * §8: for an imported conversation that is its raw export as it sat in the export, every branch, nothing
+   * re-serialised. The body is exactly the kept bytes; `ETag` and `X-POII-SHA256` name their SHA-256, `Content-Length`
+   * their size. Sent as a download, never rendered: its own media type, `nosniff`, not cached. For people with `read`:
+   * a token or a connector is 403, and AI context is 409 `original_not_for_ai` for every source. `404
+   * original_not_held` when the revision has no held original.
+   */
+  @Get(':id/original')
+  async original(
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Query() query: unknown, @Headers(AI_CONTEXT_HEADER) aiContext: string | undefined,
+    @Res({ passthrough: true }) res: PoiiResponse,
+  ): Promise<StreamableFile> {
+    requireCapability(ctx.actor, 'read');
+    const { original, stream } = await this.originals.open(ctx, parseId(id), parse(OriginalQuery, query).revisionId, aiContextRequested(aiContext));
+    res.setHeader('cache-control', 'private, no-store');
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('etag', `"${original.sha256}"`);
+    res.setHeader(ORIGINAL_SHA256_HEADER, original.sha256);
+    return new StreamableFile(Readable.from(stream), {
+      type: original.mediaType,
+      disposition: `attachment; filename="original-${original.sha256.slice(0, 16)}${original.mediaType === 'application/json' ? '.json' : ''}"`,
+      length: original.byteLength,
+    });
   }
 
   /** 201 for a new revision; 200 with the existing revision when the content is identical. */

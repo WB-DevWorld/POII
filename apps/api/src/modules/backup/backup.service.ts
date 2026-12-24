@@ -45,6 +45,7 @@ export type FileRestoreResult = RestoreResponse & {
   ownerActorId: string | null;
 };
 import { indexStoredRevision } from '../sources/passages.js';
+import { revisionStorageKey } from '../sources/sources.service.js'; // ADR-0023 §8
 
 // Derived columns stay out of a backup (poii.backup v1 is unchanged); a restore computes them again.
 const { searchVector: _rsv, normalisedSha256: _rns, ...revisionColumns } = getTableColumns(sourceRevision);
@@ -305,8 +306,13 @@ export class BackupService {
     }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 
     const revisions = [];
-    for (const r of data.revisions) {
-      const stored = r.storageKey ? await this.storage.get(r.storageKey) : null;
+    for (const row of data.revisions) {
+      // ADR-0023 §8: a v1 document has no place for a held original (a conversation's raw export) or for how the text
+      // was made. Such a revision is written as v1 always wrote one: its text is its original, under the key a revision
+      // of text has. Restored from it, its raw export is not held. Only v2 backups carry held originals.
+      const { originalSha256, originalByteLength: _l, originalMediaType: _m, textMadeBy: _b, textMadeByVersion: _v, originalFrom: _f, ...r } = row;
+      if (originalSha256 !== null) r.storageKey = revisionStorageKey(r.sourceId, r.id);
+      const stored = r.storageKey && originalSha256 === null ? await this.storage.get(r.storageKey) : null;
       const bytes = stored ?? Buffer.from(r.contentText, 'utf8');
       revisions.push({ ...serialize(r), originalBase64: Buffer.from(bytes).toString('base64') });
     }

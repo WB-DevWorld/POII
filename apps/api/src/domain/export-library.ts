@@ -1,6 +1,7 @@
 // ADR-0015 §4, the import library: one raw conversation from a ChatGPT or Claude export, checked and summarised
 // for the library without importing anything. Pure. The same parsers as the importer (#20) read it, so what the
 // library shows is what an import would store.
+import { createHash } from 'node:crypto';
 import { ChatGptConversation, looksLikeChatGpt, parseChatGptConversation } from './conversation-import/chatgpt.js';
 import { ClaudeConversation, looksLikeClaude, parseClaudeConversation } from './conversation-import/claude.js';
 import { renderConversation } from './conversation-import/render.js';
@@ -72,4 +73,27 @@ export function unreadKind(name: string): string {
   if (lower.endsWith('chat.html')) return 'the export\'s own web page (chat.html)';
   if (lower.endsWith('.json')) return 'other JSON files (account, feedback, shared links)';
   return 'other files';
+}
+
+/** The readable copy of one conversation, made from the raw bytes of its export. */
+export type ReadableFromRawExport =
+  | { ok: true; provider: ConversationProvider; parsed: ParsedConversation; content: string; contentSha256: string }
+  | { ok: false; reason: string };
+
+/**
+ * ADR-0023 §8, "the readable copy is made from it and can be made again": reads the exact bytes of one conversation
+ * as they sat in an export (a held raw original) and renders the text this importer would store for it. The same
+ * bytes always give the same text for the same importer version; nothing here writes anything.
+ */
+export function readableFromRawExport(bytes: Uint8Array): ReadableFromRawExport {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8'));
+  } catch (error) {
+    return { ok: false, reason: `not valid JSON: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const read = readConversation(raw, 0);
+  if (!read.ok) return read;
+  const { content } = renderConversation(read.parsed);
+  return { ok: true, provider: read.provider, parsed: read.parsed, content, contentSha256: createHash('sha256').update(content).digest('hex') };
 }
