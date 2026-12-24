@@ -4,6 +4,7 @@ import {
   type AuthSettings, type ConnectorSettings,
 } from './auth/settings.js';
 import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
+import { readingLimitsFromEnv, type ReadingLimits } from './file-reading/limits.js';
 import { refuseAgePrivateKeys } from './modules/backup/age-stage.js';
 
 // The AI settings (#13) and the identity settings (#14, #17, the connector, the web app's address, the metrics bearer
@@ -60,6 +61,12 @@ export interface Settings {
   /** ADR-0017: resumable uploads. */
   uploads: { maxBytes: number; chunkSize: number; expireHours: number };
   /**
+   * ADR-0025 §8, files that are not text (each a setting; defaults, owner to confirm). `maxOriginalBytes`: the largest
+   * file kept as a source (POII_FILE_MAX_BYTES, 200 MB; exports for the import library keep the upload limit). `reading`:
+   * the limits on reading one file in the reading child (POII_FILE_READ_*, file-reading/limits.ts).
+   */
+  files: { maxOriginalBytes: number; reading: ReadingLimits };
+  /**
    * ADR-0015 §8, search at size: the most passages holding the words of a search (and, separately, records) that one
    * search looks at and ranks (POII_SEARCH_RANK_LIMIT). When more hold them, the answer says `truncated: true`.
    * docs/runbooks/search-speed.md.
@@ -70,6 +77,8 @@ export interface Settings {
 /** ADR-0017 defaults. A part of 8 MiB stays far below Cloudflare's 100 MB request limit. */
 export const DEFAULT_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024;
 export const DEFAULT_UPLOAD_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+/** ADR-0025 §8: the largest file kept as a source (default, owner to confirm). */
+export const DEFAULT_FILE_MAX_BYTES = 200 * 1024 * 1024;
 
 /**
  * ADR-0015 §8 target (search p95 ≤ 500 ms with 2,000 sources and 1 GB of text): measured in
@@ -126,6 +135,10 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
       maxBytes: numberEnv(env, 'POII_UPLOAD_MAX_BYTES', DEFAULT_UPLOAD_MAX_BYTES, 1, 64 * 1024 ** 3),
       chunkSize: numberEnv(env, 'POII_UPLOAD_CHUNK_BYTES', DEFAULT_UPLOAD_CHUNK_SIZE, 64 * 1024, 32 * 1024 * 1024),
       expireHours: numberEnv(env, 'POII_UPLOAD_EXPIRE_HOURS', 24, 1, 24 * 30),
+    },
+    files: {
+      maxOriginalBytes: numberEnv(env, 'POII_FILE_MAX_BYTES', DEFAULT_FILE_MAX_BYTES, 1, 2 * 1024 ** 3 - 1),
+      reading: readingLimitsFromEnv(env),
     },
     search: { rankLimit: numberEnv(env, 'POII_SEARCH_RANK_LIMIT', DEFAULT_SEARCH_RANK_LIMIT, 1, 10_000_000) },
     aiEnabled: aiEnabledSetting(env),

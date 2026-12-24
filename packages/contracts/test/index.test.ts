@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  Locator, OrganisePendingQuery, OrganiseRunRequest, Place, RecordKind, StatementMode, filePartKinds, filePartStates, fileReadReasons,
-  fileReadStates, placeKinds, statedRoles,
+  FileBroughtIn, Locator, OrganisePendingQuery, OrganiseRunRequest, Place, RecordKind, StatementMode, filePartKinds, filePartStates,
+  fileReadReasons, fileReadStates, placeKinds, statedRoles,
 } from '../src/index.js';
 
 test('vocabulary keeps attribution separate from approval', () => {
@@ -67,4 +67,17 @@ test('ADR-0025 §1: the codes of files that are not text', () => {
   assert.deepEqual([...filePartKinds], ['page', 'sheet', 'slide', 'notes', 'heading']);
   assert.deepEqual([...filePartStates], ['read', 'no_text']);
   assert.deepEqual([...placeKinds], ['page', 'sheet', 'slide', 'paragraph']);
+});
+
+test('ADR-0025 §1: a bring-in result says whether the name disagreed with the content, and how evidence re-anchored', () => {
+  const id = '01900000-0000-7000-8000-000000000001';
+  const base = {
+    sourceId: id, revisionId: id, outcome: 'created', deduplicated: false, neverSendTightened: false, mediaType: 'application/pdf',
+    reading: { state: 'read_in_part', reason: null },
+  };
+  assert.equal(FileBroughtIn.safeParse(base).success, false, 'nameDisagrees is always said');
+  assert.equal(FileBroughtIn.parse({ ...base, nameDisagrees: true }).nameDisagrees, true);
+  const added = { ...base, outcome: 'revision_added', nameDisagrees: false, reanchored: { exact: 2, moved: 1, lost: 0 } };
+  assert.deepEqual(FileBroughtIn.parse(added).reanchored, { exact: 2, moved: 1, lost: 0 });
+  assert.equal(FileBroughtIn.safeParse({ ...added, reanchored: { exact: -1, moved: 0, lost: 0 } }).success, false);
 });

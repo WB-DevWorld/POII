@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, ListSourcesQuery, Locator, ReadingElsewhere, ReadingMark,
+  AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, FileBroughtIn, ListSourcesQuery, Locator, ReadingElsewhere, ReadingMark,
   ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionOriginal, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
@@ -17,13 +17,17 @@ import { DB, STORAGE_PORT } from '../../common/tokens.js';
 import { newId, sha256Hex } from '../../common/util.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import type { Db } from '../../db/client.js';
-import { chat, record, recordEvidence, source, sourceArrival, sourceRevision, sourceTombstone } from '../../db/schema/index.js';
+import {
+  chat, importBatch, record, recordEvidence, source, sourceArrival, sourceRevision, sourceRevisionPart, sourceTombstone, upload,
+} from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { computeLocator, DELETED_EXCERPT, reanchor } from '../../domain/locator.js';
 import { normalisedSha256 } from '../../domain/normalise.js';
 import { readingLayout } from '../../domain/reading-layout.js';
 import { countLines } from '../../domain/text.js';
+import type { Extraction, ExtractorInfo } from '../../file-reading/extractor.js'; // ADR-0025
 import type { StoragePort } from '../../ports/storage.js';
+import { originalKey as uploadOriginalKey } from '../uploads/uploads.service.js'; // ADR-0025 §7, deletion
 import { CHAT_ORIGIN_KEY_PREFIX } from '../chats/chat-text.js'; // ADR-0020 Ask POII
 import { changeRecord, keepNeverSendFlags, toSummaries } from '../records/records.repository.js';
 import { writePassages } from './passages.js';
@@ -61,8 +65,62 @@ export interface RevisionFromHeldOriginal {
   jobId: string;
 }
 
+/** ADR-0025: one arrival of a file's bytes, from a completed upload. */
+export interface FileArrival {
+  /** Null: a new source. Otherwise the source the file is a new revision of. */
+  sourceId: string | null;
+  uploadId: string;
+  fileName: string;
+  /** The title asked for (a new source); the file's name when null. */
+  title: string | null;
+  aiAllowed: boolean;
+  originalSha256: string;
+  originalByteLength: number;
+}
+
+/** ADR-0025 §2: a file to store, with its original already in the source's folder and what reading it gave. */
+export interface StoreFile extends FileArrival {
+  /** For a new source: its id, chosen before its original was copied into its folder. */
+  newSourceId: string;
+  note: string | null;
+  original: { storageKey: string; mediaType: string };
+  extractor: ExtractorInfo;
+  extraction: Extraction;
+}
+
+export interface StoredFile {
+  sourceId: string;
+  /** The source's type as recognised (for a duplicate, the existing source's). */
+  mediaType: string;
+  revisionId: string | null;
+  outcome: ArrivalOutcome;
+  deduplicated: boolean;
+  neverSendTightened: boolean;
+  created: boolean;
+  reanchored?: { exact: number; moved: number; lost: number };
+  /**
+   * ADR-0025 §6 level 1: for the same bytes again (`deduplicated`), how much of the revision they already are was read.
+   * Unset when the file was stored here: the job knows its reading from the extraction.
+   */
+  reading?: FileBroughtIn['reading'];
+}
+
 /** ADR-0020 §1: a chat's text is added only by Ask POII. */
 const sourceIsChat = () => conflict('source_is_chat', 'This source is an Ask POII chat; only Ask POII adds text to it');
+/**
+ * ADR-0025 §5: a source that is a file takes a new version of the file (POST /v1/sources/:id/files), never text: its
+ * text is only ever what was read from its original. The mirror of `source_not_a_file` on the files route.
+ */
+const sourceIsAFile = () =>
+  conflict('source_is_a_file', 'This source is a file; bring in its new version as a file, or add the text as a source of its own');
+
+/** A file of the workspace that the same bytes already are: its source, the revision, and how much of it was read. */
+type FileMatch = { row: SourceRow; revisionId: string; reading: FileBroughtIn['reading'] };
+
+type FileReadingOf = NonNullable<FileBroughtIn['reading']>;
+/** How much of a revision of a file was read, as a bring-in result says it; null for a revision that is not a file. */
+const readingOf = (r: { readState: FileReadingOf['state'] | null; readReason: FileReadingOf['reason'] }): FileBroughtIn['reading'] =>
+  r.readState ? { state: r.readState, reason: r.readReason } : null;
 
 /**
  * ADR-0020 §8: the chat whose source this is, locked, or null for any other source. Every write to a chat locks its chat
@@ -247,6 +305,8 @@ export class SourcesService {
   /**
    * ADR-0020 §1: the duplicate check never matches an Ask POII chat, so a paste that equals a chat's text becomes its own
    * source (and a never-send arrival cannot reach a chat's flag this way). A chat's origin key is refused before this.
+   * ADR-0025 §6: nor a file that is not text, which is identified by its original and never by its text, so a paste of
+   * the same words is a source of its own ("same text, another file" is level 2, shown and never merged).
    */
   private async findDuplicate(exec: Exec, workspaceId: string, originKey: string | null, sha: string): Promise<SourceRow | null> {
     if (originKey) {
@@ -256,7 +316,7 @@ export class SourcesService {
     }
     const byHash = (await exec.select({ s: source }).from(source)
       .innerJoin(sourceRevision, eq(sourceRevision.sourceId, source.id))
-      .where(and(eq(source.workspaceId, workspaceId), eq(sourceRevision.contentSha256, sha), ne(source.kind, 'chat')))
+      .where(and(eq(source.workspaceId, workspaceId), eq(sourceRevision.contentSha256, sha), ne(source.kind, 'chat'), isNull(sourceRevision.readState)))
       .orderBy(source.createdAt).limit(1))[0];
     return byHash?.s ?? null;
   }
@@ -428,6 +488,7 @@ export class SourcesService {
         // ADR-0020 §1: only Ask POII adds text to a chat, at its end and without re-anchoring (modules/chats).
         if (src.kind === 'chat') throw sourceIsChat();
         const revisions = await revisionsOf(tx, id);
+        if (revisions.some(r => r.readState !== null)) throw sourceIsAFile();
         const current = revisions[revisions.length - 1]!;
         const made = options.fromOriginal;
         if (made && current.id !== made.fromRevisionId) {
@@ -589,10 +650,13 @@ export class SourcesService {
    */
   async remove(ctx: RequestContext, id: string, input: DeleteSource): Promise<void> {
     requireCapability(ctx.actor, 'delete');
+    let uploads: string[] = [];
     const keys = await this.db.orm.transaction(async tx => {
       await lockChat(tx, ctx.workspace.id, id);
       const row = await findSource(tx, ctx.workspace.id, id, true);
       const revisions = await revisionsOf(tx, id);
+      // ADR-0025 §7: the uploads its content arrived from (every arrival names its upload, a file's and a text file's).
+      uploads = await this.uploadsArrivedIn(tx, ctx.workspace.id, id);
       const recordIds = await this.recordIdsCiting(tx, id);
       await tx.update(recordEvidence)
         .set({
@@ -623,6 +687,221 @@ export class SourcesService {
       return [...new Set(revisions.map(r => r.storageKey).filter((k): k is string => !!k))];
     });
     for (const key of keys) await this.storage.delete(key).catch(() => undefined);
+    await this.forgetUploads(ctx, id, uploads);
+  }
+
+  /** The ids of the uploads a source's content arrived from (ADR-0025 §9: a bring-in names its upload on the arrival). */
+  private async uploadsArrivedIn(exec: Exec, workspaceId: string, sourceId: string): Promise<string[]> {
+    const rows = await exec.selectDistinct({ uploadId: sql<string | null>`${sourceArrival.origin} ->> 'uploadId'` }).from(sourceArrival)
+      .where(and(eq(sourceArrival.sourceId, sourceId), eq(sourceArrival.workspaceId, workspaceId), sql`${sourceArrival.origin} ? 'uploadId'`));
+    return rows.map(r => r.uploadId).filter((u): u is string => typeof u === 'string' && /^[0-9a-f-]{36}$/i.test(u));
+  }
+
+  /**
+   * ADR-0025 §7: deleting a source removes every stored copy of what it was made from, and so the upload it came from
+   * too, once no other item uses those bytes. A completed upload is stored once under its SHA-256 (`originals/<sha256>`,
+   * ADR-0017), shared by every upload of the same bytes in any workspace, and read by an import batch by its SHA-256.
+   * So: each upload this source's content arrived from is removed (its row; an import batch that lists it keeps it), and
+   * the stored file goes once no upload of any workspace and no import batch names its SHA-256. Runs after the source is
+   * gone; a failure leaves the bytes for a later cleanup and is audited by its code only.
+   */
+  private async forgetUploads(ctx: RequestContext, sourceId: string, uploadIds: string[]): Promise<void> {
+    if (!uploadIds.length) return;
+    try {
+      const gone = await this.db.orm.transaction(async tx => {
+        const mine = await tx.select({ id: upload.id, sha256: upload.sha256 }).from(upload)
+          .where(and(eq(upload.workspaceId, ctx.workspace.id), inArray(upload.id, uploadIds)));
+        const keys: string[] = [];
+        let removed = 0;
+        for (const sha256 of [...new Set(mine.map(u => u.sha256).filter((h): h is string => !!h))]) {
+          // Every upload of these bytes, in any workspace, locked: a new upload of them waits, or comes after and keeps none.
+          const all = await tx.select({ id: upload.id }).from(upload).where(eq(upload.sha256, sha256)).for('update');
+          const listed = new Set((await tx.select({ uploads: importBatch.uploads }).from(importBatch)
+            .where(sql`${importBatch.uploads} @> ${JSON.stringify([{ sha256 }])}::jsonb`))
+            .flatMap(b => b.uploads.map(u => String(u.uploadId ?? ''))));
+          const ours = mine.filter(u => u.sha256 === sha256 && !listed.has(u.id)).map(u => u.id);
+          if (ours.length) {
+            await tx.delete(upload).where(inArray(upload.id, ours));
+            removed += ours.length;
+          }
+          const others = all.filter(u => !ours.includes(u.id)).length;
+          if (others === 0 && listed.size === 0) keys.push(uploadOriginalKey(sha256));
+        }
+        if (removed || keys.length) await audit(tx, ctx, 'source.uploads_removed', 'source', sourceId, { uploads: removed, storedFiles: keys.length });
+        return keys;
+      });
+      for (const key of gone) await this.storage.delete(key).catch(() => undefined);
+    } catch (error) {
+      await audit(this.db.orm, ctx, 'source.uploads_remove_failed', 'source', sourceId, { message: unexpectedFailure(error).slice(0, 200) })
+        .catch(() => undefined);
+    }
+  }
+
+  // ----- ADR-0025: files that are not text -----------------------------------------------------------------------
+
+  /**
+   * ADR-0025 §6 level 1: the source in this workspace that holds a file revision of exactly these bytes (the same
+   * `original_sha256`), the oldest first, or null. A conversation's raw export is not a file and is never matched.
+   */
+  async findFileByOriginal(exec: Exec, workspaceId: string, originalSha256: string): Promise<FileMatch | null> {
+    const found = (await exec.select({ s: source, revisionId: sourceRevision.id, readState: sourceRevision.readState, readReason: sourceRevision.readReason }).from(source)
+      .innerJoin(sourceRevision, eq(sourceRevision.sourceId, source.id))
+      .where(and(
+        eq(source.workspaceId, workspaceId), eq(sourceRevision.originalSha256, originalSha256), isNotNull(sourceRevision.readState),
+        ne(source.kind, 'chat'),
+      ))
+      .orderBy(asc(source.createdAt), asc(sourceRevision.revisionNo)).limit(1))[0];
+    return found ? { row: found.s, revisionId: found.revisionId, reading: readingOf(found) } : null;
+  }
+
+  /**
+   * ADR-0025 §6 level 1, checked before any reading: when these bytes are already a file of this workspace (or, with
+   * `sourceId`, already a revision of that source), nothing new is made. The arrival is recorded, and a never-send
+   * arrival makes the existing source never-send, as for text (the strictest setting wins). Null when they are new.
+   */
+  async fileArrivesAgain(ctx: RequestContext, input: FileArrival): Promise<StoredFile | null> {
+    requireCapability(ctx.actor, 'propose');
+    return this.db.orm.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.sources:${ctx.workspace.id}`}))`);
+      return this.arrivedAgain(tx, ctx, input);
+    });
+  }
+
+  private async arrivedAgain(tx: Exec, ctx: RequestContext, input: FileArrival): Promise<StoredFile | null> {
+    let match: FileMatch | null;
+    if (input.sourceId) {
+      const row = await findSource(tx, ctx.workspace.id, input.sourceId, true);
+      if (row.kind === 'chat') throw sourceIsChat();
+      const same = (await tx.select({ id: sourceRevision.id, readState: sourceRevision.readState, readReason: sourceRevision.readReason }).from(sourceRevision).where(and(
+        eq(sourceRevision.sourceId, row.id), eq(sourceRevision.originalSha256, input.originalSha256), isNotNull(sourceRevision.readState),
+      )).orderBy(asc(sourceRevision.revisionNo)).limit(1))[0];
+      match = same ? { row, revisionId: same.id, reading: readingOf(same) } : null;
+    } else {
+      match = await this.findFileByOriginal(tx, ctx.workspace.id, input.originalSha256);
+    }
+    if (!match) return null;
+    // A new source asked for as allowed never loosens; one asked for as never-send tightens. A new revision of a source
+    // takes the source's own flag, so it tightens nothing.
+    const tighten = !input.sourceId && !input.aiAllowed && match.row.aiAllowed;
+    const row = tighten ? await this.tightenNeverSend(tx, ctx, match.row.id) : match.row;
+    const arrivalId = (await tx.insert(sourceArrival).values(this.fileArrivalRow(ctx, row, match.revisionId, 'same_content', input, tighten))
+      .returning({ id: sourceArrival.id }))[0]!.id;
+    if (tighten) {
+      await audit(tx, ctx, 'source.updated', 'source', row.id, { changes: { aiAllowed: false }, cause: 'never_send_arrival', arrivalId });
+    }
+    return {
+      sourceId: row.id, mediaType: row.mediaType, revisionId: match.revisionId, outcome: 'same_content', deduplicated: true, neverSendTightened: tighten,
+      created: false, reading: match.reading,
+    };
+  }
+
+  private fileArrivalRow(
+    ctx: RequestContext, src: Pick<SourceRow, 'id' | 'kind' | 'title' | 'originKey' | 'aiAllowed'>, revisionId: string | null,
+    outcome: ArrivalOutcome, input: FileArrival, tightened: boolean,
+  ) {
+    return {
+      id: newId(), workspaceId: ctx.workspace.id, sourceId: src.id, revisionId, outcome, actorId: ctx.actor.id, requestId: ctx.requestId ?? null,
+      kind: src.kind, title: input.title ?? src.title, fileName: input.fileName, originKey: src.originKey,
+      // The upload it came from, so that deleting the source removes it too (ADR-0025 §7). Ids only.
+      origin: { uploadId: input.uploadId },
+      // For a file, what arrived is its bytes: the arrival names the original's SHA-256 and size (ADR-0025 §6 level 1).
+      contentSha256: input.originalSha256, byteLength: input.originalByteLength,
+      aiAllowedRequested: input.sourceId ? src.aiAllowed : input.aiAllowed, neverSendTightened: tightened,
+    };
+  }
+
+  /**
+   * ADR-0025 §2: stores a file that was recognised and read (or kept without reading) as a new source, or, with
+   * `sourceId`, as a new revision of that source. Its original is already in the source's folder (`original.storageKey`);
+   * its text layer becomes the revision's text, its map the revision's parts, and both are written once, here, in one
+   * transaction with the passages, the arrival and the audit event. The duplicate check runs again inside the
+   * transaction: a file that arrived meanwhile is matched as fileArrivesAgain matches it, and nothing is stored.
+   */
+  async storeFile(ctx: RequestContext, input: StoreFile): Promise<StoredFile> {
+    requireCapability(ctx.actor, 'propose');
+    const ex = input.extraction;
+    const text = ex.text;
+    assertStorableText(text);
+    const sha = sha256Hex(text);
+    const textBytes = Buffer.byteLength(text, 'utf8');
+    const libraries = { ...input.extractor.libraries };
+    const leftOut = Object.fromEntries(Object.entries(ex.leftOut).filter(([, n]) => typeof n === 'number' && n > 0));
+    const revisionColumns = (sourceId: string, revisionId: string, revisionNo: number) => ({
+      id: revisionId, sourceId, revisionNo, contentText: text, contentSha256: sha, byteLength: textBytes, lineCount: countLines(text),
+      storageKey: input.original.storageKey, note: input.note ?? null, createdByActorId: ctx.actor.id, normalisedSha256: normalisedSha256(text),
+      originalSha256: input.originalSha256, originalByteLength: input.originalByteLength, originalMediaType: input.original.mediaType,
+      originalFrom: { uploadId: input.uploadId, uploadSha256: input.originalSha256 },
+      textMadeBy: input.extractor.name, textMadeByVersion: input.extractor.version,
+      textMadeWith: Object.keys(libraries).length ? libraries : null,
+      readState: ex.state, readReason: ex.reason, readLimit: ex.reason === 'too_large' ? ex.limit : null,
+      readLeftOut: Object.keys(leftOut).length ? leftOut : null, originalFileName: input.fileName.slice(0, 500) || null,
+    });
+    const writeParts = async (tx: Exec, revisionId: string) => {
+      const rows = ex.parts.map((p, ordinal) => ({
+        id: newId(), workspaceId: ctx.workspace.id, revisionId, ordinal, kind: p.kind, number: p.number, name: p.name, level: p.level,
+        hidden: p.hidden, startChar: p.start, endChar: p.end, state: p.state, lineRuns: p.lineRuns ? p.lineRuns.map(r => [...r] as [number, number, number]) : null,
+        createdByActorId: ctx.actor.id,
+      }));
+      for (let i = 0; i < rows.length; i += 500) await tx.insert(sourceRevisionPart).values(rows.slice(i, i + 500));
+    };
+    const fileAudit = {
+      originalSha256: input.originalSha256, originalByteLength: input.originalByteLength, mediaType: input.original.mediaType,
+      readState: ex.state, readReason: ex.reason, textMadeBy: input.extractor.name, textMadeByVersion: input.extractor.version,
+      parts: ex.parts.length,
+    };
+    const result = await this.db.orm.transaction(async tx => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`poii.sources:${ctx.workspace.id}`}))`);
+      const again = await this.arrivedAgain(tx, ctx, input);
+      if (again) return again;
+      if (!input.sourceId) {
+        const sourceId = input.newSourceId;
+        const revisionId = newId();
+        const stated = Object.fromEntries(Object.entries(ex.stated).filter(([, v]) => typeof v === 'string' && v !== ''));
+        // ADR-0025 §2: what the file states about itself is data under "Technical details", never the title by itself.
+        const origin = { fileName: input.fileName, ...(Object.keys(stated).length ? { fileStated: stated } : {}) };
+        const row = (await tx.insert(source).values({
+          id: sourceId, workspaceId: ctx.workspace.id, title: input.title ?? input.fileName, kind: 'upload', mediaType: input.original.mediaType,
+          origin, originKey: null, aiAllowed: input.aiAllowed, createdByActorId: ctx.actor.id,
+        }).returning())[0]!;
+        await tx.insert(sourceRevision).values(revisionColumns(sourceId, revisionId, 1));
+        await writeParts(tx, revisionId);
+        await writePassages(tx, { id: revisionId, sourceId, workspaceId: ctx.workspace.id, contentText: text, origin, title: row.title, createdByActorId: ctx.actor.id });
+        if (!input.aiAllowed) await keepNeverSendFlags(tx, { sourceIds: [sourceId] });
+        await tx.insert(sourceArrival).values(this.fileArrivalRow(ctx, row, revisionId, 'created', input, false));
+        await audit(tx, ctx, 'source.created', 'source', sourceId, {
+          kind: 'upload', contentSha256: sha, byteLength: textBytes, aiAllowed: input.aiAllowed, originKey: null, file: fileAudit,
+        });
+        return { sourceId, mediaType: row.mediaType, revisionId, outcome: 'created' as const, deduplicated: false, neverSendTightened: false, created: true, row };
+      }
+      const src = await findSource(tx, ctx.workspace.id, input.sourceId, true);
+      const revisions = await revisionsOf(tx, src.id);
+      const current = revisions[revisions.length - 1]!;
+      // Until the contract step of migration 0025's narrowed unique rule (ADR-0003) drops source_revision_hash_unique,
+      // one source cannot hold two revisions with the same text, whatever their originals.
+      const sameText = revisions.find(r => r.contentSha256 === sha);
+      if (sameText) {
+        throw conflict('revision_content_exists', `Revision ${sameText.revisionNo} of this source already has exactly this text`, {
+          revisionId: sameText.id, revisionNo: sameText.revisionNo,
+        });
+      }
+      const revisionId = newId();
+      const inserted = (await tx.insert(sourceRevision).values(revisionColumns(src.id, revisionId, current.revisionNo + 1)).returning(revisionMetaColumns))[0]!;
+      await writeParts(tx, revisionId);
+      await writePassages(tx, { id: revisionId, sourceId: src.id, workspaceId: ctx.workspace.id, contentText: text, origin: src.origin, title: src.title, createdByActorId: ctx.actor.id });
+      if (!src.aiAllowed) await keepNeverSendFlags(tx, { sourceIds: [src.id] });
+      await tx.insert(sourceArrival).values(this.fileArrivalRow(ctx, src, revisionId, 'revision_added', input, false));
+      // The source's type is its current original's (ADR-0025 §2).
+      if (src.mediaType !== input.original.mediaType) await tx.update(source).set({ mediaType: input.original.mediaType }).where(eq(source.id, src.id));
+      const reanchored = await this.reanchorEvidence(tx, ctx, src.id, inserted.id, inserted.revisionNo, text);
+      await audit(tx, ctx, 'source.revision_added', 'source', src.id, { revisionId, revisionNo: inserted.revisionNo, contentSha256: sha, reanchored, file: fileAudit });
+      return {
+        sourceId: src.id, mediaType: input.original.mediaType, revisionId, outcome: 'revision_added' as const, deduplicated: false, neverSendTightened: false,
+        created: false, reanchored,
+      };
+    });
+    if ('row' in result && result.row) await this.afterCreated(ctx, result.row);
+    const { row: _row, ...stored } = result as StoredFile & { row?: SourceRow };
+    return stored;
   }
 
   /** Records citing this source, including through evidence that became unavailable when it was deleted. */
