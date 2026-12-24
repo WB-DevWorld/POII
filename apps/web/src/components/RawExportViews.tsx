@@ -1,4 +1,4 @@
-import type { ReadingView } from '@poii/contracts';
+import type { ReadingPageView } from '@poii/contracts';
 import { ApiError, apiRaw, toProblem, type Problem } from '@/lib/api';
 import { formatBytes } from '@/lib/backup';
 import { codeTitle, jsonKindTerms, labelOf, rawExportStateTerms, readerViewTerms } from '@/lib/labels';
@@ -120,7 +120,7 @@ function OriginalProblem({ problem }: { problem: Problem }) {
   return <ProblemNotice problem={problem} title="The raw export could not be read." />;
 }
 
-type Revision = ReadingView['revision'];
+type Revision = ReadingPageView['revision'];
 
 /** Raw or Structure in place of the readable text, or Raw beside it (Side by side); nothing for Read. */
 export async function RawExportView({ views, sourceId, revision }: { views: RawViews; sourceId: string; revision: Revision }) {

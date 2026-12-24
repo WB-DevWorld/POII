@@ -115,9 +115,9 @@ export const shownInCopy = (view: Pick<ReadingView, 'marks'>): string[] => [...n
  * at every check and made again each time). The Reader's offline mark and the copy (`sourceMeta`) both ask this, so
  * the mark says "too long" whenever the copy is not kept for being too long.
  */
-export function sourceNotKept(view: Pick<ReadingView, 'source' | 'revision' | 'marks'>): NotKept | null {
-  if (!view.source.aiAllowed) return 'never_send';
-  if (view.revision.contentText.length > MAX_TEXT_CHARS || shownInCopy(view).length > MAX_CHECK_IDS) return 'too_long';
+export function sourceNotKept({ aiAllowed, chars, records }: { aiAllowed: boolean; chars: number; records: number }): NotKept | null {
+  if (!aiAllowed) return 'never_send';
+  if (chars > MAX_TEXT_CHARS || records > MAX_CHECK_IDS) return 'too_long';
   return null;
 }
 
@@ -200,7 +200,7 @@ export const quotedSources = (record: Pick<RecordDetail, 'evidence'>): string[] 
 /** A source's or a record's copy as the server makes it; not kept for the reasons `sourceNotKept` and `recordNotKept` give. */
 export function sourceMeta(view: ReadingView, records: readonly RecordSummary[], person: string, now: Date): CopyMeta {
   const item = itemKey({ kind: 'source', id: view.source.id });
-  const reason = sourceNotKept(view);
+  const reason = sourceNotKept({ aiAllowed: view.source.aiAllowed, chars: view.revision.contentText.length, records: shownInCopy(view).length });
   if (reason) return { v: META_VERSION, keep: false, item, reason };
   return {
     v: META_VERSION,

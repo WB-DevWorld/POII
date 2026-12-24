@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import type { ActionState } from '@/lib/action-state';
 import type { Span } from '@/lib/offsets';
+import type { PageText } from '@/lib/page-text';
 import { ActionForm, SubmitButton } from './ActionForm';
 import { SpanFields, useSpanSelection } from './SpanPicker';
 
@@ -13,7 +14,8 @@ type Props = {
   tags: ReactNode;
   sourceId: string;
   revisionId: string;
-  content: string;
+  /** The page of the text being read. */
+  content: PageText;
   initialSpan: Span | null;
   /** The element holding the text whose selection picks the passage (the Reader's is `reading-text`). */
   preId?: string;

@@ -12,8 +12,9 @@
 // in the order they say it, and a raw export of several megabytes costs one pass over its text per level opened.
 //
 // Everything here is pure (no fetch, no React), so it is unit-tested in test/raw-views.test.ts.
-import type { ReadingView } from '@poii/contracts';
-import { PAGE_WEIGHT, filterParam, idParam } from './reading';
+import type { ReadingPageView } from '@poii/contracts';
+import { SMALL_PAGE_WEIGHT } from '@poii/contracts/reader';
+import { filterParam, idParam } from './reading';
 
 // ----- Which views there are, and which one is open ---------------------------------------------------------------
 
@@ -41,7 +42,7 @@ export const isJsonMediaType = (mediaType: string) => /^application\/(?:[\w.+-]+
  * made its text holds it; an imported conversation without one does not; any other source has none. Only a JSON
  * original is a raw export: a file that is not text (ADR-0025) also holds an original, read in its own way.
  */
-export function rawExportState(view: Pick<ReadingView, 'source' | 'revision'>): RawExportState {
+export function rawExportState(view: Pick<ReadingPageView, 'source' | 'revision'>): RawExportState {
   const origin = view.source.origin as { importedFrom?: unknown };
   const imported = view.source.kind === 'import' && typeof origin.importedFrom === 'string' && IMPORTED_FROM.includes(origin.importedFrom);
   if (!imported) return 'not_applicable';
@@ -62,10 +63,10 @@ export const RAW_PAGE_BYTES = 8 * 1024;
 /** What a page of Raw adds to the response, at most (see RAW_PAGE_BYTES). */
 export const RAW_PAGE_WEIGHT = Math.ceil(RAW_PAGE_BYTES * 3.2);
 /**
- * Side by side pages the readable copy by this weight (lib/reading.ts readingPages) instead of PAGE_WEIGHT, so that
+ * Side by side pages the readable copy by this weight (the API, `size=small`) instead of PAGE_WEIGHT, so that
  * the text and a page of Raw together weigh what a page of the Reader does.
  */
-export const SIDE_TEXT_WEIGHT = PAGE_WEIGHT - RAW_PAGE_WEIGHT;
+export const SIDE_TEXT_WEIGHT = SMALL_PAGE_WEIGHT;
 
 export function rawPageCount(byteLength: number): number {
   return Math.max(1, Math.ceil(byteLength / RAW_PAGE_BYTES));
@@ -480,7 +481,7 @@ export type RawViews = {
 type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-export function rawViewsOf(view: Pick<ReadingView, 'source' | 'revision'>, sp: Params, base: string): RawViews {
+export function rawViewsOf(view: Pick<ReadingPageView, 'source' | 'revision'>, sp: Params, base: string): RawViews {
   const state = rawExportState(view);
   const byteLength = state === 'held' ? view.revision.original!.byteLength : 0;
   const open = state === 'held' ? (viewParam(one(sp.view)) ?? 'read') : 'read';

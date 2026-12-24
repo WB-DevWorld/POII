@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import type { ReadingPart, ReadingView } from '@poii/contracts';
+import type { ReadingPageView } from '@poii/contracts';
 import { CodeTag } from '@/components/Badges';
 import {
-  columnName, downloadWords, fileKindWords, fileStateSentences, noTextSentence, originalHref, readByWords,
-  WIDE_SHEET_COLUMNS, type FilePage, type FileSection,
+  columnName, downloadWords, fileKindWords, fileStateSentencesOf, noTextSentence, originalHref, readByWords,
+  WIDE_SHEET_COLUMNS, type FileSection,
 } from '@/lib/file-parts';
 import { formatBytes } from '@/lib/backup';
 import { codeTitle, fileLeftOutTerms, fileReadReasonTerms, fileReadStateTerms, labelOf } from '@/lib/labels';
@@ -20,7 +20,7 @@ import f from './FileParts.module.css';
 // - FileFacts and FileTechnical: what the details panel adds for a file: the original held, its size and the link,
 //   and under "Technical details" its SHA-256, the extractor that read it and its version.
 
-type Revision = ReadingView['revision'];
+type Revision = ReadingPageView['revision'];
 
 /** A file's state as a tag: "Read", "Read in part", or why it was not read ("Not read: damaged"). */
 export function FileStateTag({ reading, testId }: { reading: NonNullable<Revision['reading']>; testId?: string }) {
@@ -59,10 +59,10 @@ export function FileDownload({ sourceId, revision, className }: { sourceId: stri
 }
 
 /** The header notice: the state, what it means, the original. Older versions say what read them. */
-export function FileState({ sourceId, revision, parts }: { sourceId: string; revision: Revision; parts: readonly ReadingPart[] }) {
+export function FileState({ sourceId, revision, file }: { sourceId: string; revision: Revision; file: ReadingPageView['file'] }) {
   const reading = revision.reading;
   if (!reading) return null;
-  const sentences = fileStateSentences(reading, parts);
+  const sentences = fileStateSentencesOf(reading, file?.main ?? null, file?.noText ?? { count: 0, words: [] });
   const readBy = revision.isCurrent ? null : readByWords(revision.textMadeBy, reading.libraries);
   return (
     <div
@@ -159,14 +159,13 @@ function SheetTable({
  * (its marks, the passage), `renderRange` a cell's text.
  */
 export function FileText({
-  parts, page, renderBlock, renderRange,
+  sections, renderBlock, renderRange,
 }: {
-  parts: readonly ReadingPart[];
-  page: FilePage;
+  sections: readonly FileSection[];
   renderBlock: (part: PagePart) => ReactNode;
   renderRange: (range: readonly [number, number]) => ReactNode[];
 }) {
-  return page.sections.map(section => {
+  return sections.map(section => {
     const id = `file-part-${section.first}${section.continued ? '-on' : ''}`;
     return (
       <section
@@ -175,7 +174,7 @@ export function FileText({
         aria-labelledby={id}
         data-testid="file-part"
         data-part-kind={section.kind}
-        data-part-number={parts[section.first]!.number}
+        data-part-number={section.number}
         data-part-state={section.noText ? 'no_text' : 'read'}
       >
         <h2 id={id} className={f.partHead} data-testid="file-part-heading">
