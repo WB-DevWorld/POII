@@ -69,6 +69,8 @@ export async function toSummaries(exec: Exec, rows: RecordRow[]): Promise<Record
     observedAtStatus: r.observedAtStatus,
     ...(r.effectiveAtPrecision ? { effectiveAtPrecision: r.effectiveAtPrecision } : {}),
     ...(r.observedAtPrecision ? { observedAtPrecision: r.observedAtPrecision } : {}),
+    ...(r.endedAt ? { endedAt: iso(r.endedAt) } : {}),
+    ...(r.trueUntil ? { trueUntil: iso(r.trueUntil) } : {}),
     supersedesRecordId: r.supersedesRecordId,
     supersededByRecordId: next.get(r.id)?.id ?? null,
     supersededByReviewState: next.get(r.id)?.reviewState ?? null,
@@ -194,7 +196,7 @@ export async function loadDetail(exec: Exec, workspaceId: string, id: string): P
 
 /** A full snapshot of the record and its evidence, stored with every version. */
 /** ADR-0027: fields that exist only where someone filled them in, so a record without them keeps the snapshot it always had. */
-const OPTIONAL_FIELDS: ReadonlySet<string> = new Set(['reopenWhen', 'effectiveAtPrecision', 'observedAtPrecision']);
+const OPTIONAL_FIELDS: ReadonlySet<string> = new Set(['reopenWhen', 'effectiveAtPrecision', 'observedAtPrecision', 'endedAt', 'trueUntil']);
 
 export async function snapshotOf(exec: Exec, row: RecordRow): Promise<Record<string, unknown>> {
   const evidence = await exec.select().from(recordEvidence).where(eq(recordEvidence.recordId, row.id))

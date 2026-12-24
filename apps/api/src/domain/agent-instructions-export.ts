@@ -15,6 +15,7 @@ import {
   AGENT_INSTRUCTIONS_FORMAT, AGENT_INSTRUCTIONS_VERSION,
   type AgentInstructionFileName, type ApprovalView, type EvidenceView, type RecordSummary,
 } from '@poii/contracts';
+import { endsText } from './context-pack.js';
 import { fidelityNote, GLOSSARY_URL, kindWord, stageWord } from './plain-words.js';
 
 export const BODY_MARKER = '<!-- poii:body -->';
@@ -143,7 +144,7 @@ export function renderBody(records: AgentRecordInput[], archived: ReadonlySet<st
     const approval = currentApproval(r.approvals);
     out.push(`- Record ${code(s.id)} · kind: ${s.kind} · lifecycle: ${s.lifecycleStatus}`);
     out.push(`- In plain words: ${kindWord(s.kind)}, confirmed and current; stage: ${stageWord(s.lifecycleStatus)}.`);
-    out.push(`- Effective: ${time(s.effectiveAt, s.effectiveAtStatus, s.effectiveAtPrecision)} · observed: ${time(s.observedAt, s.observedAtStatus, s.observedAtPrecision)}`);
+    out.push(`- Effective: ${time(s.effectiveAt, s.effectiveAtStatus, s.effectiveAtPrecision)} · observed: ${time(s.observedAt, s.observedAtStatus, s.observedAtPrecision)}${endsText(s)}`);
     out.push(`- Approval: ${approvalText(approval)}`);
     if (approval?.antecedentRecordId) out.push(`- Replaces: record ${code(approval.antecedentRecordId)}`);
     else if (s.supersedesRecordId) out.push(`- Replaces: record ${code(s.supersedesRecordId)}`);

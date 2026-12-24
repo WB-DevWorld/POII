@@ -40,6 +40,7 @@ export class IdentityService {
     const extras = [
       ...(this.settings.reopenWhenEnabled ? ['reopen_when' as const] : []),
       ...(this.settings.datePrecisionEnabled ? ['date_precision' as const] : []),
+      ...(this.settings.recordEndEnabled ? ['ended_on' as const] : []),
     ];
     return {
       actor: toActorView(ctx.actor),

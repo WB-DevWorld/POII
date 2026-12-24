@@ -131,6 +131,8 @@ export function sharedRecord(s: RecordSummary): SharedRecord {
     observedAt: s.observedAt, observedAtStatus: s.observedAtStatus,
     ...(s.effectiveAtPrecision ? { effectiveAtPrecision: s.effectiveAtPrecision } : {}),
     ...(s.observedAtPrecision ? { observedAtPrecision: s.observedAtPrecision } : {}),
+    ...(s.endedAt ? { endedAt: s.endedAt } : {}),
+    ...(s.trueUntil ? { trueUntil: s.trueUntil } : {}),
   };
 }
 

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   ConfirmRecordRequest, CountRecordsQuery, CreateRecordRequest, EvidenceInput, ListRecordsQuery, RecordCountResponse, RecordDetail,
-  RecordListItem, RecordSummary, RejectRecordRequest, SetStatusRequest, StatedRole, StatementMode, SupersedeRecordRequest, UpdateRecordRequest,
+  RecordListItem, RecordSummary, RejectRecordRequest, SetRecordEndRequest, SetStatusRequest, StatedRole, StatementMode, SupersedeRecordRequest, UpdateRecordRequest,
 } from '@poii/contracts';
 import type { WithheldRecord } from '@poii/contracts';
 import { assertSourceReadableByAi, neverSendRecordIds, recordsForAi, withheldRecord } from '../../ai/disclosure.js';
@@ -419,6 +419,33 @@ export class RecordsService {
       await audit(tx, ctx, 'record.status_set', 'record', id, {
         from: row.lifecycleStatus, to: input.lifecycleStatus, observedAtStatus: times.observedAtStatus,
       });
+    });
+    return loadDetail(this.db.orm, ctx.workspace.id, id);
+  }
+
+  /**
+   * ADR-0027: when it stopped being true, and until when it is meant to be. Whether the record counts as current does not
+   * change: only a confirmed replacement does that. The page and every pack say the date beside it.
+   */
+  async setEnd(ctx: RequestContext, id: string, input: SetRecordEndRequest): Promise<RecordDetail> {
+    requireCapability(ctx.actor, 'propose');
+    await this.db.orm.transaction(async tx => {
+      const row = await findRecord(tx, ctx.workspace.id, id, true);
+      if (row.reviewState === 'rejected') throw conflict('already_rejected', 'A rejected record never held, so it cannot end');
+      if (row.reviewState === 'confirmed') requireCapability(ctx.actor, 'confirm');
+      const pick = (value: string | null | undefined, had: Date | null) => (value === undefined ? had : value === null ? null : new Date(value));
+      const endedAt = pick(input.endedAt, row.endedAt);
+      const trueUntil = pick(input.trueUntil, row.trueUntil);
+      if (input.endedAt && endedAt!.getTime() > Date.now()) {
+        throw badRequest('end_in_the_future', 'endedAt is in the future: use trueUntil for a date still to come');
+      }
+      const start = row.effectiveAtStatus === 'known' ? row.effectiveAt : null;
+      for (const [name, value, asked] of [['endedAt', endedAt, input.endedAt], ['trueUntil', trueUntil, input.trueUntil]] as const) {
+        if (asked && start && value! < start) throw badRequest('end_before_start', `${name} is before the time the record holds from`);
+      }
+      if (endedAt?.getTime() === row.endedAt?.getTime() && trueUntil?.getTime() === row.trueUntil?.getTime()) return;
+      await changeRecord(tx, id, { endedAt, trueUntil }, 'edit', ctx.actor.id, input.note ?? null);
+      await audit(tx, ctx, 'record.end_set', 'record', id, { endedAt: endedAt?.toISOString() ?? null, trueUntil: trueUntil?.toISOString() ?? null });
     });
     return loadDetail(this.db.orm, ctx.workspace.id, id);
   }

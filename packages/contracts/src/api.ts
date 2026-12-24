@@ -59,7 +59,7 @@ export const MeResponse = z.object({
   /** ADR-0016: every capability this actor holds (for example `manage_people` shows the People page). */
   allowed: z.array(Capability).optional(),
   /** ADR-0027: the optional fields of a record this POII takes. Absent when none is switched on. */
-  recordExtras: z.array(z.enum(['reopen_when', 'date_precision'])).optional(),
+  recordExtras: z.array(z.enum(['reopen_when', 'date_precision', 'ended_on'])).optional(),
   /** ADR-0027: a pack can be compared with the records as they are now. Absent while that is off. */
   packCheck: z.literal(true).optional(),
   /** ADR-0027: a context pack can be made with a hand-over outline. Absent while that is off. */
@@ -255,6 +255,19 @@ export const ConfirmRecordRequest = z.object({
   /** Defaults to supersedesRecordId when the record supersedes another. */
   antecedentRecordId: Id.optional(),
 });
+/**
+ * `POST /v1/records/:id/end` (POII_RECORD_END_ENABLED, ADR-0027). A field left out keeps what is there; null takes it away.
+ * Neither changes whether the record counts as current: only a replacement does that.
+ */
+export const SetRecordEndRequest = z.object({
+  /** When it stopped being true. Never in the future. */
+  endedAt: IsoTime.nullable().optional(),
+  /** Until when it is meant to be true. */
+  trueUntil: IsoTime.nullable().optional(),
+  note: z.string().max(2000).optional(),
+}).refine(v => v.endedAt !== undefined || v.trueUntil !== undefined, 'Give endedAt or trueUntil');
+export type SetRecordEndRequest = z.infer<typeof SetRecordEndRequest>;
+
 export const RejectRecordRequest = z.object({
   reason: z.string().min(1).max(2000),
   /** POII_REOPEN_WHEN_ENABLED (ADR-0027): what would have to change for this to be worth looking at again. */
@@ -315,6 +328,9 @@ export const RecordSummary = z.object({
   /** How exact the two times are. Present only when someone said so. */
   effectiveAtPrecision: TimePrecision.optional(),
   observedAtPrecision: TimePrecision.optional(),
+  /** ADR-0027: when it stopped being true, and until when it was meant to be. Present only when someone said so. */
+  endedAt: IsoTime.optional(),
+  trueUntil: IsoTime.optional(),
   supersedesRecordId: Id.nullable(),
   supersededByRecordId: Id.nullable(),
   /** Review state of `supersededByRecordId`: only `confirmed` means this record is replaced; `candidate` means a
@@ -3295,6 +3311,9 @@ export const SharedRecord = z.object({
   /** How exact the two times are. Present only when someone said so. */
   effectiveAtPrecision: TimePrecision.optional(),
   observedAtPrecision: TimePrecision.optional(),
+  /** ADR-0027: when it stopped being true, and until when it was meant to be. Present only when someone said so. */
+  endedAt: IsoTime.optional(),
+  trueUntil: IsoTime.optional(),
 });
 export type SharedRecord = z.infer<typeof SharedRecord>;
 

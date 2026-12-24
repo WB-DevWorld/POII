@@ -192,8 +192,8 @@ describe('records that count now, and the count of a list (integration, fresh da
     assert.deepEqual(new Set(confirmed.map(r => r.id)), new Set([ids.priceDecision, ids.limitAgain, ids.limit, ids.nats, ids.bull]));
     // Rows asked for without the filter carry no `current`: the fields of a RecordSummary, with the passage each rests
     // on and where it is filed (serious gap 10), on every list, the waiting one included.
-    // How exact a time is (ADR-0027) is there only where someone said so, and nobody did here.
-    const whenSaid = new Set(['effectiveAtPrecision', 'observedAtPrecision']);
+    // How exact a time is, and when a record ended (ADR-0027), are there only where someone said so, and nobody did here.
+    const whenSaid = new Set(['effectiveAtPrecision', 'observedAtPrecision', 'endedAt', 'trueUntil']);
     const fields = [...Object.keys(RecordSummary.shape).filter(key => !whenSaid.has(key)), 'primaryEvidence', 'filedIn'].sort();
     for (const query of ['limit=200', 'kind=decision&reviewState=confirmed', 'current=false&limit=200', 'reviewState=candidate']) {
       for (const row of await list(query)) assert.deepEqual(Object.keys(row).sort(), fields, `${query}: ${String(row.title)}`);

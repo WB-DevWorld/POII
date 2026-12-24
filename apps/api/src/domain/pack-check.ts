@@ -27,6 +27,7 @@ export function packChangesOf(was: PackRecord, is: RecordNow | undefined, forAi:
   const details = (kind: string, statedBy: string | null, role: string, mode: string, t: Partial<PackRecord['times']>, conflicts: unknown) => same([
     kind, statedBy, role, mode, t.effectiveAt ?? null, t.effectiveAtStatus ?? null, t.observedAt ?? null, t.observedAtStatus ?? null,
     t.effectiveAtPrecision ?? null, t.observedAtPrecision ?? null, conflicts ?? null,
+    t.endedAt ?? null, t.trueUntil ?? null,
   ]);
   if (details(was.kind, was.attribution.statedByActorId, was.attribution.statedRole, was.attribution.statementMode, was.times, was.times.timeConflicts)
     !== details(s.kind, is.statedByActorId, s.statedRole, s.statementMode, s, is.timeConflicts)) changes.push('details_changed');

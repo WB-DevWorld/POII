@@ -117,6 +117,7 @@ import { CaptureSettler } from './modules/connector/capture-settler.js';
 // "Was this already ruled out, and why?" (ADR-0027): only while POII_RULED_OUT_ENABLED=true; otherwise its route does not exist (404).
 import { DeletionReachController } from './modules/deletion-reach/deletion-reach.controller.js';
 import { DeletionReachService } from './modules/deletion-reach/deletion-reach.service.js';
+import { RecordEndController } from './modules/records/record-end.controller.js';
 import { PackCheckController } from './modules/pack-check/pack-check.controller.js';
 import { PackCheckService } from './modules/pack-check/pack-check.service.js';
 import { RuledOutController } from './modules/ruled-out/ruled-out.controller.js';
@@ -179,6 +180,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(ruledOut ? [RuledOutController] : []), // was this already ruled out
       ...(deletionReach ? [DeletionReachController] : []), // what a deletion could not reach
       ...(packCheck ? [PackCheckController] : []), // is this pack still current
+      ...(settings.recordEndEnabled ? [RecordEndController] : []), // when a record ended
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },

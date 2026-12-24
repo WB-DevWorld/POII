@@ -3,6 +3,7 @@ import { AnchorBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge,
 import { LayoutPreview } from '@/components/LayoutPreview';
 import { formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, changeKindTerms, evidenceRoleTerms, sourceKindTerms, stalenessTerms } from '@/lib/labels';
+import { endLines } from '@/lib/record-end';
 import s from './shared.module.css';
 
 // What a guest reads on a shared page (ADR-0016 slice 2), one view per kind. Only what the API sent: no ids, no links
@@ -120,6 +121,7 @@ export function SharedStoryView({ item }: { item: Story }) {
           <dt>Last seen to hold</dt>
           <dd><TimeValue value={record.observedAt} status={record.observedAtStatus} precision={record.observedAtPrecision} conflicts={record.timeConflicts} /></dd>
         </div>
+        {endLines(record).length ? <div><dt>Until</dt><dd>{endLines(record).join('. ')}</dd></div> : null}
         <div>
           <dt>Recorded</dt>
           <dd>{formatTime(record.recordedAt)}</dd>

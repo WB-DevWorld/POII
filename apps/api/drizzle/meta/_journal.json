@@ -183,6 +183,13 @@
       "when": 1798149777681,
       "tag": "0025_reopen_and_precision",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798152527657,
+      "tag": "0026_record_end",
+      "breakpoints": true
     }
   ]
 }

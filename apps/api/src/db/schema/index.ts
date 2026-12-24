@@ -213,6 +213,9 @@ export const record = pgTable('record', {
   /** How exact the known times are; null: nobody said, which is not the same as exact. */
   effectiveAtPrecision: timePrecision('effective_at_precision'),
   observedAtPrecision: timePrecision('observed_at_precision'),
+  /** When it stopped being true, and until when it is meant to be; null: nobody said. Neither changes what counts as current. */
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  trueUntil: timestamp('true_until', { withTimezone: true }),
   /** Competing values when a time status is `conflicting`: [{ value, sourceId, note }]. */
   timeConflicts: jsonb('time_conflicts').$type<Array<Record<string, unknown>>>(),
   supersedesRecordId: uuid('supersedes_record_id').references((): AnyPgColumn => record.id),

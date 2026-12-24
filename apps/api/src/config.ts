@@ -72,6 +72,8 @@ export interface Settings {
   reopenWhenEnabled: boolean;
   /** ADR-0027: a time may say how exact it is. */
   datePrecisionEnabled: boolean;
+  /** ADR-0027: a record may say when it ended, and until when it is meant to hold. */
+  recordEndEnabled: boolean;
   /**
    * POII_DELETIONS_LIST_ENABLED: deletions and never-send marks are also listed, by id, at the backup target, so that they
    * can be done again after a restore (docs/runbooks/deletions-list.md). Off unless true.
@@ -162,6 +164,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     handOverEnabled: flagSetting(env, 'POII_HAND_OVER_ENABLED'),
     reopenWhenEnabled: flagSetting(env, 'POII_REOPEN_WHEN_ENABLED'),
     datePrecisionEnabled: flagSetting(env, 'POII_DATE_PRECISION_ENABLED'),
+    recordEndEnabled: flagSetting(env, 'POII_RECORD_END_ENABLED'),
     deletionsListEnabled: flagSetting(env, 'POII_DELETIONS_LIST_ENABLED'),
   };
 }

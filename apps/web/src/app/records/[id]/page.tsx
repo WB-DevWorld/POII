@@ -6,6 +6,7 @@ import {
   deleteRecordAction,
   rejectRecordAction,
   removeEvidenceAction,
+  setRecordEndAction,
   setStatusAction,
   updateRecordAction,
 } from '@/app/actions';
@@ -38,6 +39,7 @@ import {
   timeStatusTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { endLines } from '@/lib/record-end';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, recordNotKept } from '@/lib/offline-store';
@@ -376,6 +378,12 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             <TimeValue value={record.observedAt} status={record.observedAtStatus} precision={record.observedAtPrecision} conflicts={conflictsFor('observed', conflicts)} sources={timeSources} />
           </dd>
         </div>
+        {endLines(record).length ? (
+          <div>
+            <dt>Until</dt>
+            <dd data-testid="time-end">{endLines(record).map(line => <div key={line}>{line}</div>)}</dd>
+          </div>
+        ) : null}
       </dl>
 
       <h2>Evidence</h2>
@@ -492,6 +500,33 @@ export default async function RecordPage({ params, searchParams }: { params: Par
               <input id="status-note" name="note" maxLength={2000} />
               <SubmitButton className="secondary">Set stage</SubmitButton>
             </DraftForm>
+          </div>
+        ) : null}
+        {record.reviewState !== 'rejected' && extras.includes('ended_on') ? (
+          <div className="card">
+            <h3>When it ends</h3>
+            <p className="hint">
+              The dates are shown beside the record, in lists and in packs. It still counts as current until a confirmed record replaces it.
+            </p>
+            <ActionForm action={setRecordEndAction} aria-label="When it ends" testId="record-end">
+              <input type="hidden" name="recordId" value={record.id} />
+              {/* A day left as it is keeps the exact time that is recorded. */}
+              <input type="hidden" name="endedAtWas" value={record.endedAt?.slice(0, 10) ?? ''} />
+              <input type="hidden" name="trueUntilWas" value={record.trueUntil?.slice(0, 10) ?? ''} />
+              <div className="inline-fields">
+                <div>
+                  <label htmlFor="end-ended">Ended on (optional)</label>
+                  <input id="end-ended" name="endedAt" type="date" defaultValue={record.endedAt?.slice(0, 10) ?? ''} />
+                </div>
+                <div>
+                  <label htmlFor="end-until">Meant to hold until (optional)</label>
+                  <input id="end-until" name="trueUntil" type="date" defaultValue={record.trueUntil?.slice(0, 10) ?? ''} />
+                </div>
+              </div>
+              <label htmlFor="end-note">Note (optional)</label>
+              <input id="end-note" name="note" maxLength={2000} />
+              <SubmitButton className="secondary">Save the dates</SubmitButton>
+            </ActionForm>
           </div>
         ) : null}
         {record.reviewState !== 'rejected' ? (

@@ -630,6 +630,31 @@ export async function rejectRecordAction(_state: ActionState, fd: FormData): Pro
   redirect(readingReturn(fd, 'rejected') ?? recordsListReturn(trimmed(fd, 'listReturn'), 'rejected') ?? `/records/${id}?notice=rejected`);
 }
 
+export async function setRecordEndAction(_state: ActionState, fd: FormData): Promise<ActionState> {
+  const id = trimmed(fd, 'recordId');
+  const note = trimmed(fd, 'note');
+  try {
+    const day = (field: string, label: string) => {
+      const text = trimmed(fd, field);
+      if (text && text === trimmed(fd, `${field}Was`)) return undefined;
+      const iso = isoFromInput(text);
+      if (text && !iso) throw new InputProblem(`${label}: enter a date, or leave it empty.`);
+      return iso;
+    };
+    const endedAt = day('endedAt', 'Ended on');
+    const trueUntil = day('trueUntil', 'Meant to hold until');
+    if (endedAt !== undefined || trueUntil !== undefined) {
+      await apiJson(`/v1/records/${id}/end`, {
+        method: 'POST',
+        body: { ...(endedAt !== undefined ? { endedAt } : {}), ...(trueUntil !== undefined ? { trueUntil } : {}), ...(note ? { note } : {}) },
+      });
+    }
+  } catch (error) {
+    return failure(error);
+  }
+  redirect(`/records/${id}?notice=end`);
+}
+
 export async function setStatusAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   const id = trimmed(fd, 'recordId');
   try {

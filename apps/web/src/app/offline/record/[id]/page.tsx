@@ -8,6 +8,7 @@ import { authorityTerms, changeKindTerms, evidenceRoleTerms, labelOf, reviewStat
 import { offlinePerson } from '@/lib/offline-person';
 import { itemOfPath, recordMeta } from '@/lib/offline-store';
 import { CopyMetaTag, CopyNotice, NotKeptPage } from '../../CopyParts';
+import { endLines } from '@/lib/record-end';
 import s from '../../offline.module.css';
 
 // The copy of a record that a device keeps for reading offline (ADR-0015 §10): its story, as the record page tells
@@ -79,6 +80,7 @@ export default async function RecordCopyPage({ params }: { params: Promise<{ id:
           <dt>Last seen to hold</dt>
           <dd><TimeValue value={record.observedAt} status={record.observedAtStatus} precision={record.observedAtPrecision} /></dd>
         </div>
+        {endLines(record).length ? <div><dt>Until</dt><dd>{endLines(record).join('. ')}</dd></div> : null}
         <div>
           <dt>Recorded</dt>
           <dd>{formatTime(record.recordedAt)}</dd>

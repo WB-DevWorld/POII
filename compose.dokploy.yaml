@@ -149,6 +149,8 @@ services:
       POII_PACK_CHECK_ENABLED: ${POII_PACK_CHECK_ENABLED:-false}
       # A context pack that opens with a hand-over outline: needs nothing else.
       POII_HAND_OVER_ENABLED: ${POII_HAND_OVER_ENABLED:-false}
+      # When a record ended, and until when it is meant to hold: needs nothing else.
+      POII_RECORD_END_ENABLED: ${POII_RECORD_END_ENABLED:-false}
       # Two optional fields of a record: what would reopen a rejected one, and how exact a time is. They need nothing else.
       POII_REOPEN_WHEN_ENABLED: ${POII_REOPEN_WHEN_ENABLED:-false}
       POII_DATE_PRECISION_ENABLED: ${POII_DATE_PRECISION_ENABLED:-false}

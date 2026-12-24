@@ -80,7 +80,8 @@ const RecordB = z.object({
   statedByActorId: Id.nullable(), statedRole: StatedRole, statementMode: StatementMode, recordedAt: ts, effectiveAt: tsN,
   effectiveAtStatus: TimeStatus, observedAt: tsN, observedAtStatus: TimeStatus, timeConflicts: z.array(json).nullable(),
   supersedesRecordId: Id.nullable(), rejectedAt: tsN, rejectionReason: z.string().nullable(), reopenWhen: z.string().nullable().optional(),
-  effectiveAtPrecision: TimePrecision.nullable().optional(), observedAtPrecision: TimePrecision.nullable().optional(), aiAllowed: z.boolean(),
+  effectiveAtPrecision: TimePrecision.nullable().optional(), observedAtPrecision: TimePrecision.nullable().optional(),
+  endedAt: tsN.optional(), trueUntil: tsN.optional(), aiAllowed: z.boolean(),
   origin: json.nullable(), versionNo: z.number().int().positive(), createdByActorId: Id, updatedAt: ts,
 });
 const VersionB = z.object({
@@ -104,11 +105,11 @@ const ExportRunB = z.object({
   contentSha256: z.string(), storageKey: z.string().nullable(), createdAt: ts, createdByActorId: Id,
 });
 
-/** Converts the named ISO-string fields back to Dates. */
-function withDates<T extends Record<string, unknown>, K extends keyof T>(row: T, keys: K[]): Omit<T, K> & { [P in K]: Date | Extract<T[P], null> } {
+/** Converts the named ISO-string fields back to Dates. A field that an older backup does not have stays out. */
+function withDates<T extends Record<string, unknown>, K extends keyof T>(row: T, keys: K[]): Omit<T, K> & { [P in K]: Date | Extract<T[P], null | undefined> } {
   const out: Record<string, unknown> = { ...row };
-  for (const key of keys) out[key as string] = row[key] === null ? null : new Date(row[key] as string);
-  return out as Omit<T, K> & { [P in K]: Date | Extract<T[P], null> };
+  for (const key of keys) if (row[key] !== undefined) out[key as string] = row[key] === null ? null : new Date(row[key] as string);
+  return out as Omit<T, K> & { [P in K]: Date | Extract<T[P], null | undefined> };
 }
 
 function serialize(row: Record<string, unknown>): Record<string, unknown> {
@@ -410,7 +411,7 @@ export class BackupService {
       // Self-references are linked after every record exists.
       for (const part of chunk(rows.records, 200)) {
         await tx.insert(record).values(part.map(r => ({
-          ...withDates(r, ['recordedAt', 'effectiveAt', 'observedAt', 'rejectedAt', 'updatedAt']), supersedesRecordId: null,
+          ...withDates(r, ['recordedAt', 'effectiveAt', 'observedAt', 'rejectedAt', 'updatedAt', 'endedAt', 'trueUntil']), supersedesRecordId: null,
         })));
       }
       for (const r of rows.records) {

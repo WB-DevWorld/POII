@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { RecordSummary } from '@poii/contracts';
 import { actorName, formatDay } from '@/lib/format';
 import { statedRoleTerms, statementModeTerms } from '@/lib/labels';
+import { endTag } from '@/lib/record-end';
 import { READ_WHERE_SAID, type RowProject, type RowQuote } from '@/lib/rows';
 import { AiBadge, CodeTag, KindBadge, ReviewBadge, StatusBadge } from './Badges';
 import s from './RecordRow.module.css';
@@ -54,6 +55,7 @@ export function RecordRow({ record, quote, project, when, tags = LIST_TAGS, more
   // "Not recorded" is said as such, never left empty (ADR-0014 §2); the role, when the list shows it, is a tag after.
   const saidBy = record.statedByDisplayName ? `Said by ${actorName(record.statedByDisplayName)}` : 'Who said it was not recorded';
   const show = (tag: RecordRowTag) => tags.includes(tag);
+  const ends = endTag(record);
   const title = (
     <a href={`/records/${record.id}`} className={s.title} data-testid="record-row-title">
       {record.title}
@@ -101,6 +103,7 @@ export function RecordRow({ record, quote, project, when, tags = LIST_TAGS, more
         {show('kind') ? <KindBadge kind={record.kind} /> : null}
         {show('review') ? <ReviewBadge state={record.reviewState} /> : null}
         {show('stage') ? <StatusBadge status={record.lifecycleStatus} /> : null}
+        {ends ? <span className="tag warn" data-code="ends" data-testid="record-row-ends">{ends}</span> : null}
         {moreTags}
         {!record.aiAllowed ? <AiBadge allowed={false} /> : null}
         {show('role') ? (

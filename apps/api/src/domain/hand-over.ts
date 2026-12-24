@@ -53,7 +53,8 @@ const MISSING_WORDS: Record<HandOver['missing'][number]['reasons'][number], stri
 /** The five headings, before the full records. `selection` is the pack's own, to say which records it took in. */
 export function handOverMarkdown(handOver: HandOver, records: PackRecord[], selection: Record<string, unknown>): string[] {
   const titles = new Map(records.map(r => [r.id, r.title.replace(/\s+/g, ' ').trim()]));
-  const line = (id: string, more = '') => `- ${titles.get(id) ?? '(not in this pack)'} — record \`${id}\`${more}`;
+  const ended = new Map(records.flatMap(r => (r.times.endedAt ? [[r.id, ` — ended ${r.times.endedAt}`] as const] : [])));
+  const line = (id: string, more = '') => `- ${titles.get(id) ?? '(not in this pack)'} — record \`${id}\`${ended.get(id) ?? ''}${more}`;
   const states = Array.isArray(selection.reviewStates) && selection.reviewStates.length ? selection.reviewStates.join(', ') : 'any';
   const section = (heading: string, lines: string[], none: string) => [`### ${heading}`, '', ...(lines.length ? lines : [none]), ''];
   const { leftOut } = handOver;

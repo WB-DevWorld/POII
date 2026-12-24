@@ -103,12 +103,13 @@ Off by default: while off, its routes answer 404 ([ADR-0026](../adr/0026-capture
 | --- | --- | --- | --- |
 | `POII_DELETION_REACH_ENABLED` | `false` | Yes | `GET /v1/deletions/reach` exists for whoever may delete ([API](../api.md)). It lists and removes nothing |
 
-## Two optional fields of a record
+## Optional fields of a record
 
 | Setting | Default | On the server | Meaning |
 | --- | --- | --- | --- |
 | `POII_REOPEN_WHEN_ENABLED` | `false` | Yes | A rejection may say what would make the record worth looking at again |
 | `POII_DATE_PRECISION_ENABLED` | `false` | Yes | A known time may say how exact it is |
+| `POII_RECORD_END_ENABLED` | `false` | Yes | A record may say when it ended, and until when it is meant to hold |
 
 While off, the fields are not asked for and the API refuses them (`not_switched_on`). What was recorded before stays visible.
 
