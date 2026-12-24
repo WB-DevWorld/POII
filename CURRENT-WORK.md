@@ -2,6 +2,38 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Launch pull requests merged one group at a time — 2026-12-23 to 2026-12-24 UTC
+
+Docs only: this entry. The facts come from GitHub (merge commits, reviews on the merged heads, workflow runs) and from `/health/version` on staging. Every number of tests is the pull request's own report and is not repeated here.
+
+**How it was done.** The agent merged as the bot. Each gated change had the owner's approving review on the merged head and the phrase `POII GATED APPROVED: PR #N` in chat. A gated change to code waited until staging served the change before it. Documents, tests and records were merged with the next group, so that one full CI run on `main` covered them.
+
+| Live on staging (UTC) | `main` | Pull requests | Deploy run |
+| --- | --- | --- | --- |
+| 12-23 23:31 | `a6505ad` | [#400](https://github.com/WB-DevWorld/POII/pull/400) (gated): Organise names no setting to people | [51463080360](https://github.com/WB-DevWorld/POII/actions/runs/51463080360) |
+| 12-24 00:13 | `c6d5c75` | [#395](https://github.com/WB-DevWorld/POII/pull/395) (gated): pages load in one call each. It contains [#393](https://github.com/WB-DevWorld/POII/pull/393) and [#394](https://github.com/WB-DevWorld/POII/pull/394), which were closed without a merge of their own | [51469983987](https://github.com/WB-DevWorld/POII/actions/runs/51469983987) |
+| 12-24 10:15 | `ac0db5d` | [#405](https://github.com/WB-DevWorld/POII/pull/405): a mark sent again makes no second record. [#420](https://github.com/WB-DevWorld/POII/pull/420): picture counts. Docs and tests: [#417](https://github.com/WB-DevWorld/POII/pull/417), [#399](https://github.com/WB-DevWorld/POII/pull/399), [#398](https://github.com/WB-DevWorld/POII/pull/398) | [51563052073](https://github.com/WB-DevWorld/POII/actions/runs/51563052073) |
+| 12-24 11:39 | `22cd759` | [#364](https://github.com/WB-DevWorld/POII/pull/364) (gated): the Settings page. [#421](https://github.com/WB-DevWorld/POII/pull/421): a file chosen early is kept | [51575749880](https://github.com/WB-DevWorld/POII/actions/runs/51575749880) |
+| 12-24 13:08 | `27ba85c` | [#366](https://github.com/WB-DevWorld/POII/pull/366) (gated): counts for file rows and the files list. [#403](https://github.com/WB-DevWorld/POII/pull/403) (gated, documents): ADR-0027. [#424](https://github.com/WB-DevWorld/POII/pull/424): the version in Settings. [#425](https://github.com/WB-DevWorld/POII/pull/425): "Search results" and "As the device". Docs and tests: [#401](https://github.com/WB-DevWorld/POII/pull/401), [#404](https://github.com/WB-DevWorld/POII/pull/404), [#422](https://github.com/WB-DevWorld/POII/pull/422), [#423](https://github.com/WB-DevWorld/POII/pull/423) | [51590817531](https://github.com/WB-DevWorld/POII/actions/runs/51590817531) |
+
+Merged after that, not yet on staging when this was written: [#427](https://github.com/WB-DevWorld/POII/pull/427) `307d9e7` (the knowledge index and its test) and [#391](https://github.com/WB-DevWorld/POII/pull/391) `45e04f5` (gated: staging manifests of 2026-12-15 to 2026-12-21).
+
+**Owner's phrases, typed in chat:**
+
+- 2026-12-23 22:03 UTC: #395, #392, #364, #366, #315, #391, #400.
+- 2026-12-24 10:18 UTC: #407, #413, #408, #419, #403, #406.
+- 2026-12-24 10:20 UTC: #407, #413, #408, #392, #419.
+
+Approved and not merged when this was written: #407, #413, #408, #315, #392, #406, #419.
+
+**Seen on staging** at 2026-12-24 13:08 UTC: `/health/version` serves `27ba85c`, migrations at `0023_accesslobby_receipts`, last backup 03:15 UTC succeeded, AccessLobby on; the sign-in page answers 200.
+
+**Pauses.** Merging and deploying stopped twice while another product was updated through the same Dokploy: on 2026-12-23 until 22:48 UTC, and on 2026-12-24 from 10:33 to 10:50 UTC.
+
+**Learned.** A merge made by GitHub's automatic merging starts no CI on `main`. "Main CI catch-up" is meant to start it, but at 12:14 UTC it finished without doing so, and CI on `27ba85c` was started by hand at 12:20 UTC. The cause was not looked into.
+
+**Not done:** nobody looked at the changed pages on staging by hand for this entry. Production does not exist yet and was not touched. The staging manifests after 2026-12-21 are not recorded.
+
 ## AccessLobby on staging: first real-person checks — 2026-12-21 UTC
 
 Staging `29568b0` (with #383), issuer `https://stagingiam.accesslobby.com/realms/accesslobby-first-party`, client `poii-staging` (public client, PKCE, no secret, so no renewal). Done by the owner in a browser; results read from the owner's screenshots. No tokens or personal data recorded.
