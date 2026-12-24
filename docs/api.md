@@ -132,6 +132,18 @@ Owner request 2026-12-23. While the setting is off, these routes do not exist (4
 | GET | `/v1/records/:id/reviews?limit=&offset=` | `ListReviewsQuery` → `RecordReviewsResponse` | Every check of the record, newest first. Default 20, at most 100, with `total`. Capability `read`. |
 | GET | `/v1/reviews/due?staleDays=&kind=&limit=&offset=` | `DueReviewsQuery` → `DueReviewsResponse` | Records that count now and are due for a check, the longest overdue first: the latest check's `nextReviewAt` has come (`reason: review_date`), or with no date, nobody has confirmed or checked it for `staleDays` (30 to 730, default 180; `reason: unchecked`). Each item: the record's id, kind, title, stage and recorded time, `confirmedAt` (latest approval), `lastReviewedAt`, `lastOutcome`, `dueAt`. One query whatever the page; default 50, at most 100, with `total`. An AI caller (a connector assistant or `X-POII-AI-Context: 1`) never sees a record that quotes a never-send source. Capability `read`. |
 
+### Group proposals and votes (off unless `POII_VOTES_ENABLED=true`)
+
+Owner request 2026-12-23 (ADR-0027). While the setting is off, these routes do not exist (404). A vote never confirms or rejects the record; the result is shown, and confirming stays an approval by one person with authority. Tables `record_poll` and `record_poll_vote` (migration 0029), carried in v2 backups.
+
+| Method | Path | Body → Response | Notes |
+| --- | --- | --- | --- |
+| POST | `/v1/records/:id/polls` | `OpenPollRequest` → `PollView` | 201. Capability `confirm` with an approval authority. Only a record waiting for review (`409 record_not_waiting`); one open vote per record (`409 vote_already_open`). Optional `question` (at most 500 characters) and `closesAt` (in the future, else `400 closes_in_past`). Audited as `poll.opened`. |
+| GET | `/v1/polls?state=open\|closed&recordId=&limit=&offset=` | `ListPollsQuery` → `PollsResponse` | Newest first, default 20, at most 50, with `total`. Each `PollView` carries the record (id, kind, title, review state), who opened it, `open`, the `tally`, every vote with name, authority, choice and reason, and the caller's own `myChoice`. Three queries whatever the page. Capability `read`. |
+| GET | `/v1/polls/:id` | → `PollView` | Capability `read`. |
+| POST | `/v1/polls/:id/vote` | `CastVoteRequest` → `PollView` | Capability `confirm` with an approval authority. `choice` (`agree`, `disagree`, `abstain`) and an optional `reason`; voting again replaces the caller's vote while it is open (`409 vote_closed` after). Audited as `poll.voted`. |
+| POST | `/v1/polls/:id/close` | → `PollView` | Capability `confirm`. A vote with `closesAt` also stops by itself at that time. Audited as `poll.closed`. |
+
 ## Views
 
 | Method | Path | Response | Notes |

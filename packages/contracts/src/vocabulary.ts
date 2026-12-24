@@ -18,6 +18,8 @@ export const anchorResults = ['exact', 'moved', 'lost'] as const;
 export const reviewOutcomes = ['still_holds', 'partly_holds', 'did_not_hold', 'could_not_tell'] as const;
 /** Why a record is due for a check: the date someone set, or no check for the stale period. */
 export const reviewDueReasons = ['review_date', 'unchecked'] as const;
+/** A person's vote on a record put to a vote (group proposals, migration 0025). */
+export const voteChoices = ['agree', 'disagree', 'abstain'] as const;
 
 export const RecordKind = z.enum(recordKinds);
 export const ReviewState = z.enum(reviewStates);
@@ -31,6 +33,7 @@ export const EvidenceRole = z.enum(evidenceRoles);
 export const AnchorResult = z.enum(anchorResults);
 export const ReviewOutcome = z.enum(reviewOutcomes);
 export const ReviewDueReason = z.enum(reviewDueReasons);
+export const VoteChoice = z.enum(voteChoices);
 
 export type RecordKind = z.infer<typeof RecordKind>;
 export type ReviewState = z.infer<typeof ReviewState>;
@@ -44,6 +47,7 @@ export type EvidenceRole = z.infer<typeof EvidenceRole>;
 export type AnchorResult = z.infer<typeof AnchorResult>;
 export type ReviewOutcome = z.infer<typeof ReviewOutcome>;
 export type ReviewDueReason = z.infer<typeof ReviewDueReason>;
+export type VoteChoice = z.infer<typeof VoteChoice>;
 
 // ----- files that are not text (ADR-0025) ---------------------------------------------------------------------
 // A PDF or an office file keeps its original; its revision's text is the text layer read from it, and a map says where
