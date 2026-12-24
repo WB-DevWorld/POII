@@ -32,10 +32,13 @@ export type Capability =
   | 'manage_connectors'
   // ADR-0022: choose the top tier of AI model (ADR-0018 §3) in a preview, a run or a consent. The owner's role; an
   // approver only when the owner's AI allowance for them is on and allows the top tier.
-  | 'ai_top_tier';
+  | 'ai_top_tier'
+  // ADR-0016 §4: read and export the audit log (modules/identity/audit-log), only while POII_AUDIT_LOG_ENABLED=true. Owner only for now.
+  | 'view_audit';
 export const capabilities: readonly Capability[] = [
   'read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work',
   'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'ai_top_tier',
+  'view_audit',
 ];
 
 /**
