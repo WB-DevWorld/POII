@@ -204,7 +204,7 @@ ADR-0015 §8 asks for a monthly restore drill that passes at real size. The dril
 
 - **The workspace**: made up by `synthetic:workspace` (`docs/runbooks/search-speed.md`) with `--originals`, which also stores every revision's original bytes as an import does, so the backup carries originals: 2,000 sources (207 never-send), 2,154 revisions with 1.07 GB of text, 2,154 originals (1.07 GB), 6,006 records with one piece of evidence each, 2,154 arrivals, 1,450,093 passages; database 4.8 GB. It has no approvals, record versions, folders, labels or links: those are proven by the drill in §6 and `apps/api/test/backup-v2.api.test.ts` on small data.
 - **The backup**: exactly the schedule's command, `node dist/backup-cli.js` from `apps/api` of a build, with only `NODE_ENV=production`, `DATABASE_URL`, `POII_STORAGE_LOCAL_DIR` and `POII_BACKUP_*` set (the run started from an empty environment, which confirms §2: no web URL, session or token settings are needed), encrypted with age to a throwaway key. The target was a local folder. An `s3` target runs the same code up to the file and then spools it to a temporary file and sends it in one PUT (§2); no bucket, real or local, was used.
-- **The restore**: `rollback-and-restore.md` §2 steps 3 to 8 against an empty database and an empty storage folder: the file's SHA-256 against the pointer, `backup:age decrypt`, an empty database migrated with `node dist/migrate.js`, the API started on it with `node dist/main.js`, then the upload and the restore job through the API the Backup page calls.
+- **The restore**: `rollback-and-restore.md` §2 steps 3 to 8 against an empty database and an empty storage folder: the file's SHA-256 against the pointer, `backup:age decrypt`, an empty database migrated with `node dist/migrate.js`, the API started on it with `node --disable-sigusr1 dist/main.js`, then the upload and the restore job through the API the Backup page calls.
 - **The checks**: `drill.ts verify … -` (the file on its own against the pointer and its trailer, the restore job's counts and SHA-256 against the pointer, the counts again from the restored database, `/health/ready`) and `drill.ts compare` (every main table in digests against the backed-up database, in key order: ids, never-send flags of sources and records, text hashes, storage keys, evidence excerpt hashes; every original byte for byte; the passages rebuilt to the same number; an allowed and a never-send source read plainly and in AI context, a never-send record withheld in AI context, and code-name searches with and without the AI-context header).
 
 ### The commands
@@ -228,7 +228,7 @@ node dist/backup-age-cli.js decrypt <folder>/target/<objectKey> <folder>/backup.
 # Steps 4 to 6: an empty database, migrated, and the API on it with an empty storage folder
 DATABASE_URL=<restore db> node dist/migrate.js
 NODE_ENV=production DATABASE_URL=<restore db> POII_STORAGE_LOCAL_DIR=<folder>/storage-dst PORT=4986 \
-  POII_IDENTITY_ADAPTER=local-owner POII_AI_ENABLED=false node dist/main.js &
+  POII_IDENTITY_ADAPTER=local-owner POII_AI_ENABLED=false node --disable-sigusr1 dist/main.js &
 # Step 7 through the API, and the checks (verify decrypts the file again on its own, into the temporary directory)
 POII_DRILL_JOB_SECONDS=10800 node dist/ops/drill.js verify http://127.0.0.1:4986 <folder>/target - <restore db> --identity-file <folder>/drill-key.txt
 node dist/ops/drill.js compare <source db> <restore db> http://127.0.0.1:4986 <folder>/storage-src <folder>/storage-dst

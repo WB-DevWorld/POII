@@ -2,8 +2,8 @@
 // Request and response shapes are zod schemas so the API validates input and the web app types output.
 import { z } from 'zod';
 import {
-  ActorKind, AnchorResult, Authority, EvidenceRole, LifecycleStatus, Locator, RecordKind, ReviewState,
-  StatedRole, StatementMode, TimeStatus,
+  ActorKind, AnchorResult, Authority, EvidenceRole, FileLeftOutKind, FileReadReason, FileReadState, LifecycleStatus, Locator,
+  RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
 } from './vocabulary.js';
 
 export const Id = z.uuid();
@@ -89,6 +89,11 @@ export const RevisionOriginal = z.object({
   sha256: z.string(),
   byteLength: z.number().int().positive(),
   mediaType: z.string(),
+  /**
+   * ADR-0025 §4, a file that is not text: the name the file arrived under when this revision was made, for "Download the
+   * original". A name from the person's device: data, never instructions. Absent for a conversation's raw export.
+   */
+  fileName: z.string().nullable().optional(),
 });
 export type RevisionOriginal = z.infer<typeof RevisionOriginal>;
 /**
@@ -103,6 +108,26 @@ export const TextMadeBy = z.object({
   currentVersion: z.number().int().positive().optional(),
 });
 export type TextMadeBy = z.infer<typeof TextMadeBy>;
+
+/**
+ * ADR-0025 §1 and §9, a revision of a file that is not text (a PDF; Word, PowerPoint and Excel when their extractors
+ * land): how much of it POII read, and why not. The codes have one label each (ADR-0014; the words come with the screens).
+ */
+export const FileReading = z.object({
+  state: FileReadState,
+  /** Set exactly when `state` is `not_read`. */
+  reason: FileReadReason.nullable(),
+  /**
+   * With `too_large`: the limit the file passed (`maxPdfPages`, `maxPdfBytes`, `maxInputBytes`, ...), what it allows, and
+   * the file's own figure when it is known.
+   */
+  limit: z.object({ name: z.string(), allowed: z.number().int().nonnegative(), found: z.number().int().nonnegative().nullable() }).nullable(),
+  /** The exact versions of the libraries the extractor used, for example `{ "pdfjs-dist": "6.5.438" }`; empty when none. */
+  libraries: z.record(z.string(), z.string()),
+  /** What the file holds that POII did not read or open (pictures, embedded files, macros, ...), as a count per code. */
+  leftOut: z.partialRecord(FileLeftOutKind, z.number().int().positive()),
+});
+export type FileReading = z.infer<typeof FileReading>;
 
 export const RevisionMeta = z.object({
   id: Id,
@@ -121,6 +146,11 @@ export const RevisionMeta = z.object({
   original: RevisionOriginal.nullable(),
   /** How the text was made from the original: the importer or extractor and its version. Null without an original. */
   textMadeBy: TextMadeBy.nullable(),
+  /**
+   * ADR-0025: a file that is not text; its text is the text layer read from `original` by `textMadeBy` (empty when it
+   * was not read). Null for every other revision, a conversation's raw export included.
+   */
+  reading: FileReading.nullable().optional(),
   /** Only on the response to POST /v1/sources/:id/revisions when a new revision was added: how evidence re-anchored. */
   reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }).optional(),
 });
@@ -305,6 +335,55 @@ export const RawStructureView = z.object({
 export type RawStructureView = z.infer<typeof RawStructureView>;
 /** The response header of `GET /v1/sources/:id/original` naming the SHA-256 (hex) of the bytes in the body. */
 export const ORIGINAL_SHA256_HEADER = 'x-poii-sha256';
+
+/**
+ * ADR-0025 §9: bring in a file from a completed upload (ADR-0017), `POST /v1/sources/files`. 202 with the job that
+ * recognises the file by its content, keeps its original and reads it in a child process (`source.bring_in_file`;
+ * watch it at `GET /v1/jobs/:id`, whose `result` is a FileBroughtIn). The same bytes again make no new source
+ * (`deduplicated`); a never-send arrival of them makes the existing source never-send.
+ */
+export const BringInFileRequest = z.object({
+  uploadId: Id,
+  /** The source's title; the upload's file name when left out. */
+  title: z.string().min(1).max(500).optional(),
+  aiAllowed: z.boolean().default(true),
+});
+export type BringInFileRequest = z.infer<typeof BringInFileRequest>;
+/**
+ * ADR-0025 §5, `POST /v1/sources/:id/files`: a new version of a file (other bytes) as a new revision of the same source,
+ * by the same job; evidence is re-anchored as for any new revision. The same bytes as the current revision add nothing.
+ */
+export const AddFileRevisionRequest = z.object({
+  uploadId: Id,
+  note: z.string().max(2000).optional(),
+});
+export type AddFileRevisionRequest = z.infer<typeof AddFileRevisionRequest>;
+/** 202 to either: the job to watch. */
+export const FileJobAccepted = z.object({ jobId: Id });
+export type FileJobAccepted = z.infer<typeof FileJobAccepted>;
+/**
+ * The `result` of a finished `source.bring_in_file` job. `outcome` is the arrival's (`created`, `same_content`,
+ * `revision_added`). `reading` is null for a text file, which becomes a source of text as a paste does; for the same
+ * bytes again, it is how much of the file they already are was read. A kind POII
+ * refuses (sound, video, archives, programs, anything unknown) fails the job with `file_kind_refused`, and nothing is kept.
+ * `nameDisagrees`: the file's name says another kind than its content; the content decided (ADR-0025 §1, "the screen
+ * says so"). `reanchored`, only when a new version of a file was added: how evidence re-anchored, as for text.
+ */
+export const FileBroughtIn = z.object({
+  sourceId: Id,
+  revisionId: Id.nullable(),
+  outcome: ArrivalOutcome,
+  deduplicated: z.boolean(),
+  neverSendTightened: z.boolean(),
+  /** The file's type as recognised from its content, never from its name alone. */
+  mediaType: z.string(),
+  reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }).nullable(),
+  nameDisagrees: z.boolean(),
+  reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }).optional(),
+});
+export type FileBroughtIn = z.infer<typeof FileBroughtIn>;
+/** The job kind that brings in a file. */
+export const BRING_IN_FILE_JOB = 'source.bring_in_file';
 
 export const SourceDetail = SourceView.extend({
   revisions: z.array(RevisionMeta),

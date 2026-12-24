@@ -39,6 +39,8 @@ import { SourcesController } from './modules/sources/sources.controller.js';
 import { SourcesService } from './modules/sources/sources.service.js';
 import { OriginalsService } from './modules/sources/originals.service.js'; // ADR-0023 §8
 import { RevisionFromOriginalService } from './modules/sources/revision-from-original.service.js'; // ADR-0023 §8
+import { FilesController } from './modules/sources/files.controller.js'; // ADR-0025 files that are not text
+import { FilesService } from './modules/sources/files.service.js';
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 import { RecognitionService } from './modules/sources/recognition.service.js';
 import { LinksController } from './modules/sources/links.controller.js'; // ADR-0015 §6 level 7
@@ -161,6 +163,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       LabelsController, AssignmentsController, RulesController, // ADR-0015 §6
       SuggestionsController, // ADR-0021 organising suggestions
       LinksController, // ADR-0015 §6 level 7
+      FilesController, // ADR-0025 files that are not text
       MetricsController, // ADR-0015 §8 monitoring
       PageTimingController, // ADR-0015 Targets: page speed from people's browsers, into /metrics only
       WebErrorsController, // ADR-0015 Targets: the web app's own errors and its browsers', into /metrics only
@@ -184,6 +187,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       IdentityService, SourcesService, OriginalsService, RecordsService, ViewsService, SearchService, SearchPageService, ExportsService, BackupService,
       RecognitionService, PassageIndexer, // ADR-0015 §6 and §8
       LinksService, // ADR-0015 §6 level 7
+      FilesService, // ADR-0025 files that are not text
       AiService, AiCapsService, AiConsentService, // #13 AI; ADR-0015 §11 caps; ADR-0019 consents
       OrganiseRunService, // ADR-0021 §9 organising runs
       AiResultExpiry, // ADR-0018 §6 stored results expire

@@ -67,4 +67,6 @@ ENV POII_STORAGE_LOCAL_DIR=/data/storage
 WORKDIR /app/apps/api
 USER node
 EXPOSE 3001
-CMD ["node", "dist/main.js"]
+# ADR-0025 §8: SIGUSR1 opens the inspector of a Node process, and a signal needs no permission. The reading child cannot
+# send one (file-reading/harden.ts); this flag means the API would not open an inspector even if something did.
+CMD ["node", "--disable-sigusr1", "dist/main.js"]

@@ -190,6 +190,13 @@
       "when": 1798148094633,
       "tag": "0026_files_not_text",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798148142917,
+      "tag": "0027_file_read_limit",
+      "breakpoints": true
     }
   ]
 }
