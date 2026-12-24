@@ -363,7 +363,7 @@ async function expectPdfAnswered(page: Page) {
   await expect(turn.locator('[data-testid="ask-statement"][data-code="source"]')).toContainText(PDF_DECISION);
   const looked = turn.getByTestId('ask-work-looked');
   await looked.locator('summary').click();
-  await expect(looked.getByTestId('ask-work-step')).toHaveText([/^Step 1: your question, with 1 file you attached · Answered$/]);
+  await expect(looked.getByTestId('ask-work-step')).toHaveText([/^Step 1 of at most 5: your question, with 1 file you attached · Answered$/]);
   await expect(looked.getByTestId('ask-work-read')).toHaveCount(1);
   await expect(looked.getByTestId('ask-work-read-places')).toHaveText('page 1');
 }
