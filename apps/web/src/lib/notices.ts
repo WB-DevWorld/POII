@@ -19,6 +19,8 @@ const notices: Record<string, string> = {
     'Saved. The file’s name says one kind of file and its content another: POII went by its content, and keeps the file unchanged.',
   'file-revision': 'New version of the file saved. POII looked for every quoted passage in it again and marked each one unchanged, moved or not found.',
   'file-same': 'This is the same file as the newest version of this source, so nothing new was stored.',
+  // ADR-0029: a transcript whose decision sentences now wait as candidates.
+  'meeting-proposed': 'Saved. The sentences worded as decisions are marked and wait for your review. Nobody has confirmed them.',
   updated: 'Source updated.',
   deleted: 'Deleted.',
   edited: 'Changes saved as a new version.',

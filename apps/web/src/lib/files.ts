@@ -240,6 +240,8 @@ export function whereFrom(source: Pick<SourceView, 'kind' | 'origin'>): string {
   const importedFrom = str(origin.importedFrom);
   if (importedFrom === 'chatgpt-export') return 'A ChatGPT conversation, from an export';
   if (importedFrom === 'claude-export') return 'A Claude conversation, from an export';
+  if (importedFrom === 'meeting-transcript') return str(origin.fileName) ? `A meeting transcript, file “${str(origin.fileName)}”` : 'A meeting transcript';
+  if (importedFrom === 'meeting-recording') return 'A meeting recorded in POII, turned into text by AI';
   if (importedFrom === 'claude-code-hook') {
     const project = str(origin.cwd);
     return project ? `A Claude Code session in ${project}, saved by the hook` : 'A Claude Code session, saved by the hook';

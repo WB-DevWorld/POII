@@ -244,7 +244,8 @@ export interface Reservation {
   caps: ProviderCaps;
   /** ADR-0018: the price table the estimate used, the task and the tier. */
   priceVersion: string;
-  task: AiLedgerTask;
+  /** `transcribe` (ADR-0029, ai/transcription.ts) is not one of the port's tasks: it sends sound, not text. */
+  task: AiLedgerTask | 'transcribe';
   tier: AiTier;
   /** ADR-0019: the consent the call is sent under (its ceiling is checked after the caps); null in `every_request`. */
   consent: ConsentReservation | null;
