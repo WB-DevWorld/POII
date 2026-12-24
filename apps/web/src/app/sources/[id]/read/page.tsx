@@ -720,7 +720,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         {view.revision.reading ? <FileState sourceId={view.source.id} revision={view.revision} file={view.file} /> : null}
         {savedChat && view.revision.isCurrent && savedChat.waiting ? (
           // ADR-0026 §2: a chat being saved is read as it last settled; what came since is said, and shown on request.
-          <div data-testid="reader-waiting-messages">
+          <div className={s.waitingMessages} data-testid="reader-waiting-messages">
             <p className={s.markHint}>{waitingWords(savedChat, formatTime)}</p>
             {savedChat.settlesBy && me.ok && me.data.allowed?.includes('manage_connectors') ? (
               <ActionForm action={settleChatAction} aria-label="Show the newest messages now" testId="reader-settle-form">
