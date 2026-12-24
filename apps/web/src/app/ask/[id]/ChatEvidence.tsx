@@ -15,18 +15,16 @@
 // words around them, who said it, where and when, and "Open where it was said"; then "Sources in this answer", the
 // numbered places as rows. Marks are rows that lead with the record's sentence.
 import type { ReactNode } from 'react';
-import type { AiSentView, ChatTurnView, ReadingMark, ReadingView } from '@poii/contracts';
+import type { AiSentView, ChatEvidenceView, ChatTurnView, ReadingMark } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { AskWorkSent } from '@/components/ai/AskWorkSent';
 import { Icon } from '@/components/Icon';
-import { ProblemNotice } from '@/components/ProblemNotice';
 import { requestNote, unavailableWords } from '@/app/ai/logic';
 import {
-  chatReadingHref, citedByWords, EVIDENCE_ANCHOR, EVIDENCE_VIEWS, evidenceHref, itemHref, itemName, passageContext, sentHref, type EvidenceView,
+  chatReadingHref, citedByWords, EVIDENCE_ANCHOR, EVIDENCE_VIEWS, evidenceHref, itemHref, itemName, sentHref, type EvidenceView,
   type NumberedPlace,
 } from '@/lib/ai-ask';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
-import type { Result } from '@/lib/api';
 import { formatTime } from '@/lib/format';
 import { aiConsentModeTerms, aiSentUnavailableTerms, codeTitle, labelOf } from '@/lib/labels';
 import type { MarkState } from '@/lib/reading';
@@ -49,12 +47,12 @@ type Props = {
   text: string | null;
   stateOf: (mark: ReadingMark) => MarkState;
   /** "What was sent" for the question, read only for that view; null when nothing was sent. */
-  sent: Result<AiSentView> | null;
+  sent: AiSentView | null;
   /** The answer's places, numbered as its chips are (lib/ai-ask.ts numberedPlaces). */
   places: NumberedPlace[];
-  /** The place "Where it was said" opens at, and its source's text at the revision cited (null: not read). */
+  /** The place "Where it was said" opens at, and the words around it with who said them (null: not known). */
   focus: NumberedPlace | undefined;
-  focusReading: ReadingView | null;
+  focusContext: ChatEvidenceView['place'];
   /** Where "Close" leads: the chat at the question, the panel closed. */
   closeHref: string;
 };
@@ -65,14 +63,11 @@ const VIEW_WORDS: Record<EvidenceView, string> = { where: 'Where it was said', m
 const Num = ({ no }: { no: number }) => <span className={e.num}>{no}</span>;
 
 /** The place "Where it was said" opens at. */
-function Place({ place, reading }: { place: NumberedPlace; reading: ReadingView | null }) {
-  const context = reading && place.quote && place.startChar !== null && place.endChar !== null
-    ? passageContext(reading.revision.contentText, reading.layout.blocks, place.startChar, place.endChar)
-    : null;
+function Place({ place, context }: { place: NumberedPlace; context: ChatEvidenceView['place'] }) {
   const rows: Array<[string, ReactNode]> = context?.message
     ? [
       ['Who said it', context.message.speaker],
-      ['Where', `${reading!.source.title}, message ${context.message.index}`],
+      ['Where', `${context.sourceTitle}, message ${context.message.index}`],
       ...(context.message.at ? ([['When', formatTime(context.message.at)]] as Array<[string, ReactNode]>) : []),
     ]
     : [];
@@ -114,8 +109,8 @@ function Place({ place, reading }: { place: NumberedPlace; reading: ReadingView 
   );
 }
 
-function Where({ chatId, before, turn, places, focus, reading }: {
-  chatId: string; before: number | null; turn: ChatTurnView | undefined; places: NumberedPlace[]; focus: NumberedPlace | undefined; reading: ReadingView | null;
+function Where({ chatId, before, turn, places, focus, context }: {
+  chatId: string; before: number | null; turn: ChatTurnView | undefined; places: NumberedPlace[]; focus: NumberedPlace | undefined; context: ChatEvidenceView['place'];
 }) {
   if (!turn) return <p className="hint">This chat has no questions yet.</p>;
   if (!turn.answer) {
@@ -146,7 +141,7 @@ function Where({ chatId, before, turn, places, focus, reading }: {
   if (!places.length || !focus) return <p className="hint" data-testid="ask-where-none">This answer cites nothing.</p>;
   return (
     <div className={e.where} data-testid="ask-where">
-      <Place place={focus} reading={reading} />
+      <Place place={focus} context={context} />
       <section aria-labelledby="ask-where-list-heading">
         <h3 id="ask-where-list-heading" className={e.smallHeading}>Sources in this answer</h3>
         <ol className={e.rows}>
@@ -203,15 +198,7 @@ function Sent({ chatId, turn, sent }: { chatId: string; turn: ChatTurnView | und
     );
   }
   const page = <a href={sentHref(chatId, turn.turnNo)}>What was sent, on its own page</a>;
-  if (!sent.ok) {
-    return (
-      <>
-        <ProblemNotice problem={sent.problem} title="What was sent could not be loaded." />
-        <p className={e.placeLink}>{page}</p>
-      </>
-    );
-  }
-  const view = sent.data;
+  const view = sent;
   return (
     <div data-testid="ask-evidence-sent">
       <p data-testid="ask-evidence-sent-lede">Exactly what left POII for this reply. Sources marked never send to AI stay out.</p>
@@ -254,7 +241,7 @@ function Sent({ chatId, turn, sent }: { chatId: string; turn: ChatTurnView | und
   );
 }
 
-export function ChatEvidence({ chatId, before, turn, view, open, marks, text, stateOf, sent, places, focus, focusReading, closeHref }: Props) {
+export function ChatEvidence({ chatId, before, turn, view, open, marks, text, stateOf, sent, places, focus, focusContext, closeHref }: Props) {
   // The count of marks in a bubble; read out as "Marks (3)", as the words were before.
   const views: Array<{ view: EvidenceView; words: ReactNode }> = EVIDENCE_VIEWS.map(v => ({
     view: v,
@@ -305,7 +292,7 @@ export function ChatEvidence({ chatId, before, turn, view, open, marks, text, st
         </ul>
       </nav>
       {view === 'where' ? (
-        <Where chatId={chatId} before={before} turn={turn} places={places} focus={focus} reading={focusReading} />
+        <Where chatId={chatId} before={before} turn={turn} places={places} focus={focus} context={focusContext} />
       ) : view === 'marks' ? (
         <Marks chatId={chatId} marks={marks} text={text} stateOf={stateOf} />
       ) : (

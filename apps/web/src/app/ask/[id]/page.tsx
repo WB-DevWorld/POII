@@ -29,7 +29,7 @@ import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_MESSAGE,
   CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentView, type AiSentView, type AiUsageResponse, type ChatDetail,
   type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision,
-  type ReadingMark, type ReadingView,
+  type ReadingView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskCheckField } from '@/components/ai/AskCheckField';
@@ -59,7 +59,7 @@ import { markdownSpans } from '@/lib/markdown';
 import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
-import { mayBeReplaced, replacedBy, replacedStateOf } from '@/lib/replacing';
+import { replacedStateOf } from '@/lib/replacing';
 import { sendMessageAction, sendTurnAction } from '../actions';
 import s from '../ask.module.css';
 import e from './chat.module.css';
@@ -98,13 +98,29 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     );
   }
   // The page's own reads at once with what asking with AI needs (lib/ai-setup.ts; owner's page budget: two rounds).
-  const [detail, reading, me, person, frame, setup] = await Promise.all([
-    apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: CHAT_PAGE_TURNS })}`),
+  // The chat comes with the evidence its panel opens at (ChatEvidence.tsx): what the answer cites, what was sent and
+  // which marked decisions were replaced are known only from the chat, so reading them by themselves is a third round.
+  // What the address alone asks for (`check`, `again`) is asked for now too; the API refuses what may not be sent.
+  const evidenceAsked = evidenceParam(first(sp.evidence));
+  const evidenceView = evidenceAsked ?? 'where';
+  const turnAsked = turnParam(first(sp.turn));
+  const citeAsked = citeParam(first(sp.cite));
+  const checkNo = before ? null : turnParam(first(sp.check));
+  const againNo = checkNo ? null : turnParam(first(sp.again));
+  const turnPath = (n: number) => `/v1/chats/${encodeURIComponent(id)}/turns/${n}`;
+  const [detail, reading, me, person, frame, setup, checkPreview, againRead] = await Promise.all([
+    apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({
+      before: before ?? undefined, limit: CHAT_PAGE_TURNS, evidence: evidenceView, turn: turnAsked ?? undefined, cite: citeAsked ?? undefined,
+    })}`),
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
     meTry(),
     offlinePerson(),
     frameCall(),
     aiSetup(),
+    // Making a preview sends nothing: it stores the request's sha256 and estimate, never its text.
+    checkNo ? apiTry<ChatTurnPreviewResponse>(`${turnPath(checkNo)}/preview`, { method: 'POST' }) : null,
+    // The question "This did not help" puts back in the box.
+    againNo ? apiTry<ChatTurnView>(turnPath(againNo)) : null,
   ]);
 
   if (!detail.ok) {
@@ -141,56 +157,35 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   // text after it, up to the next question (lib/ai-ask.ts answerEnd), are listed under its answer. On an earlier page
   // the next question is not on the page, and the chat's layout says where it starts.
   const view = reading.ok ? reading.data : null;
-  const onQuestion = (m: ReadingMark, turn: ChatTurnView) => m.startChar < turn.message.endChar && m.endChar > turn.message.startChar;
   const answerMarks = (turn: ChatTurnView, next: ChatTurnView | undefined) => {
     if (!view) return [];
     const end = answerEnd(turn, next, { turnCount: chat.turnCount, blocks: view.layout.blocks, textLength: view.revision.contentText.length });
     return end === null ? [] : view.marks.filter(m => m.startChar >= turn.message.endChar && m.startChar < end);
   };
-  // Whether an approval replaced a confirmed decision is known from the decisions in force (lib/replacing.ts), as in
-  // the reading view: asked for only when this page shows a confirmed decision, with the page's other reads.
-  // The evidence panel (ChatEvidence.tsx): the view and the question the address names. It lists every mark of the
-  // chat, so a confirmed decision among them may read Replaced too.
-  const evidenceAsked = evidenceParam(first(sp.evidence));
-  const evidenceView = evidenceAsked ?? 'where';
-  const shownTurn = evidenceTurn(turns, turnParam(first(sp.turn)));
-  const asksReplaced = turns.some((turn, i) =>
-    (view?.marks ?? []).some(m => mayBeReplaced(m) && onQuestion(m, turn)) || answerMarks(turn, turns[i + 1]).some(mayBeReplaced))
-    || (evidenceView === 'marks' && (view?.marks ?? []).some(mayBeReplaced));
-  const readsSent = evidenceView === 'sent' && !!shownTurn?.previewId && shownTurn.state !== 'waiting';
+  // The evidence panel (ChatEvidence.tsx): the view and the question the address names.
+  const shownTurn = evidenceTurn(turns, turnAsked);
   // "Check before it is sent" as a short sheet over the chat (`?check=<n>`, ChatCheck.tsx; owner decision 34): for the
   // newest question while it is not sent, by the person who may send it with AI. Its preview is made here, as the full
   // page makes one on every visit; an address that names anything else opens the chat alone.
-  const checkNo = before ? null : turnParam(first(sp.check));
   const latest = turns[turns.length - 1];
   const checking = checkNo !== null && latest?.turnNo === checkNo && (latest.state === 'unsent' || latest.state === 'failed')
     && ai && canPropose && !chat.archivedAt && chat.aiAllowedRequested && !(chat.scope.kind === 'source' && !chat.scope.sourceId);
   // "Where it was said" opens at one place of the answer (`cite`, else its first): a passage is told with who said it,
-  // where and when, read from its source's text at the revision cited.
+  // where and when, as the API read it from its source's text; shown only when it is the same characters.
   const places = shownTurn?.answer && shownTurn.state !== 'answered_without_ai' ? numberedPlaces(shownTurn.answer.statements).places : [];
-  const focus = evidenceView === 'where' ? (places[(citeParam(first(sp.cite)) ?? 1) - 1] ?? places[0]) : undefined;
-  const focusPassage = focus && focus.href && !focus.recordId && focus.sourceId && focus.revisionId ? focus : undefined;
-  const focusIsChat = !!focusPassage && view !== null && focusPassage.sourceId === chat.id && focusPassage.revisionId === view.revision.id;
+  const focus = evidenceView === 'where' ? (places[(citeAsked ?? 1) - 1] ?? places[0]) : undefined;
+  const read = chat.evidence?.place;
+  const focusContext = read && focus && !focus.recordId && read.revisionId === focus.revisionId && read.startChar === focus.startChar && read.endChar === focus.endChar
+    ? read : null;
 
   const status = ai ? setup.status : null;
   const consents = ai ? setup.consents : null;
-  const [usage, scopeSource, current, sent, focusRead, checkPreview] = await Promise.all([
-    // The spending left comes with the menu's own call when it is there (lib/frame).
-    ai ? (frame?.ok && frame.data.aiUsage ? ({ ok: true, data: frame.data.aiUsage } as const) : apiTry<AiUsageResponse>('/v1/ai/usage')) : null,
-    // The source a source chat is about is named in the chat itself (owner's page budget).
-    scopeSourceId ? ({ ok: true, data: chat.scopeSource } as const) : null,
-    asksReplaced ? apiTry<CurrentDecision[]>('/v1/decisions/current') : null,
-    readsSent ? apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(shownTurn!.previewId!)}`) : null,
-    focusPassage && !focusIsChat
-      ? apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(focusPassage.sourceId!)}/reading${query({ revisionId: focusPassage.revisionId! })}`)
-      : null,
-    // Making a preview sends nothing: it stores the request's sha256 and estimate, never its text.
-    checking ? apiTry<ChatTurnPreviewResponse>(`/v1/chats/${encodeURIComponent(chat.id)}/turns/${checkNo}/preview`, { method: 'POST' }) : null,
-  ]);
-  const focusReading = focusIsChat ? view : focusRead?.ok ? focusRead.data : null;
-  // A mark's state: as its record says, and Replaced too for a confirmed decision an approval replaced. When the
-  // decisions in force could not be read, as its record says; the marks are shown all the same.
-  const stateOf = replacedStateOf(current?.ok ? replacedBy(current.data) : new Map<string, never>());
+  // The spending left comes with the menu's own call when it is there (lib/frame).
+  const usage = ai ? (frame?.ok && frame.data.aiUsage ? ({ ok: true, data: frame.data.aiUsage } as const) : await apiTry<AiUsageResponse>('/v1/ai/usage')) : null;
+  // The source a source chat is about is named in the chat itself (owner's page budget).
+  const scopeSource = scopeSourceId ? ({ ok: true, data: chat.scopeSource } as const) : null;
+  // A mark's state: as its record says, and Replaced too for a confirmed decision an approval replaced.
+  const stateOf = replacedStateOf(new Map((chat.evidence?.replacedRecordIds ?? []).map(recordId => [recordId, true])));
 
   const newest = before ? undefined : turns[turns.length - 1];
   const scopeGone = chat.scope.kind === 'source' && !chat.scope.sourceId;
@@ -278,11 +273,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     aiAllowedRequested: chat.aiAllowedRequested, archived: !!chat.archivedAt,
   });
 
-  // The question "This did not help" puts back in the box.
-  const againNo = turnParam(first(sp.again));
-  const againTurn = againNo
-    ? turns.find(t => t.turnNo === againNo) ?? (await apiTry<ChatTurnView>(`/v1/chats/${encodeURIComponent(chat.id)}/turns/${againNo}`).then(r => (r.ok ? r.data : undefined)))
-    : undefined;
+  const againTurn = againNo ? turns.find(t => t.turnNo === againNo) ?? (againRead?.ok ? againRead.data : undefined) : undefined;
 
   const failed = first(sp.failed);
   const canWrite = mine && canPropose;
@@ -517,7 +508,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
           <a href={`/settings/ai/approvals/${encodeURIComponent(covering.id)}`}>What it was used for</a>
         </div>
       ) : null}
-      {checkPreview && checkNo !== null ? (
+      {checking && checkPreview && checkNo !== null ? (
         <ChatCheck chatId={chat.id} turnNo={checkNo} preview={checkPreview} usage={usage} cancelHref={chatHref(chat.id, {}, turnAnchor(checkNo))} />
       ) : null}
       </div>
@@ -531,10 +522,10 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         marks={view ? view.marks : null}
         text={view ? view.revision.contentText : null}
         stateOf={stateOf}
-        sent={sent}
+        sent={chat.evidence?.sent ?? null}
         places={places}
         focus={focus}
-        focusReading={focusReading}
+        focusContext={focusContext}
         closeHref={closeHref}
       />
       </div>

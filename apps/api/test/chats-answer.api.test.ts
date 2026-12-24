@@ -13,7 +13,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { ChatCreatedResponse, ChatTurnPreviewResponse, ChatTurnSentResponse, ChatTurnView, SourceDetail } from '@poii/contracts';
+import { ChatCreatedResponse, ChatDetail, ChatTurnPreviewResponse, ChatTurnSentResponse, ChatTurnView, SourceDetail } from '@poii/contracts';
 import { and, count, eq } from 'drizzle-orm';
 import { AnthropicAiExecution } from '../src/adapters/anthropic.ai-execution.js';
 import { OpenAiAiExecution } from '../src/adapters/openai.ai-execution.js';
@@ -224,6 +224,30 @@ describe('Ask POII, the answer path (integration, MOCKED provider responses)', {
     assert.equal(shown.status, 200, JSON.stringify(shown.body));
     assert.deepEqual([shown.body.task, shown.body.system, shown.body.messages, shown.body.promptText, shown.body.promptSha256, shown.body.unavailableReason],
       ['ask', p.system, p.messages, null, p.promptSha256, null]);
+
+    // The chat page's evidence comes with the chat (owner's page budget): the passage a chip stands for, with the words
+    // around it, never the whole source; what was sent, as its own route answers it; and neither in AI context.
+    const evidenceOf = async (asked: string, headers: Record<string, string> = {}) => {
+      const reply = await c.get(`/v1/chats/${chatId}?limit=10&evidence=${asked}`, headers);
+      assert.equal(reply.status, 200, JSON.stringify(reply.body));
+      return ChatDetail.parse(reply.body).evidence;
+    };
+    const passageNo = statement.citations.findIndex(cit => cit.itemKey === sentenceKey) + 1;
+    const where = await evidenceOf(`where&turn=1&cite=${passageNo}`);
+    const from = fx.s1.currentRevision.contentText.indexOf(sentence);
+    assert.deepEqual(where, {
+      turnNo: 1, sent: null, replacedRecordIds: [],
+      place: { sourceId: fx.s1.id, revisionId: fx.s1.currentRevision.id, startChar: from, endChar: from + sentence.length, sourceTitle: fx.s1.title, before: '', after: '', message: null },
+    });
+    assert.equal((await evidenceOf(`where&turn=1&cite=${3 - passageNo}`))!.place, null, 'a record is told by its own words, not a passage');
+    assert.deepEqual((await evidenceOf('sent'))!.sent, shown.body, 'the newest question with an answer, when none is named');
+    assert.deepEqual(await evidenceOf('marks&turn=9'), { turnNo: 1, place: null, sent: null, replacedRecordIds: [] });
+    assert.equal(await evidenceOf('sent', { 'x-poii-ai-context': '1' }), null, 'never in AI context');
+    assert.equal('evidence' in (await c.get(`/v1/chats/${chatId}`)).body, false, 'only when asked for');
+    assert.equal((await c.get(`/v1/chats/${chatId}?evidence=all`)).status, 400);
+    assert.deepEqual((await c.get(`/v1/chats/${chatId}/turns/1?include=sent`)).body.sent, shown.body);
+    assert.equal((await c.get(`/v1/chats/${chatId}/turns/1?include=sent`, { 'x-poii-ai-context': '1' })).body.sent, null);
+    assert.equal('sent' in (await c.get(`/v1/chats/${chatId}/turns/1`)).body, false);
 
     // Never sent twice: the turn is answered, and its preview is claimed.
     assert.equal((await c.post(`/v1/chats/${chatId}/turns/1/send`, { previewId: p.previewId })).body.error, 'chat_turn_answered');
