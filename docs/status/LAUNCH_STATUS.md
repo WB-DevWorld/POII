@@ -72,7 +72,7 @@ New features the owner asked for on 23 December, each switched off by default an
 | --- | --- |
 | AccessLobby | For AccessLobby sign-in in production: a production client `poii`, made with their `docs/runbooks/register-poii.md`. That runbook starts only after POII production is live, so POII can launch with password sign-in first |
 | AccessLobby | On staging: client authentication switched on for `poii-staging` (step 8 of their `docs/runbooks/register-poii.md`), so that POII can renew sign-ins. First the owner creates the client secret on POII's side and sets it in POII's staging API (step 7). Until both are done, an AccessLobby sign-in on staging ends when its first access token does. Reported 23 December by the POII sign-in work; the repositories do not show whether either step is done |
-| AccessLobby | Confirm the time of the older production Dokploy's maintenance, and write when it starts and when it is finished (see the next section) |
+| AccessLobby | Confirm the time of the older production Dokploy's maintenance, and write when it starts and when it is finished (see the next section). Asked in [their issue 343](https://github.com/WB-DevWorld/AccessLobby/issues/343) |
 | Monitoring | Nothing now. Their copies of POII's two alert files match this repository apart from the copy header (compared 23 December). Production targets need switching on once production exists |
 
 ## Taking turns on the older production Dokploy
@@ -122,7 +122,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-23 23:49 UTC: CI on main for the page-speed change #395 is still running (since 23:31), so staging has not taken it yet. #398 is green; #407 and #413 were brought up to date with main; #419 and #420 opened. Staging healthy.
 - 2026-12-24 00:04 UTC: merging has stopped: the machine that does it went offline at 23:51 UTC. CI on main for #395 is still running, so staging has not taken it. Twenty-eighth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-24 00:19 UTC: the page-speed change #395 is on staging since 00:13 UTC, and staging is healthy. #407 and #419 are green and wait for the owner's review. The machine that merges is still offline.
 - 2026-12-24 00:34 UTC: every launch pull request now passes CI; they wait for the merging machine, which is still offline, or for the owner's review. Twenty-ninth cross-team review, nothing needs work in POII. Staging healthy.
@@ -134,3 +133,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-24 01:49 UTC: added the Storefront team's repository to the reviews; its requests to other teams ask nothing of POII.
 - 2026-12-24 02:04 UTC: no change in POII: the merging machine is still offline. Thirty-second cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-24 02:18 UTC: asked the teams that share the older production Dokploy to write their release hours, starts and ends. Corrected the list of reviews that POII waits for.
+- 2026-12-24 02:18 UTC: asked AccessLobby in their issue 343 to confirm the maintenance time and the state of poii-staging.
