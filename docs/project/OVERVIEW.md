@@ -50,10 +50,12 @@ Release one covers bringing material in (paste, upload, whole ChatGPT and Claude
 | Item | On `main` |
 | --- | --- |
 | "Where you stopped" and "Since your last visit" on Home | Done |
-| Each conversation's raw export kept as an original, and JSON files with four views | Nothing found |
-| Ask POII, "Work with a model" | The AI side only ([#309](https://github.com/WB-DevWorld/POII/pull/309)). No screen or endpoint uses it |
-| PDF and office files | The locked-down reader only ([#337](https://github.com/WB-DevWorld/POII/pull/337)). It reads no format yet |
-| Saving chats from connected tools as they happen | Design only ([ADR-0026](../adr/0026-capture-from-connected-tools.md)) |
+| Each conversation's raw export kept as an original, and JSON files with four views | Not on `main`. Prepared |
+| Ask POII, "Work with a model" | The AI side only ([#309](https://github.com/WB-DevWorld/POII/pull/309)). The rest is prepared |
+| PDF and office files | The locked-down reader only ([#337](https://github.com/WB-DevWorld/POII/pull/337)). The formats are prepared |
+| Saving chats from connected tools as they happen | The design only ([ADR-0026](../adr/0026-capture-from-connected-tools.md)). The rest is prepared |
+
+**Prepared** means built on the [branches `land/*`](https://github.com/WB-DevWorld/POII/branches/all?query=land%2F), not merged, and being brought up to date now. **HISTORICAL:** the builder's record says they were tested up to 2026-12-17. They have to pass again on today's `main`.
 
 The owner decided on 2026-12-24 that the four are finished before the launch.
 

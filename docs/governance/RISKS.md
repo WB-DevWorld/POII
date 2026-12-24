@@ -24,6 +24,6 @@ What could hurt POII, and what is done about it. Faults that exist already are i
 | --- | --- |
 | Who else may approve and hold access? | RK-02 |
 | What should happen to deleted text in old packs and stored answers? | [KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12) |
-| Should a lock-file change need approval? | [KI-13](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-13) |
+| Which hardening points come first? | [Open points](../security/SECURITY_AND_PRIVACY.md#open-points) |
 | Switch on private vulnerability reporting? | [SECURITY.md](../../SECURITY.md) |
 | Licence | The code is public and all rights are reserved |

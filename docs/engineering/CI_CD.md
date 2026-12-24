@@ -44,7 +44,6 @@ To go back, point Dokploy at the previous digests ([steps](../runbooks/rollback-
 - Dependabot proposes updates weekly. Major versions of Node, TypeScript, NestJS, Next.js and React are held back on purpose, as decisions.
 - CI fails on a high or critical advisory, and on such a finding in an image when a fix exists. An exception needs a reason and an end date ([how](../runbooks/security-checks.md#4-accepting-a-finding)).
 - Base images are named by digest.
-- Whether a change to the lockfile alone should be gated is open ([KI-13](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-13)).
 
 ## Good to know
 

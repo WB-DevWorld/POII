@@ -35,8 +35,6 @@ Changing an AI cap also asks for the password again.
 
 Withdrawing any of them works on the next request.
 
-There is **no second factor** for the password sign-in. (**INFERRED** from the settings: none is configured.) AccessLobby may add one.
-
 ## Never send to AI
 
 A source or a chat can be marked. A project can mark everything filed in it. The mark:
@@ -89,13 +87,13 @@ No analytics and no telemetry. Fonts are served by POII itself.
 
 ## Open points
 
+POII is not free of weaknesses. Points that are not fixed yet and could help an attacker are kept in a private record that the owner holds, and are described here once they are closed. A new team gets that record at the [handover](../governance/KNOWLEDGE_TRANSFER.md).
+
 | Point | See |
 | --- | --- |
 | No private way to report a weakness | [SECURITY.md](../../SECURITY.md) |
 | No outside security test | [Standards](../governance/STANDARDS.md) |
+| Several hardening points, held privately | Above |
 | What deletion leaves behind | [KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12) |
-| Three framework keys can be read in the web image, which is private | [KI-15](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-15) |
-| Lock-file changes are not gated | [KI-13](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-13) |
-| Original files and the live database are not encrypted by POII | **INFERRED** from the storage adapter and Compose file. Disk encryption of the server: **UNKNOWN** |
 
 When something happens: [incident steps](../operations/OPERATIONS.md#when-something-breaks), [leaked secret](../operations/OPERATIONS.md#a-secret-has-leaked).

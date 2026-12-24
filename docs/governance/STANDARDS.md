@@ -8,25 +8,27 @@ How POII compares with known standards. **POII holds no certificate and claims n
 
 | Standard | Why it matters here | Status and evidence | Gap | Improve | Priority |
 | --- | --- | --- | --- | --- | --- |
-| [OWASP Top 10:2025](https://owasp.org/Top10/2025/) | POII is a web application with private data | **Partly.** Table below | Alerts not proven to arrive; no outside test | Prove one alert; one outside test | High |
+| [OWASP Top 10:2025](https://owasp.org/Top10/2025/) | POII is a web application with private data | **Partly.** Table below | Some open points, held privately; no outside test | Close them; one outside test | High |
 | OWASP ASVS 5.0 | A checklist deep enough for sign-in and sessions | **Not assessed.** Many controls exist | No line-by-line check | Check level 1, then 2 for sign-in and access | Medium |
-| Secure development (NIST SSDF, DevSecOps) | Agents write most of the code | **Partly.** Gated paths, CodeQL, secret, dependency and image scans in CI | No written threat model; images are not signed and carry no parts list | A two-page threat model; then signing | Medium |
+| Secure development (NIST SSDF, DevSecOps) | Agents write most of the code | **Partly.** Gated paths, CodeQL, secret, dependency and image scans in CI | No written threat model; some supply-chain steps are still to come | A two-page threat model first | Medium |
 | ISO/IEC 27001 | Only if customers ask for it | **Not met** as a management system. Some controls exist: access, change control, backup, logging | No policy, asset list, supplier review or responsible roles beyond the owner | Decide first whether it is wanted | Low |
 | Data protection (GDPR and similar) | Conversations can concern other people | **Partly.** Export, deletion, never-send, few outside parties | No legal documents; deletion leaves copies | Settle both before wider use | High |
 
 ### OWASP Top 10:2025, line by line
 
+Where a line says only "Partly", the open point is [held privately](../security/SECURITY_AND_PRIVACY.md#open-points) until it is fixed.
+
 | Risk | What POII has | Judgement |
 | --- | --- | --- |
 | Broken access control | One authorization path, workspace on every query, a test for every write route and role | Met |
 | Security misconfiguration | Header grade in CI, Compose check, limits | Partly: settings are listed by hand in several places |
-| Supply chain failures | Exact versions, audits, scans, digests | Partly: lock-file changes are not gated |
-| Cryptographic failures | Hashed tokens, encrypted backups, HTTPS | Met in the application. Server disk unknown |
+| Supply chain failures | Exact versions, audits, scans, digests | Partly |
+| Cryptographic failures | Hashed tokens, encrypted backups, HTTPS | Partly: the application's part is met |
 | Injection | Parameters, schemas, plain-text display, strict CSP | Met |
 | Insecure design | Decision records before large parts | Partly: no threat model |
-| Authentication failures | Better Auth, limits, fixed session end | Partly: no second factor for the password |
-| Integrity failures | Images by digest, protected `main` | Partly: images not signed |
-| Logging and alerting failures | Audit log, metrics, 18 alerts | Partly: not known that they reach anyone |
+| Authentication failures | Better Auth, limits, fixed session end | Partly |
+| Integrity failures | Images by digest, protected `main` | Partly |
+| Logging and alerting failures | Audit log, metrics, 18 alerts | Partly: delivery to be proven |
 | Mishandled exceptions | One error shape, time limits, failure tests | Met, after several lessons |
 
 ## Quality and process

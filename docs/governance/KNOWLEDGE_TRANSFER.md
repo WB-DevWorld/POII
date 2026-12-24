@@ -16,6 +16,7 @@ None of this is in the repository, and POII cannot be run without it.
 - [ ] The accounts at the AI providers, with their spending limits
 - [ ] The agreement with AccessLobby about POII's registration
 - [ ] The private decision notes that the decision records refer to
+- [ ] The private record of open security points
 - [ ] Your GitHub name in `CODEOWNERS` and in `approvers` of [risk-classes.json](../../.github/release-policy/risk-classes.json). Only the present owner can approve that change
 
 ### Your first week
