@@ -3,19 +3,21 @@
 // Every revision of a chat starts with the one before, byte for byte, so every span of every turn (the message, the
 // answer, POII's block) is read from the chat's newest revision: one text per chat, however many turns it holds.
 import type {
-  AiReplyCost, ChatCitationView, ChatProposalView, ChatStatementView, ChatTurnItemView, ChatTurnView, ChatTurnWorkView, ChatView,
+  AiReplyCost, ChatCitationView, ChatProposalView, ChatStatementView, ChatTurnItemView, ChatTurnView, ChatTurnWorkView, ChatView, Place,
 } from '@poii/contracts';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { statementsOfBlock } from '../../ai/ask-answer.js';
 import { strongestWorkLabel, workStatementsOfBlock } from '../../ai/work-answer-check.js';
 import { WITHHELD_ANSWER_NOTE } from '../../ai/disclosure-chat.js';
 import { microToUsd } from '../../ai/pricing.js';
+import { loadRevisionMaps, placesIn } from '../../common/revision-maps.js';
 import { iso } from '../../common/util.js';
 import {
   actor, chat, chatCitation, chatMaterial, chatProposal, chatTurn, record, source, sourceRevision, type ChatCitationRow, type ChatRow,
   type ChatTurnRow,
 } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
+import { placeOf } from '../../domain/place.js';
 import { unquote } from './chat-text.js';
 
 /**
@@ -177,6 +179,8 @@ function statementsOf(
  * Each checked citation as a reader opens it: a passage with its source's title, its revision number and its quote read
  * from the revision at the place (null once the revision is gone); a record with its title read now. A record citation
  * keeps no characters, only the quote's sha256, so its quote is null: the record opens at the version cited.
+ * ADR-0025 §3: a passage of a file also names where it lies in the file (`place`), worked out from the revision's map,
+ * which never changes, as a locator's is; a text source (and a chat) has no map and its citation no `place` at all.
  */
 async function resolveCitations(exec: Exec, rows: ChatCitationRow[]): Promise<Map<string, ChatCitationView>> {
   const recordIds = [...new Set(rows.map(r => r.recordId).filter((id): id is string => !!id))];
@@ -189,6 +193,7 @@ async function resolveCitations(exec: Exec, rows: ChatCitationRow[]): Promise<Ma
       id: sourceRevision.id, sourceId: sourceRevision.sourceId, revisionNo: sourceRevision.revisionNo, title: source.title, text: sourceRevision.contentText,
     }).from(sourceRevision).innerJoin(source, eq(source.id, sourceRevision.sourceId)).where(inArray(sourceRevision.id, revisionIds))
     : [];
+  const maps = await loadRevisionMaps(exec, revisions.map(r => r.id));
   const recordBy = new Map(records.map(r => [r.id, r]));
   const revisionBy = new Map(revisions.map(r => [r.id, r]));
   const out = new Map<string, ChatCitationView>();
@@ -197,6 +202,8 @@ async function resolveCitations(exec: Exec, rows: ChatCitationRow[]): Promise<Ma
     const rev = c.revisionId ? revisionBy.get(c.revisionId) : undefined;
     const live = c.recordId ? !!rec : !!rev && rev.sourceId === c.sourceId;
     const quote = live && rev && c.startChar !== null && c.endChar !== null ? rev.text.slice(c.startChar, c.endChar) : null;
+    const map = !c.recordId && live && rev ? maps.get(rev.id) : undefined;
+    const place = map && c.startChar !== null && c.endChar !== null ? placeOf(map, rev!.text, c.startChar, c.endChar) : null;
     out.set(c.id, {
       citationNo: c.citationNo,
       itemKey: c.itemKey,
@@ -211,6 +218,7 @@ async function resolveCitations(exec: Exec, rows: ChatCitationRow[]): Promise<Ma
       title: live ? (rec?.title ?? rev?.title ?? null) : null,
       quote,
       available: live,
+      ...(place ? { place } : {}),
     });
   }
   return out;
@@ -220,7 +228,10 @@ async function resolveCitations(exec: Exec, rows: ChatCitationRow[]): Promise<Ma
 type ItemRow = Pick<typeof chatMaterial.$inferSelect,
   'id' | 'itemKey' | 'itemKind' | 'label' | 'recordId' | 'recordVersionNo' | 'sourceId' | 'revisionId' | 'startChar' | 'endChar'>;
 
-/** Each material row as an item a reader opens: its title and revision number read now, or unavailable once gone. */
+/**
+ * Each material row as an item a reader opens: its title and revision number read now, or unavailable once gone. ADR-0025
+ * §3: a passage of a file also names where it lies in the file (`place`), from the revision's map, as a citation does.
+ */
 export async function resolveItems(exec: Exec, rows: ItemRow[]): Promise<Map<string, ChatTurnItemView>> {
   const recordIds = [...new Set(rows.map(r => r.recordId).filter((id): id is string => !!id))];
   const revisionIds = [...new Set(rows.map(r => r.revisionId).filter((id): id is string => !!id))];
@@ -233,11 +244,16 @@ export async function resolveItems(exec: Exec, rows: ItemRow[]): Promise<Map<str
     : [];
   const recordBy = new Map(records.map(r => [r.id, r]));
   const revisionBy = new Map(revisions.map(r => [r.id, r]));
+  const places = await itemPlaces(exec, rows.filter(m => {
+    const rev = m.itemKind === 'passage' && m.revisionId ? revisionBy.get(m.revisionId) : undefined;
+    return !!rev && rev.sourceId === m.sourceId;
+  }));
   const out = new Map<string, ChatTurnItemView>();
   for (const m of rows) {
     const rec = m.recordId ? recordBy.get(m.recordId) : undefined;
     const rev = m.revisionId ? revisionBy.get(m.revisionId) : undefined;
     const live = m.itemKind === 'record' ? !!rec : !!rev && rev.sourceId === m.sourceId;
+    const place = places.get(m.id);
     out.set(m.id, {
       key: m.itemKey,
       kind: m.itemKind as ChatTurnItemView['kind'],
@@ -251,6 +267,26 @@ export async function resolveItems(exec: Exec, rows: ItemRow[]): Promise<Map<str
       revisionNo: live && rev ? rev.revisionNo : null,
       title: live ? (rec?.title ?? rev?.title ?? null) : null,
       available: live,
+      ...(place ? { place } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * The places of the passage items that lie in files, by material row id: one query for the maps, and for each file at
+ * most one read of as much of its text as a sheet's cells or a paragraph's number need (placesIn). Text sources and
+ * chats have no map and cost no read.
+ */
+async function itemPlaces(exec: Exec, passages: ItemRow[]): Promise<Map<string, Place>> {
+  const out = new Map<string, Place>();
+  const spans = passages.filter(m => m.revisionId && m.startChar !== null && m.endChar !== null);
+  const maps = await loadRevisionMaps(exec, spans.map(m => m.revisionId!));
+  for (const [revisionId, map] of maps) {
+    const inFile = spans.filter(m => m.revisionId === revisionId);
+    const found = await placesIn(exec, revisionId, map, inFile.map(m => ({ startChar: m.startChar!, endChar: m.endChar! })));
+    inFile.forEach((m, i) => {
+      if (found[i]) out.set(m.id, found[i]);
     });
   }
   return out;

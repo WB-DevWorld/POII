@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import {
   AddChatAttachmentRequest, AiConsentGrantRequest, AiConsentGrantTask, AiConsentScopeReason, AiPreviewRequest, AiSpanTask, AiTask,
   CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MESSAGE_MAX_CHARS, CHAT_PINNED_MAX_CHARS, CHAT_WORK_TURN_LIMIT_MAX_USD, ChatAttachmentSavedResponse,
-  ChatCitationLabel, ChatCreatedResponse, ChatErrorCode, ChatInstructionsSavedResponse, ChatItemLabel, ChatModelScope,
+  ChatCitationLabel, ChatCitationView, ChatCreatedResponse, ChatErrorCode, ChatInstructionsSavedResponse, ChatItemLabel, ChatModelScope,
   ChatProposalSavedResponse, ChatReadView, ChatRoundChoiceRequest, ChatScopeSavedResponse, ChatStatementView, ChatTurnCounts, ChatTurnLimitUsd,
-  ChatTurnReadsView, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnState,
+  ChatTurnItemView, ChatTurnReadsView, ChatTurnSavedResponse, ChatTurnSentResponse, ChatTurnState,
   ChatUpdatedResponse, ChatView, ChatWorkView, CreateChatRequest, CreateModelChatRequest, CreateRecordsChatRequest, SendChatTurnRequest,
   SetChatInstructionsRequest, UpdateChatRequest,
 } from '../src/index.js';
@@ -251,4 +251,28 @@ test('ADR-0024 §11 (§15 PR 6): a read in the list has its round, outcome, size
   assert.equal(ChatReadView.safeParse({ ...chatRead, fromTurnNo: 0 }).success, false, 'turns count from 1');
   const { fromTurnNo: _from, ...noTurns } = chatRead;
   assert.equal(ChatReadView.safeParse(noTurns).success, false, 'the turns are always named, null when not a chat read');
+});
+
+test('ADR-0025 §3: a cited passage and a turn\'s passage item of a file name their place; one of a text source names none', () => {
+  const citation = {
+    citationNo: 1, itemKey: 'M2', label: 'source', recordId: null, recordVersionNo: null, sourceId: id, revisionId: id, revisionNo: 1,
+    startChar: 10, endChar: 40, title: 'Harbour report', quote: 'The quillon order is signed.', available: true,
+  };
+  const item = {
+    key: 'M2', kind: 'passage', label: 'source', recordId: null, recordVersionNo: null, sourceId: id, revisionId: id, startChar: 10, endChar: 40,
+    revisionNo: 1, title: 'Harbour report', available: true,
+  };
+  for (const [schema, view] of [[ChatCitationView, citation], [ChatTurnItemView, item]] as const) {
+    assert.equal(schema.safeParse(view).success, true, 'a text source: no place');
+    for (const place of [
+      { kind: 'page', from: 3, to: 3 },
+      { kind: 'sheet', sheet: 'Prices', range: 'B3:C3' },
+      { kind: 'slide', from: 2, to: 2, notes: true },
+      { kind: 'paragraph', from: 4, to: 5, heading: null },
+    ]) {
+      assert.deepEqual(schema.parse({ ...view, place }).place, place);
+    }
+    assert.equal(schema.safeParse({ ...view, place: { kind: 'page', from: 4, to: 3 } }).success, false, 'a place is the contract\'s Place');
+    assert.equal(schema.safeParse({ ...view, place: 'page 3' }).success, false, 'never words');
+  }
 });
