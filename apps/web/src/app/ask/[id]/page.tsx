@@ -29,8 +29,8 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACH_FILE_JOB, CHAT_ATTACHMENT_MAX_BYTES,
-  CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentView, type AiSentView, type AiUsageResponse,
-  type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision, type JobView,
+  CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentView, type AiSentView,
+  type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision, type JobView,
   type ReadingMark, type ReadingView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -100,10 +100,13 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </section>
     );
   }
-  // The page's own reads at once with what asking with AI needs (lib/ai-setup.ts; owner's page budget: two rounds).
+  // The page's own reads at once with what asking with AI needs (lib/ai-setup.ts; owner's page budget: two rounds),
+  // and with how the readings the address names (`reading`, after a send that waited for attached files) ended: one
+  // list of the newest such jobs, however many it names.
   // The chat comes with the evidence its panel opens at (ChatEvidence.tsx): what the answer cites, what was sent and
   // which marked decisions were replaced are known only from the chat, so reading them by themselves is a third round.
   // What the address alone asks for (`check`, `again`) is asked for now too; the API refuses what may not be sent.
+  const readingAsked = readingParam(first(sp.reading));
   const evidenceAsked = evidenceParam(first(sp.evidence));
   const evidenceView = evidenceAsked ?? 'where';
   const turnAsked = turnParam(first(sp.turn));
@@ -111,7 +114,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const checkNo = before ? null : turnParam(first(sp.check));
   const againNo = checkNo ? null : turnParam(first(sp.again));
   const turnPath = (n: number) => `/v1/chats/${encodeURIComponent(id)}/turns/${n}`;
-  const [detail, reading, me, person, frame, setup, checkPreview, againRead] = await Promise.all([
+  const [detail, reading, me, person, frame, setup, readingJobs, checkPreview, againRead] = await Promise.all([
     apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({
       before: before ?? undefined, limit: CHAT_PAGE_TURNS, evidence: evidenceView, turn: turnAsked ?? undefined, cite: citeAsked ?? undefined,
     })}`),
@@ -120,6 +123,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     offlinePerson(),
     frameCall(),
     aiSetup(),
+    readingAsked.length ? apiTry<JobView[]>(`/v1/jobs${query({ kind: CHAT_ATTACH_FILE_JOB, limit: 50 })}`) : null,
     // Making a preview sends nothing: it stores the request's sha256 and estimate, never its text.
     checkNo ? apiTry<ChatTurnPreviewResponse>(`${turnPath(checkNo)}/preview`, { method: 'POST' }) : null,
     // The question "This did not help" puts back in the box.
@@ -181,6 +185,12 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const read = chat.evidence?.place;
   const focusContext = read && focus && !focus.recordId && read.revisionId === focus.revisionId && read.startChar === focus.startChar && read.endChar === focus.endChar
     ? read : null;
+
+  // ADR-0024 §6 with ADR-0025 (the owner's decision of 2026-12-14): files of the newest question still being read, and
+  // how the readings the address names (`reading`, after a send that waited) ended when they attached nothing.
+  const attaching = mine ? work?.attaching ?? [] : [];
+  const readingIds = mine ? readingAsked : [];
+  const endedIds = new Set(readingIds.filter(jobId => !attaching.some(a => a.jobId === jobId)));
 
   const status = ai ? setup.status : null;
   const consents = ai ? setup.consents : null;
@@ -315,14 +325,9 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   // in or to see again: an approval to give, a send that failed, or a way the address asked for.
   const howOpen = checked === 'approve' || !!failed || !!first(sp.how);
 
-  // ADR-0024 §6 with ADR-0025 (the owner's decision of 2026-12-14): files of the newest question still being read, and
-  // how the readings the address names (`reading`, after a send that waited) ended when they attached nothing.
-  const attaching = mine ? work?.attaching ?? [] : [];
-  const readingIds = mine ? readingParam(first(sp.reading)) : [];
-  const readingEnded = (await Promise.all(readingIds.filter(id => !attaching.some(a => a.jobId === id))
-    .map(id => apiTry<JobView>(`/v1/jobs/${encodeURIComponent(id)}`))))
-    .flatMap(r => (r.ok && r.data.kind === CHAT_ATTACH_FILE_JOB && (r.data.status === 'failed' || r.data.status === 'cancelled')
-      ? [{ jobId: r.data.id, code: attachmentFailureCode(r.data.error?.code) }] : []));
+  const readingEnded = (readingJobs?.ok ? readingJobs.data : [])
+    .filter(job => endedIds.has(job.id) && (job.status === 'failed' || job.status === 'cancelled'))
+    .map(job => ({ jobId: job.id, code: attachmentFailureCode(job.error?.code) }));
   const readingFor = (turn: ChatTurnView) => {
     if (!mine || turn !== newest) return null;
     const pending = attaching.filter(a => a.turnNo === turn.turnNo).map(a => a.jobId);
