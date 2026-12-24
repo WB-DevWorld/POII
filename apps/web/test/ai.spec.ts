@@ -25,6 +25,13 @@ test('AI page explains AI is off and never-send sources are unavailable', async 
   await expect(page.getByTestId('ai-unavailable')).toHaveAttribute('data-reason', 'off');
   await expect(page.getByTestId('ai-prompt')).toHaveCount(0);
 
+  // Organising with AI says AI is off in words; the setting's name is only under "Technical details" (ADR-0023 §6).
+  await page.goto(`/ai/organise?source=${allowedId}`);
+  const off = page.getByTestId('organise-unavailable');
+  await expect(off).toHaveAttribute('data-reason', 'off');
+  await expect(off).not.toContainText('POII_AI_ENABLED');
+  await expect(page.getByTestId('organise-off-technical')).toContainText('POII_AI_ENABLED=true');
+
   await page.goto(`/ai/check/${secretId}`);
   await expect(page.getByTestId('ai-unavailable')).toHaveAttribute('data-reason', 'never_send');
   await expect(page.getByTestId('ai-unavailable')).toContainText('Never send to AI');

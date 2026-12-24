@@ -60,7 +60,7 @@ function batch(n: number, over: Partial<ImportBatchView> = {}, p: Partial<Import
   return {
     id: id(n), status: 'ready', uploads: [{ uploadId: id(100 + n), fileName: `export-${n}.zip`, sha256: 'a'.repeat(64), byteLength: 10 }],
     readJobId: null, counts: { conversations: 3, documents: 0, unreadable: 0 }, notRead: [], problems: [], projects: [],
-    progress: { ...progress, ...p }, error: null, createdAt: day(n), readAt: day(n, 11), lastDecidedAt: null, ...over,
+    firstProvider: null, progress: { ...progress, ...p }, error: null, createdAt: day(n), readAt: day(n, 11), lastDecidedAt: null, ...over,
   };
 }
 

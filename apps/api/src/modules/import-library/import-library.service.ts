@@ -131,6 +131,11 @@ export class ImportLibraryService implements OnModuleInit {
     const standsFor = (provider: string, id: string) => standing.find(p => (p.externalRefs as Array<{ provider: string; id: string }>)
       .some(r => r.provider === provider && r.id === id));
     const counts = row.counts as Record<string, number>;
+    // Without projects, the first conversation tells which assistant the export came from (the upload's name).
+    const first = !projects.length && (counts.conversations ?? 0) > 0
+      ? (await this.db.orm.select({ provider: importItem.provider }).from(importItem)
+        .where(and(eq(importItem.batchId, row.id), eq(importItem.kind, 'conversation'))).orderBy(asc(importItem.position)).limit(1))[0]?.provider
+      : null;
     return {
       id: row.id,
       status: row.status,
@@ -146,6 +151,7 @@ export class ImportLibraryService implements OnModuleInit {
           poiiProject: poii ? { id: poii.id, name: poii.name } : null,
         };
       }),
+      firstProvider: first === 'chatgpt' || first === 'claude' ? first : null,
       progress: Object.fromEntries(Object.entries(tally).map(([k, v]) => [k, Number(v)])) as ImportBatchView['progress'],
       error: row.error,
       createdAt: iso(row.createdAt),

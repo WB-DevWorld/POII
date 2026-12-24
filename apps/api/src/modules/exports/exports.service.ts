@@ -5,6 +5,7 @@ import {
 } from '@poii/contracts';
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
+import { ListExportsQuery } from '@poii/contracts';
 import { audit } from '../../common/audit.js';
 import { conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
@@ -141,18 +142,18 @@ export class ExportsService {
     return response;
   }
 
-  async list(ctx: RequestContext): Promise<z.infer<typeof ExportRunView>[]> {
+  async list(ctx: RequestContext, query: ListExportsQuery = ListExportsQuery.parse({})): Promise<z.infer<typeof ExportRunView>[]> {
     requireCapability(ctx.actor, 'read');
     const rows = await this.db.orm.select().from(exportRun).where(eq(exportRun.workspaceId, ctx.workspace.id))
-      .orderBy(desc(exportRun.createdAt), desc(exportRun.id)).limit(200);
+      .orderBy(desc(exportRun.createdAt), desc(exportRun.id)).limit(query.limit).offset(query.offset);
     return rows.map(r => ({
       id: r.id, kind: r.kind, formatVersion: r.formatVersion, createdAt: iso(r.createdAt), contentSha256: r.contentSha256, manifest: r.manifest,
     }));
   }
 
   /** #18: the export runs an AI context may read (see contextPackWithheldReason), and how many others there are. */
-  async listForAi(ctx: RequestContext): Promise<{ runs: z.infer<typeof ExportRunView>[]; withheld: number }> {
-    const all = await this.list(ctx);
+  async listForAi(ctx: RequestContext, query?: ListExportsQuery): Promise<{ runs: z.infer<typeof ExportRunView>[]; withheld: number }> {
+    const all = await this.list(ctx, query);
     const runs: z.infer<typeof ExportRunView>[] = [];
     for (const run of all) {
       if (!(await contextPackWithheldReason(this.db.orm, ctx.workspace.id, run))) runs.push(run);

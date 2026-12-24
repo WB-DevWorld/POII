@@ -2,6 +2,21 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Organising with AI no longer names a setting to people — 2026-12-23 UTC
+
+With AI off, `/ai/organise` told every reader to set `POII_AI_ENABLED=true`. It now says the person who runs POII can switch AI on, and the setting's name sits under "Technical details", as on Check before it is sent (ADR-0023 §6).
+
+- **Run locally:** web typecheck clean; Playwright `ai.spec`, `ai-fold`, `organise-page`: 12 passed (AI off, local-owner). Not run on staging.
+
+## Product experience and quality: design reference, experience audit, quality gate — 2026-12-21 UTC
+
+Docs only (routine): `docs/quality/README.md`, `docs/quality/experience-audit.md`, `docs/quality/page-budgets.md`, and a "Quality gate" section in `.github/pull_request_template.md`. Written against `main` `29568b0`. No code, label, budget, gate or workflow changes.
+
+- The README points to ADR-0023 §2 to §6 and ADR-0014 as the one design reference, and defines the results a check can have (verified, failed, unknown, n/a), severities S1 to S4 and ten review questions.
+- The audit starts with 12 lines (EA-001 to EA-012). Read for it: staging `/health/version` at about 19:10 UTC (serving `29568b0`; AccessLobby refused for a missing `POII_ACCESSLOBBY_ENCRYPTION_KEY`; last backup 2026-12-17 03:15 UTC), CI run 50866998478 and publish run 50873494706 at `29568b0` (both succeeded, image scan included), CI run 50815254699 at `e46ec37` (failed at the image scan).
+- `page-budgets.md` lists the decided page budgets and the API-call, response-size, list and staging-time budgets per page, confirmed by the owner as the defaults on 2026-12-21; the check that measures them is not built yet.
+- **Not run:** no tests, no build (docs and the PR template only). Nothing on staging was signed in to or changed.
+
 ## A wrong AccessLobby setting no longer keeps POII from starting — 2026-12-17 UTC
 
 Gated (identity: `apps/api/src/config.ts`, `main.ts`). Found on staging: every deploy since `6a7d443` (#378, the first that passed `POII_ACCESSLOBBY_*` to the API) failed, the API never became ready (`/health/version` 502 from about 16:36 UTC, deploy run 50148635110 for `aff4193` timed out), so no one could sign in. The likeliest cause is one AccessLobby value the API refuses at start; the agent cannot read the server's log or the Dokploy values to confirm it.

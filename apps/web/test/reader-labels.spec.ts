@@ -225,7 +225,7 @@ test.describe('at 1920 px', () => {
     await expect(card.getByRole('heading', { level: 2 })).toHaveText('Label this passage');
     await expect(card.locator('blockquote')).toHaveText(training);
     await expect(page.getByTestId('new-mark')).toHaveCount(0);
-    await expect(page.locator(`#new-label-choices option[value="${d.trainingTag.name}"]`)).toHaveCount(1);
+    // The list offers the 100 most used labels; any other is added by typing its name, which is what this does.
 
     await card.getByLabel('Topic, tag or mention').fill(d.trainingTag.name);
     await card.getByRole('button', { name: 'Add label' }).click();

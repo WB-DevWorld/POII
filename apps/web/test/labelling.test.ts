@@ -3,8 +3,7 @@ import { test } from 'node:test';
 import type { AssignmentView, FolderView, ImportBatchView, LabelView, ProjectView } from '@poii/contracts';
 import {
   actionParts, andList, appliedItems, broaderLine, choiceValue, conditionParts, excerpt, exportProjectText, knownExportProjects, labelsHref,
-  matchLabel, narrowerIds, parseExportProjectValue, parseLabelsPlace, parseSynonyms, passageHref, readerLabels, returnPath, topicChoices, topicTree,
-} from '../src/lib/labelling';
+  matchLabel, narrowerIds, parseExportProjectValue, parseLabelsPlace, parseSynonyms, passageHref, readerLabels, returnPath, topicChoices, topicTree, LABEL_CHOICES, labelChoicesPath, typedName } from '../src/lib/labelling';
 
 // Topics, tags, mentions and rules (ADR-0015 §6): the pure helpers the pages, their actions and the source page's
 // labels panel share.
@@ -205,4 +204,13 @@ test('the topic pane: labels on the source and its passages, each once, by kind 
   assert.equal(pane.groups[0]!.labels[1]!.byRule, false);
   assert.equal(pane.waiting, 2, 'suggestions on the source and on a passage');
   assert.deepEqual(readerLabels([], shown), { groups: [], waiting: 0 });
+});
+
+test('a label pick-list asks for the most used 100 and their broader topics; typed words drop the offered kind', () => {
+  assert.equal(LABEL_CHOICES, 100);
+  assert.equal(labelChoicesPath(), '/v1/labels?order=used&limit=100&include=ancestors');
+  assert.equal(labelChoicesPath('Solar & wind'), '/v1/labels?order=used&limit=100&include=ancestors&q=Solar+%26+wind');
+  assert.equal(typedName('  Solar   power (Tag) '), 'Solar power');
+  assert.equal(typedName('Harbour (topic)'), 'Harbour');
+  assert.equal(typedName('Pay (as you go)'), 'Pay (as you go)');
 });

@@ -105,6 +105,25 @@ export class OrganiseService {
     return this.projectViews(this.db.orm, rows);
   }
 
+  /** One project, archived or not, as `listProjects` gives it (404 when it is not in this workspace). */
+  async getProject(ctx: RequestContext, id: string): Promise<ProjectView> {
+    requireCapability(ctx.actor, 'read');
+    const row = await this.findProject(this.db.orm, ctx, id);
+    return (await this.projectViews(this.db.orm, [row]))[0]!;
+  }
+
+  /**
+   * The menu's projects (`POST /v1/frame`): the first `limit` in use by name, with how many are in use in all, in one
+   * query and with nothing but id and name.
+   */
+  async menuProjects(ctx: RequestContext, limit: number): Promise<{ items: { id: string; name: string }[]; total: number }> {
+    requireCapability(ctx.actor, 'read');
+    const rows = await this.db.orm.select({ id: project.id, name: project.name, total: sql<number>`count(*) over ()` }).from(project)
+      .where(and(eq(project.workspaceId, ctx.workspace.id), isNull(project.archivedAt)))
+      .orderBy(asc(sql`lower(${project.name})`), asc(project.id)).limit(limit);
+    return { items: rows.map(r => ({ id: r.id, name: r.name })), total: Number(rows[0]?.total ?? 0) };
+  }
+
   async createProject(ctx: RequestContext, input: z.output<typeof CreateProjectRequest>): Promise<ProjectView> {
     requireCapability(ctx.actor, 'propose');
     const row = await this.db.orm.transaction(async tx => {
@@ -554,6 +573,21 @@ export class OrganiseService {
    * the pages and calls of one moment agree on which visit they belong to. No audit event: it changes nothing.
    * `opened`, on a page that shows one item, also puts that item first in the person's list (noteOpened).
    */
+  /**
+   * When the person's previous visit ended, as the visit call of this same page answers it, whether that call has run
+   * yet or not: once it has, the stored `previousVisitAt`; before it, a gap since `lastSeenAt` means this page starts a
+   * new visit, whose previous one ended then. Reads only.
+   */
+  async previousVisitAt(ctx: RequestContext): Promise<string | null> {
+    const row = (await this.db.orm.select({ value: personSetting.value }).from(personSetting).where(and(
+      eq(personSetting.workspaceId, ctx.workspace.id), eq(personSetting.actorId, ctx.actor.id), eq(personSetting.key, VISIT_KEY),
+    )))[0];
+    const value = (row?.value ?? {}) as { lastSeenAt?: unknown; previousVisitAt?: unknown };
+    const lastSeen = typeof value.lastSeenAt === 'string' ? value.lastSeenAt : null;
+    if (lastSeen && Date.parse(lastSeen) < Date.now() - VISIT_GAP_MINUTES * 60_000) return new Date(lastSeen).toISOString();
+    return typeof value.previousVisitAt === 'string' ? new Date(value.previousVisitAt).toISOString() : null;
+  }
+
   async visit(ctx: RequestContext, input: VisitRequest = {}): Promise<VisitResponse> {
     requireCapability(ctx.actor, 'read');
     if (input.opened) requireOwnPerson(ctx);
