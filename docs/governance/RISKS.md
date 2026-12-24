@@ -6,7 +6,7 @@ What could hurt POII, and what is done about it. Faults that exist already are i
 | --- | --- | --- | --- | --- |
 | <a id="rk-01"></a>**RK-01** First production start fails or is rushed, two days before launch | High | High | Written runbook; the same path works for staging | An empty start, a backup and a restore first ([R-01](../lessons/RECOMMENDATIONS.md)) |
 | <a id="rk-02"></a>**RK-02** Only one person can approve, change servers and open backups | Medium | High | The steps are written down | A second trusted person, and a second safe place for the private backup key |
-| <a id="rk-03"></a>**RK-03** An outage goes unnoticed | Medium | High | Alerts and an uptime check exist | Prove that one reaches a person ([KI-10](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-10)) |
+| <a id="rk-03"></a>**RK-03** An outage goes unnoticed | Medium | High | Alerts and an uptime check exist | Prove one from start to end ([KI-10](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-10)) |
 | <a id="rk-04"></a>**RK-04** The server is lost | Low | High | Nightly backup elsewhere, a plan | Rehearse the plan; its times are guesses |
 | <a id="rk-05"></a>**RK-05** Another product's release on the shared server stops POII, or the reverse | Medium | Medium | Limits for each container; times agreed by message | One calendar ([D-20](../lessons/WHAT_WE_WOULD_DO_DIFFERENTLY.md#d-20)) |
 | <a id="rk-06"></a>**RK-06** Private material reaches an AI provider | Low | High | Never-send on every route, preview, consent, tests | Keep a test for each new route |
