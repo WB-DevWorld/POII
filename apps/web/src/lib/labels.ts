@@ -67,6 +67,7 @@ import type {
   OrganiseRunStop,
   RecordKind,
   ReviewState,
+  RevisionFromOriginalResult,
   RuleAction,
   RuleCondition,
   ShareLinkKind,
@@ -285,6 +286,21 @@ export const rawExportStateTerms: Vocabulary<SourceRawExport['state']> = {
     meaning: 'POII holds the readable copy only: the conversation was brought in before raw exports were kept and its upload is gone, or it was sent to POII already read, without its file.',
   },
   not_applicable: { label: 'No raw export', meaning: 'Not a conversation brought in from a ChatGPT or Claude export, so there is no raw export.' },
+};
+
+/**
+ * ADR-0023 §8: what came of asking for a new readable copy of a conversation from its raw export
+ * (`POST /v1/sources/:id/revisions/from-original`, the job's `result.outcome`).
+ */
+export const readableCopyOutcomeTerms: Vocabulary<RevisionFromOriginalResult['outcome']> = {
+  revision_added: {
+    label: 'New version made',
+    meaning: 'The current importer made other text from the raw export, so the new readable copy is a new version of the source. Marks moved with it where the words are the same.',
+  },
+  same_text: {
+    label: 'Same text, no new version',
+    meaning: 'The current importer makes exactly the text this version already holds, so no new version was made. POII notes that the current importer made it.',
+  },
 };
 
 /** The kinds of value the Structure view names (JSON's own six, lib/raw-views.ts). */
@@ -893,6 +909,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Marks in the reading view', field: 'review state, or replaced', terms: markStateTerms },
   { heading: 'Ways to read a conversation', field: 'view (Reader address)', terms: readerViewTerms },
   { heading: 'Raw export of a conversation', field: 'rawExport.state', terms: rawExportStateTerms },
+  { heading: 'A new readable copy', field: 'result.outcome (new readable copy)', terms: readableCopyOutcomeTerms },
   { heading: 'Structure: kinds of value', field: 'JSON value kind', terms: jsonKindTerms },
   { heading: 'Import library: compared with POII', field: 'existingState', terms: importStateTerms },
   { heading: 'Import library: your choice', field: 'decision', terms: importDecisionTerms },

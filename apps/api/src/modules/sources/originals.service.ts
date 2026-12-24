@@ -22,6 +22,7 @@ import { IMPORTED_FROM } from '../../domain/conversation-import/index.js';
 import { readableFromRawExport } from '../../domain/export-library.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { findSource, toOriginal } from './sources.repository.js';
+import { CONVERSATION_TEXT_MADE_BY } from './text-makers.js';
 
 /**
  * Where a held original is kept: under its SHA-256, inside its source's own folder. Revisions of one source made
@@ -31,7 +32,7 @@ import { findSource, toOriginal } from './sources.repository.js';
 export const originalStorageKey = (sourceId: string, sha256: string) => `sources/${sourceId}/originals/${sha256}`;
 
 /** The importer that makes a conversation's readable text from its raw export (source.origin.format and formatVersion). */
-export const CONVERSATION_TEXT_MADE_BY = 'poii.conversation-import';
+export { CONVERSATION_TEXT_MADE_BY };
 export const RAW_EXPORT_MEDIA_TYPE = 'application/json';
 
 /** Where a raw export's bytes sat in a kept upload (ADR-0017): the archive member, and the byte range in it, uncompressed. */

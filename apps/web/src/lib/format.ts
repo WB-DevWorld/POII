@@ -432,6 +432,23 @@ export function explainCode(code: string): string | null {
       return 'Only a topic sits under a broader topic, and the broader one must be a topic too. Nothing was changed. Choose a topic to put it under.';
     case 'passage_out_of_range':
       return 'That passage is not in this version of the source. Nothing was changed. Open the source again and select the passage in the version shown.';
+    // ADR-0023 §8: a new readable copy from the raw export (app/sources/[id]/readable-copy).
+    case 'readable_copy_current':
+      return 'This readable copy was already made by the importer POII runs now, so there is nothing to make again. Nothing was changed.';
+    case 'raw_export_not_held':
+      return 'POII does not hold the raw export of this version, so a new readable copy cannot be made from it. Nothing was changed.';
+    case 'not_a_conversation_import':
+      return 'This source was not brought in from a ChatGPT or Claude export, so it has no raw export to read again. Nothing was changed.';
+    case 'original_missing':
+      return 'POII has a record of the raw export, but its bytes are missing from storage. Nothing was made from it and nothing was changed.';
+    case 'original_changed':
+      return 'The stored raw export is no longer the one POII kept: its bytes changed. Nothing was made from it and nothing was changed.';
+    case 'original_unreadable':
+      return 'The current importer could not read this raw export, so no new readable copy was made. Nothing was changed.';
+    case 'revision_content_exists':
+      return 'This text is already an earlier version of the source, so no new version was made. Nothing was changed.';
+    case 'revision_changed':
+      return 'This source got a newer version while the new readable copy was being made, so nothing was made. Read the newest version and ask again if you still want it.';
     case 'role_not_allowed':
       return 'Your role in this workspace does not allow this. Nothing was changed. The workspace owner can do it, or can change your role.';
     case 'owner_required':
