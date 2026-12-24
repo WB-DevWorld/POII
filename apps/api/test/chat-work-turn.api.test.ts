@@ -27,7 +27,7 @@ import { AnthropicAiExecution } from '../src/adapters/anthropic.ai-execution.js'
 import { OpenAiAiExecution } from '../src/adapters/openai.ai-execution.js';
 import { GatedAiExecution } from '../src/ai/execution.js';
 import { buildRegistrations, providerStatuses } from '../src/ai/factory.js';
-import { LAST_READ_NOTE, NOT_AVAILABLE, NOT_UNDERSTOOD, STOPPED_NO_ANSWER, TURN_LIMIT_LINE, workInstructions } from '../src/ai/work-prompt.js';
+import { LAST_READ_NOTE, NOT_AVAILABLE, NOT_UNDERSTOOD, STOPPED_NO_ANSWER, TURN_LIMIT_LINE, workInstructions, WORK_INSTRUCTIONS_VERSION } from '../src/ai/work-prompt.js';
 import { workTools } from '../src/ai/work-tools.js';
 import { newId, sha256Hex } from '../src/common/util.js';
 import {
@@ -171,7 +171,7 @@ describe('Ask POII "Work with a model", the turn (integration, MOCKED provider r
     assert.deepEqual([p.task, p.provider, p.tier, p.turnLimitUsd, p.historyFrom, p.historyPlainTo, p.leftOut, p.attachments],
       ['work', 'anthropic', 'mid', 1, 1, null, [], []]);
     assert.deepEqual(p.tools, workTools(1));
-    assert.equal(p.instructions, workInstructions(1));
+    assert.equal(p.instructions, workInstructions(WORK_INSTRUCTIONS_VERSION));
     assert.equal(p.messages.length, 1);
     assert.ok(p.messages[0]!.kind === 'user' && p.messages[0]!.text.endsWith(`Message:\nWhen does the ${word} ferry leave?`));
     assert.deepEqual({ ...p.limits, maxOutputTokens: 0 }, { maxRounds: 5, maxRequests: 12, maxReadChars: 1000, maxInputChars: 500_000, maxOutputTokens: 0 });

@@ -13,15 +13,24 @@ import { cutAtParagraph, listedKeys } from '../src/ai/work-turn.js';
 import { sha256Hex } from '../src/common/util.js';
 import { NOTHING_READ_COVERS_THIS, readsLine, workAnswerBlock } from '../src/modules/chats/work-answer.js';
 
-test('WORK_INSTRUCTIONS version 1 is pinned byte for byte, and only versions that exist are rebuilt', () => {
-  // A change of any word is a new version (work-prompt.ts); this hash is version 1, never edited in place.
+test('WORK_INSTRUCTIONS versions 1 and 2 are pinned byte for byte, and only versions that exist are rebuilt', () => {
+  // A change of any word is a new version (work-prompt.ts); these hashes are versions 1 and 2, never edited in place.
   assert.equal(sha256Hex(workInstructions(1)), 'ae4d2855aa0971a6bf4100b8f2ea9670ee11cd60050e3f140fdfc2cd659d4944');
-  assert.equal(WORK_INSTRUCTIONS_VERSION, 1);
+  // ADR-0024 §15 PR 5: version 2 adds each statement's basis (§9) and earlier chats (§7).
+  assert.equal(sha256Hex(workInstructions(2)), 'e5e8324fd0e7ef9458d0775e0db3b5e087f730a4286b0a4e8ed8f36328b45087');
+  assert.equal(WORK_INSTRUCTIONS_VERSION, 2);
   assert.equal(knownWorkInstructionsVersion(1), true);
-  assert.equal(knownWorkInstructionsVersion(2), false);
-  assert.throws(() => workInstructions(2), /No work instructions with version 2/);
+  assert.equal(knownWorkInstructionsVersion(2), true);
+  assert.equal(knownWorkInstructionsVersion(3), false);
+  assert.throws(() => workInstructions(3), /No work instructions with version 3/);
   // The instructions name every fixed line the model can meet, as the model sees it.
-  for (const line of [NOT_AVAILABLE, TURN_LIMIT_LINE, LAST_READ_NOTE]) assert.ok(workInstructions(1).includes(line), line);
+  for (const v of [1, 2]) for (const line of [NOT_AVAILABLE, TURN_LIMIT_LINE, LAST_READ_NOTE]) assert.ok(workInstructions(v).includes(line), line);
+  // Version 2 names the basis, the label of a statement of the model's own, the blocks of an earlier chat, and that a
+  // proposal never cites an earlier chat.
+  for (const words of ['"basis": "records" | "model"', 'From the model, not from your records', 'The person wrote:', 'It is an answer, not a record',
+    'POII noted:', 'never an earlier chat or a statement', 'At most 40 statements']) {
+    assert.ok(workInstructions(2).includes(words), words);
+  }
 });
 
 test('the fixed lines: one line for everything not available, so the model cannot learn a never-send file exists', () => {
