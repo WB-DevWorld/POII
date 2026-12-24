@@ -38,6 +38,25 @@ export interface AiSettings {
    * `timeoutMs`. Default 120 seconds (default, owner to confirm).
    */
   askTimeoutMs: number;
+  /** ADR-0024 §4: the limits of one turn of "Work with a model" (defaults, owner to confirm). */
+  work: AiWorkSettings;
+}
+
+/**
+ * ADR-0024 §2 and §4, "Work with a model": the limits of one turn (defaults, owner to confirm). Output per call stays
+ * `maxOutputTokens` and the time per call `askTimeoutMs`; `POII_AI_MAX_INPUT_CHARS` stays the first mode's limit.
+ */
+export interface AiWorkSettings {
+  /** Provider calls per turn: up to `maxRounds - 1` replies that ask to read, then the answer (`POII_AI_WORK_MAX_ROUNDS`, 5). */
+  maxRounds: number;
+  /** Read requests per turn, served or refused, all kinds (`POII_AI_WORK_MAX_REQUESTS`, 12). */
+  maxRequests: number;
+  /** Characters one read sends at most (`POII_AI_WORK_MAX_READ_CHARS`, 250,000). */
+  maxReadChars: number;
+  /** Characters one request holds at most, history included (`POII_AI_WORK_MAX_INPUT_CHARS`, 500,000). */
+  maxInputChars: number;
+  /** A new chat's turn limit in USD when the person names none (`POII_AI_WORK_TURN_LIMIT_USD`, 1.00, at every tier). */
+  turnLimitUsd: number;
 }
 
 /** ADR-0018 §2: each provider's model per tier unless a setting names another (default, owner to confirm). */
@@ -104,6 +123,15 @@ export function aiConfig(env: NodeJS.ProcessEnv = process.env): AiSettings {
     maxOutputTokens: numberEnv(env, 'POII_AI_MAX_OUTPUT_TOKENS', 8_000, 256, 128_000),
     timeoutMs: numberEnv(env, 'POII_AI_TIMEOUT_MS', 600_000, 1_000, 900_000),
     askTimeoutMs: numberEnv(env, 'POII_AI_ASK_TIMEOUT_MS', 120_000, 1_000, 900_000),
+    work: {
+      // The rounds' upper bound leaves room in `chat_round.round_no` (1 to 20) for the turn's attempts (ADR-0024 §4).
+      maxRounds: numberEnv(env, 'POII_AI_WORK_MAX_ROUNDS', 5, 2, 10),
+      maxRequests: numberEnv(env, 'POII_AI_WORK_MAX_REQUESTS', 12, 1, 100),
+      maxReadChars: numberEnv(env, 'POII_AI_WORK_MAX_READ_CHARS', 250_000, 1_000, 2_000_000),
+      maxInputChars: numberEnv(env, 'POII_AI_WORK_MAX_INPUT_CHARS', 500_000, 10_000, 4_000_000),
+      // Whole cents, at most the highest daily cap a person may set (CHAT_WORK_TURN_LIMIT_MAX_USD).
+      turnLimitUsd: Math.round(numberEnv(env, 'POII_AI_WORK_TURN_LIMIT_USD', 1, 0.01, 100, false) * 100) / 100,
+    },
   };
 }
 // end #13 AI ------------------------------------------------------------------------------------------
