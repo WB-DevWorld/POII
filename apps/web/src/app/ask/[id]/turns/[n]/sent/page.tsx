@@ -21,6 +21,7 @@ import { sentTechnicalRows } from '@/app/ai/SentText';
 import { chatHref, isId, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
+import { frameCall } from '@/lib/frame';
 import { formatTime, modelName } from '@/lib/format';
 import { aiConsentModeTerms, aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, aiTierTerms, codeTitle, labelOf } from '@/lib/labels';
 import c from '@/app/ai/ai.module.css';
@@ -33,9 +34,10 @@ export default async function TurnSentPage({ params }: { params: Params }) {
   const { id, n } = await params;
   const turnNo = turnParam(n);
   const valid = isId(id) && turnNo !== null;
-  const [chat, turn] = await Promise.all([
+  const [chat, turn, frame] = await Promise.all([
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
     valid ? apiTry<ChatTurnView>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}`) : null,
+    frameCall(),
   ]);
   // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
   const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';
@@ -47,7 +49,8 @@ export default async function TurnSentPage({ params }: { params: Params }) {
   const previewId = turn?.ok ? turn.data.previewId : null;
   const [sent, usage] = await Promise.all([
     previewId ? apiTry<AiSentView>(`/v1/ai/sent/${encodeURIComponent(previewId)}`) : null,
-    previewId ? apiTry<AiUsageResponse>('/v1/ai/usage') : null,
+    // The spending left comes with the menu's own call when it is there (lib/frame).
+    !previewId ? null : frame?.ok && frame.data.aiUsage ? ({ ok: true, data: frame.data.aiUsage } as const) : apiTry<AiUsageResponse>('/v1/ai/usage'),
   ]);
 
   if (!sent?.ok) {
