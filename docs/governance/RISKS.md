@@ -14,7 +14,7 @@ What could hurt POII, and what is done about it. Faults that exist already are i
 | <a id="rk-08"></a>**RK-08** A wrong decision is recorded as approved | Low | High | Only a person can confirm; history kept | Watch a newcomer use it |
 | <a id="rk-09"></a>**RK-09** Too much unmerged work: conflicts, stale approvals | High | Medium | One merge at a time, launch work first | A limit on open work ([D-04](../lessons/WHAT_WE_WOULD_DO_DIFFERENTLY.md#d-04)) |
 | <a id="rk-10"></a>**RK-10** An AI provider changes a price, model or interface | High | Low | Versioned prices, caps, two providers, works without AI | Check prices when a model changes |
-| <a id="rk-11"></a>**RK-11** Release one is never accepted because its scope is larger than what is built | Medium | Medium | The gap is listed in the [overview](../project/OVERVIEW.md#scope) | The owner decides: finish the four items, or move them out |
+| <a id="rk-11"></a>**RK-11** Release one is never accepted because its scope is larger than what is built | Medium | Medium | The gap is listed in the [overview](../project/OVERVIEW.md#scope) | Decided 2026-12-24: the four items are finished before the launch, so its date depends on them |
 | <a id="rk-12"></a>**RK-12** Duties under data-protection law are missed | Unknown | High | Few outside parties; export and deletion exist | The owner settles the legal side before wider use |
 | <a id="rk-13"></a>**RK-13** Knowledge sits in chats and one person's head | Medium | Medium | This documentation and its checks | The monthly review in [DOCUMENTATION_MAINTENANCE.md](../../DOCUMENTATION_MAINTENANCE.md#reviews) |
 
@@ -23,7 +23,6 @@ What could hurt POII, and what is done about it. Faults that exist already are i
 | Question | Why now |
 | --- | --- |
 | Who else may approve and hold access? | RK-02 |
-| Finish the four unfinished release-one items, or change the scope? | RK-11 |
 | What should happen to deleted text in old packs and stored answers? | [KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12) |
 | Should a lock-file change need approval? | [KI-13](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-13) |
 | Switch on private vulnerability reporting? | [SECURITY.md](../../SECURITY.md) |

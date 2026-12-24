@@ -55,7 +55,7 @@ Release one covers bringing material in (paste, upload, whole ChatGPT and Claude
 | PDF and office files | The locked-down reader only ([#337](https://github.com/WB-DevWorld/POII/pull/337)). It reads no format yet |
 | Saving chats from connected tools as they happen | Design only ([ADR-0026](../adr/0026-capture-from-connected-tools.md)) |
 
-A launch does not need them, but accepting release one does unless the owner changes the scope.
+The owner decided on 2026-12-24 that the four are finished before the launch.
 
 **Out of scope for release one:** automatic import of past chats, organisation administration, native mobile apps, editing while offline, billing, recognition by meaning, and research workflows, which belong to another product. Several extra features were written in December 2026 on separate branches. They are not part of `main`, and are meant to be off until switched on.
 
