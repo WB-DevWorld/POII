@@ -1,6 +1,7 @@
-// ADR-0025 §3 and §4: a sheet's cells, worked out from its text and its line runs. Pure. The Reader draws a sheet as
-// a table from `sheetTable` (each cell a range of the text layer, so selecting cells gives character offsets like any
-// other selection), and the place of a passage on a sheet comes from `cellAt` ("sheet Prices, B2:D9").
+// ADR-0025 §3 and §4: a sheet's cells, worked out from its text and its line runs, and the A1 names of cells. Pure.
+// `sheetTable` gives a sheet as a table (each cell a range of the text layer, so selecting cells gives character
+// offsets like any other selection). The place of a passage on a sheet ("sheet Prices, B2:D9") is worked out by the
+// API's one implementation of the place rules, apps/api/src/domain/place.ts, from the stored map, by the same rule.
 //
 // The rule the Excel extractor writes by (extractor.ts, SheetLineRun): each filled row is one line of the sheet's
 // text; its cells, from the first to the last filled one, are separated by a tab. So the cell under a character is its
@@ -29,40 +30,6 @@ export function parseCellRef(ref: string): [column: number, row: number] | null 
   for (const ch of m[1]!) column = column * 26 + (ch.charCodeAt(0) - 64);
   const row = Number(m[2]);
   return column <= MAX_COLUMN && row <= MAX_ROW ? [column, row] : null;
-}
-
-export interface Cell {
-  column: number;
-  row: number;
-}
-
-/**
- * The cell under the character at `at` of a sheet part that was read; null when `at` is outside the part or on a line
- * break between rows.
- */
-export function cellAt(text: string, part: Part, at: number): Cell | null {
-  if (part.kind !== 'sheet' || !part.lineRuns || at < part.start || at >= part.end || text[at] === '\n') return null;
-  let line = 0;
-  let lineStart = part.start;
-  for (let i = text.indexOf('\n', part.start); i !== -1 && i < at; i = text.indexOf('\n', i + 1)) {
-    line++;
-    lineStart = i + 1;
-  }
-  let tabs = 0;
-  for (let i = lineStart; i < at; i++) if (text.charCodeAt(i) === 9) tabs++;
-  let before = 0;
-  for (const [row, column, lines] of part.lineRuns) {
-    if (line < before + lines) return { row: row + (line - before), column: column + tabs };
-    before += lines;
-  }
-  return null;
-}
-
-/** "B2:D9" for the rectangle with these two cells at its corners, in either order; "B2" for one cell. */
-export function rangeOf(a: Cell, b: Cell): string {
-  const top = cellRef(Math.min(a.column, b.column), Math.min(a.row, b.row));
-  const bottom = cellRef(Math.max(a.column, b.column), Math.max(a.row, b.row));
-  return top === bottom ? top : `${top}:${bottom}`;
 }
 
 export interface TableCell {

@@ -12,11 +12,10 @@ import { after, before, test } from 'node:test';
 import type { Extraction } from '../src/file-reading/extractor.js';
 import { DEFAULT_READING_LIMITS, extractLimits, NODE_RESERVED_MB, type ReadingLimits } from '../src/file-reading/limits.js';
 import { OFFICE_MEDIA_TYPES, XLSX_EXTRACTOR } from '../src/file-reading/office-info.js';
-import { placeOf } from '../src/file-reading/places.js';
 import { EXTRACTORS } from '../src/file-reading/registry.js';
 import { readInChild, type ChildReading } from '../src/file-reading/run-child.js';
 import { columnName } from '../src/file-reading/sheet-table.js';
-import { canonicalMap } from './office-checks.js';
+import { canonicalMap, placeIn } from './office-checks.js';
 import { contentTypesXml, relsXml, TYPES, WORKBOOK_FIXTURE_SHEETS, workbookFixture, wordFixture, xc, xlsx, xrow } from './office-fixtures.js';
 import { makeZip } from './zip-writer.js';
 
@@ -111,7 +110,7 @@ test('places from the child\'s map: a selection of cells B2:D9 on sheet "Prices"
   const lineStart = (n: number) => prices.start + lines.slice(0, n - 1).reduce((sum, line) => sum + line.length + 1, 0);
   const b2 = lineStart(2) + lines[1]!.indexOf('\t') + 1;
   const d9 = lineStart(8) + lines[7]!.length;
-  assert.deepEqual(placeOf(extraction, b2, d9), { kind: 'sheet', sheet: 'Prices', range: 'B2:D9' });
+  assert.deepEqual(placeIn(extraction, b2, d9), { kind: 'sheet', sheet: 'Prices', range: 'B2:D9' });
 });
 
 test('a Word file, a binary workbook, a locked file and a damaged workbook each say why (§12 test 13)', async () => {

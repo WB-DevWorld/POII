@@ -1,10 +1,11 @@
 // Shared by the office extractor tests: the limits the reading child passes, the map in one fixed form for the
-// expected hashes, and the rules the child checks of every answer.
+// expected hashes, the rules the child checks of every answer, and the place of a span as the API works it out.
 import assert from 'node:assert/strict';
+import type { Place } from '@poii/contracts';
+import { crossesSheets, paragraphAt, placeOf, type MapPart } from '../src/domain/place.js';
 import { checkExtraction } from '../src/file-reading/answer.js';
 import { LEFT_OUT_KINDS, MAX_PART_NAME, type Extraction, type ExtractLimits, type Part } from '../src/file-reading/extractor.js';
 import { DEFAULT_READING_LIMITS, extractLimits } from '../src/file-reading/limits.js';
-import { paragraphAt } from '../src/file-reading/places.js';
 
 /** ADR-0025 §8's defaults, as the reading child passes them to an extractor. */
 export const LIMITS: ExtractLimits = Object.freeze(extractLimits(DEFAULT_READING_LIMITS));
@@ -13,6 +14,16 @@ export const limits = (overrides: Partial<ExtractLimits>): ExtractLimits => ({ .
 /** The map in one fixed form, field by field, for the expected hashes. */
 export const canonicalMap = (parts: readonly Part[]) =>
   JSON.stringify(parts.map(p => [p.kind, p.number, p.name, p.level, p.start, p.end, p.state, p.lineRuns, p.hidden]));
+
+/**
+ * ADR-0025 §3: the place of [start, end) in an extractor's answer, as the API works it out once the answer's map is
+ * stored (domain/place.ts, the API's one implementation of the rules); `invalid_span` for a span from one sheet into
+ * another, which the API refuses before it asks for a place.
+ */
+export function placeIn(result: Pick<Extraction, 'text' | 'parts'>, start: number, end: number): Place | null | 'invalid_span' {
+  const map: MapPart[] = result.parts.map(p => ({ kind: p.kind, number: p.number, name: p.name, startChar: p.start, endChar: p.end, state: p.state, lineRuns: p.lineRuns }));
+  return crossesSheets(map, start, end) ? 'invalid_span' : placeOf(map, result.text, start, end);
+}
 
 /**
  * An answer the reading child accepts (checkExtraction, ADR-0025 §8), and the rules it states, checked again here with
