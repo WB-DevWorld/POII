@@ -43,7 +43,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
   const sp = await searchParams;
   const q = queryOf(first(sp.q));
   const [page, named] = q
-    ? await Promise.all([apiTry<SearchPageResponse>(`/v1/search/page${query({ q, limit: SEARCH_LIMIT })}`), names(q)])
+    ? await Promise.all([apiTry<SearchPageResponse>(`/v1/search/page${query({ q, limit: SEARCH_LIMIT, meaning: '1' })}`), names(q)])
     : [null, null];
   const result = page ? (page.ok ? { ok: true as const, data: page.data.search } : page) : null;
   const hits = result?.ok ? result.data.hits : [];
@@ -52,6 +52,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
   // ADR-0015 §8 search at size: the API looked only at the first rankLimit passages holding the words.
   const cutAt = result?.ok ? searchCutAt(result.data) : null;
   const { said, records } = groupHits(hits);
+  // ADR-0028: what is close in meaning and was not found by its words. Absent while search by meaning is off.
+  const meaning = result?.ok ? result.data.byMeaning : undefined;
+  const near = meaning?.hits ?? [];
 
   // Each record with its quote, each passage's source, and where each source (a passage's own, or the one a record
   // quotes) is filed: all in the same answer as the search.
@@ -91,9 +94,10 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
       <section className={s.scope} aria-label="What this search covers" data-testid="search-scope">
         <p>
           <span className="tag" data-code="without_ai">
-            Find only, no AI
+            {meaning ? 'Find only, no AI provider' : 'Find only, no AI'}
           </span>{' '}
           This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.
+          {meaning ? ' A small model on this server also looks for what is close in meaning.' : null}
         </p>
         <p data-testid="search-scope-in">
           <strong>{result?.ok ? 'Searched:' : 'Search looks in:'}</strong> the newest version of every source, and every record. Records awaiting review and
@@ -101,6 +105,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
         </p>
         <p data-testid="search-scope-out">
           <strong>{result?.ok ? 'Left out:' : 'It leaves out:'}</strong> deleted sources, and earlier versions of a source.
+          {meaning ? ' What is marked “never send to AI” is found by its words only.' : null}
         </p>
         <p className={s.ask}>
           <a href="/ask" data-testid="search-ask">
@@ -131,12 +136,13 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
             </div>
           ) : null}
 
-          {result?.ok && hits.length === 0 && jump.length === 0 ? (
+          {result?.ok && hits.length === 0 && jump.length === 0 && near.length === 0 ? (
             <div className={`card ${s.empty}`} data-testid="search-none">
               <h2>Nothing found for “{q}”.</h2>
               <p>
-                POII looks for the words as they were written, and for close forms such as a plural, not for what they mean. Try fewer words or another
-                spelling, or take the quotation marks or a minus sign away.
+                {meaning?.state === 'ready' || meaning?.state === 'reading'
+                  ? 'Nothing holds these words, and nothing POII may compare is close in meaning. Try saying it another way.'
+                  : 'POII looks for the words as they were written, and for close forms such as a plural, not for what they mean. Try fewer words or another spelling, or take the quotation marks or a minus sign away.'}
               </p>
               <p>
                 To look around instead, open <a href="/files">Files and folders</a> or <a href="/records">All records</a>.
@@ -174,11 +180,34 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
               </ul>
             </section>
           ) : null}
+
+          {near.length ? (
+            <section className={s.group} aria-labelledby="meaning-title" data-testid="meaning-group">
+              <h2 id="meaning-title">Close in meaning ({near.length})</h2>
+              <p className={s.where}>These do not hold all your words, but say something similar.</p>
+              <ul className={s.list} data-testid="meaning-hits">
+                {near.map(hit =>
+                  hit.type === 'source' ? (
+                    <PassageRow key={hit.id} hit={hit} place={places.get(hit.id)} source={sources.get(hit.id)} />
+                  ) : (
+                    <RecordRow key={hit.id} hit={hit} detail={details.get(hit.id) ?? null} quote={quotes.get(hit.id) ?? null} place={recordPlace(hit.id)} />
+                  ),
+                )}
+              </ul>
+            </section>
+          ) : null}
+          {meaning && meaning.state !== 'ready' ? (
+            <p className="hint" data-testid="meaning-state" data-code={meaning.state}>
+              {meaning.state === 'reading'
+                ? 'POII is still reading some of your sources for their meaning. Search again later and it may find more.'
+                : 'Only words were searched this time: the part that looks for meaning did not answer. Search again in a moment.'}
+            </p>
+          ) : null}
         </div>
       )}
 
       {result?.ok ? (
-        <TechnicalDetails q={result.data.query} limit={SEARCH_LIMIT} rankLimit={result.data.rankLimit} truncated={result.data.truncated} hits={hits} />
+        <TechnicalDetails q={result.data.query} limit={SEARCH_LIMIT} rankLimit={result.data.rankLimit} truncated={result.data.truncated} hits={[...hits, ...near]} />
       ) : null}
     </section>
   );

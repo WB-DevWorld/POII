@@ -291,6 +291,9 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   // Derived and rebuilt from the source texts (ADR-0015 §8).
   source_passage: 'derived: rebuilt from source revisions',
   source_identifier: 'derived: rebuilt from source revisions with their passages',
+  // Derived too, and read again in the background after a restore while search by meaning is on (ADR-0028).
+  meaning_item: 'derived: what search by meaning has read',
+  meaning_vector: 'derived: rebuilt from passages and records',
   // Not workspace data.
   instance_info: 'install metadata, not workspace data',
   poii_migrations: "the migration runner's list of applied files (apps/api/src/migrate.ts), not workspace data",

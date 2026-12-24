@@ -6,6 +6,7 @@ import { ErrorReporter, reportProcessErrors } from './error-tracking/reporter.js
 import { JobRunner } from './jobs/job-runner.js';
 import { AiResultExpiry } from './modules/ai/ai-result-expiry.service.js';
 import { CaptureSettler } from './modules/connector/capture-settler.js';
+import { MeaningIndexer } from './modules/search/meaning-indexer.service.js';
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 
 // A wrong AccessLobby setting turns AccessLobby off instead of keeping POII from starting (config.ts, ConfigOptions).
@@ -28,6 +29,8 @@ console.info(JSON.stringify({
 }));
 // ADR-0015 §8: index revisions stored before passages existed, in the background; readiness never waits for it.
 void app.get(PassageIndexer).start();
+// ADR-0028: read sources and records for search by meaning, in the background; nothing unless POII_MEANING_SEARCH_ENABLED=true.
+app.get(MeaningIndexer).start();
 // ADR-0018 §6: stored AI results are removed 90 days after they were made; swept now, then once a day.
 app.get(AiResultExpiry).start();
 // ADR-0026 §2: saved chats' waiting messages go into their readable copy when due; swept now, then once a minute.

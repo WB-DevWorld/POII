@@ -5,12 +5,13 @@ import type { Settings } from './config.js';
 import { createDb, type Db } from './db/client.js';
 import { HealthController } from './health.controller.js';
 import { LocalFsStorage } from './adapters/local-fs.storage.js';
+import { LocalMiniLmEmbedding } from './adapters/local-minilm.embedding.js'; // ADR-0028
 import { LocalOwnerIdentity } from './adapters/local-owner.identity.js';
 import { OffAiExecution } from './adapters/off.ai-execution.js';
 import { ContextInterceptor } from './common/context.interceptor.js';
 import { ApiExceptionFilter } from './common/exception.filter.js';
 import { requestIdMiddleware } from './common/request-id.middleware.js';
-import { AI_EXECUTION_PORT, DB, IDENTITY_PORT, SETTINGS, STORAGE_PORT } from './common/tokens.js';
+import { AI_EXECUTION_PORT, DB, EMBEDDING_PORT, IDENTITY_PORT, SETTINGS, STORAGE_PORT } from './common/tokens.js';
 import { BackupController } from './modules/backup/backup.controller.js';
 import { BackupService } from './modules/backup/backup.service.js';
 import { BackupJobs } from './modules/backup/backup-jobs.js'; // ADR-0015 §8 backups at any size
@@ -32,6 +33,8 @@ import { IdentityController } from './modules/identity/identity.controller.js';
 import { IdentityService } from './modules/identity/identity.service.js';
 import { RecordsController } from './modules/records/records.controller.js';
 import { RecordsService } from './modules/records/records.service.js';
+import { MeaningIndexer } from './modules/search/meaning-indexer.service.js'; // ADR-0028 search by meaning
+import { MeaningService } from './modules/search/meaning.service.js';
 import { SearchController } from './modules/search/search.controller.js';
 import { SearchPageService } from './modules/search/search-page.service.js';
 import { SearchService } from './modules/search/search.service.js';
@@ -49,6 +52,7 @@ import { LinksService } from './modules/sources/links.service.js';
 import { ChangesController, QuestionsController, ViewsController } from './modules/views/views.controller.js';
 import { ViewsService } from './modules/views/views.service.js';
 import type { AiExecutionPort } from './ports/ai-execution.js';
+import type { EmbeddingPort } from './ports/embedding.js';
 import type { IdentityPort } from './ports/identity.js';
 import type { StoragePort } from './ports/storage.js';
 // #13 AI
@@ -145,6 +149,8 @@ export interface Ports {
   identity: IdentityPort;
   storage: StoragePort;
   ai: AiExecutionPort;
+  /** ADR-0028 search by meaning: null while it is off. */
+  embedding: EmbeddingPort | null;
 }
 
 export function createPorts(settings: Settings, db: Db): Ports {
@@ -152,6 +158,7 @@ export function createPorts(settings: Settings, db: Db): Ports {
     identity: identityFor(settings, db), // #14 auth and tokens
     storage: new LocalFsStorage(settings.storageLocalDir),
     ai: settings.aiEnabled ? createAiExecution(settings, db) : new OffAiExecution(), // #13 AI
+    embedding: settings.meaningSearch ? new LocalMiniLmEmbedding(settings.storageLocalDir) : null, // ADR-0028
   };
 }
 
@@ -197,11 +204,12 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       { provide: IDENTITY_PORT, useValue: ports.identity },
       { provide: STORAGE_PORT, useValue: ports.storage },
       { provide: AI_EXECUTION_PORT, useValue: ports.ai },
+      { provide: EMBEDDING_PORT, useValue: ports.embedding },
       { provide: APP_FILTER, useClass: ApiExceptionFilter },
       // ADR-0015 §8: first, so the route template is known even when the context interceptor refuses the request.
       { provide: APP_INTERCEPTOR, useClass: RouteTemplateInterceptor },
       { provide: APP_INTERCEPTOR, useClass: ContextInterceptor },
-      IdentityService, SourcesService, OriginalsService, RecordsService, ViewsService, SearchService, SearchPageService, ExportsService, BackupService,
+      IdentityService, SourcesService, OriginalsService, RecordsService, ViewsService, SearchService, SearchPageService, MeaningService, MeaningIndexer, ExportsService, BackupService,
       RecognitionService, PassageIndexer, // ADR-0015 §6 and §8
       LinksService, // ADR-0015 §6 level 7
       FilesService, // ADR-0025 files that are not text
