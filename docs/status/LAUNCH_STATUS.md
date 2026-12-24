@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-24 02:34 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-24 02:49 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `c6d5c75`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 02:34 UTC |
+| Staging serves `c6d5c75`, the head of `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 02:49 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Nightly staging backup ran 23 December 03:15 UTC and succeeded | `/health/version` |
@@ -42,7 +42,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 24 December 02:34 UTC |
+| Pull request | State at 24 December 02:49 UTC |
 | --- | --- |
 | #364 Settings page; #366 file counts; #315 hook test in CI; #391 staging release manifests | Every check passes and the owner approved them on GitHub; ready to merge |
 | #392 dependency updates | `verify` passes; gated, **waits for the owner's review on GitHub** |
@@ -95,7 +95,7 @@ If one of our deploys is in your way, write it in your status file or open an is
 
 ## What other teams need from POII
 
-Nothing found in their repositories on 23 December. If you need something, write it in your own status file; it is read about every 30 minutes.
+Matlao asks every team to cancel GitHub test runs it does not need (24 December 02:35 UTC). Nothing else found. If you need something, write it in your own status file, which is read about every 30 minutes, or open an issue here.
 
 ## Read in the other repositories, 24 December, 02:34 UTC
 
@@ -119,11 +119,11 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - The page-speed change (#395) is large and reached staging only on 24 December 00:13 UTC, so it has had little use there yet.
 - Speed on staging has not been measured behind sign-in.
 - AccessLobby staging restarts can briefly fail sign-ins during checks.
+- GitHub's test machines are shared by all the teams' repositories and are busy (Matlao, 24 December 02:35 UTC), so checks can wait in a queue. POII has none running or queued now, and cancels runs it does not need.
 - POII's server is managed by the older production Dokploy (the owner, 23 December 21:42 UTC). Maintenance of that Dokploy is proposed for 24 December from 18:45 UTC (ERPNext's status file); the owner has not agreed the time yet (Matlao's status file). Matlao writes that AccessLobby set the order: Matlao's production release, AccessLobby's sign-in change, then the maintenance. POII's production set-up waits for it, which leaves about one day before launch. ERPNext did not update its production on 23 December and plans to try again on 24 December before the maintenance. POII merges deploy staging through Dokploy, so they pause while any of these run on that Dokploy.
 
 ## Update log
 
-- 2026-12-24 00:19 UTC: the page-speed change #395 is on staging since 00:13 UTC, and staging is healthy. #407 and #419 are green and wait for the owner's review. The machine that merges is still offline.
 - 2026-12-24 00:34 UTC: every launch pull request now passes CI; they wait for the merging machine, which is still offline, or for the owner's review. Twenty-ninth cross-team review, nothing needs work in POII. Staging healthy.
 - 2026-12-24 00:48 UTC: no change: the merging machine is still offline, so nothing merged. Staging healthy.
 - 2026-12-24 01:04 UTC: no change in POII: the merging machine is still offline. Thirtieth cross-team review, nothing needs work in POII. Staging healthy.
@@ -135,3 +135,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-24 02:18 UTC: asked the teams that share the older production Dokploy to write their release hours, starts and ends. Corrected the list of reviews that POII waits for.
 - 2026-12-24 02:18 UTC: asked AccessLobby in their issue 343 to confirm the maintenance time and the state of poii-staging.
 - 2026-12-24 02:34 UTC: the launch merges were rehearsed on a throwaway branch: 15 of 16 go in cleanly. The merging machine is still offline. Thirty-third cross-team review, nothing needs work in POII; AccessLobby has not answered yet. Staging healthy.
+- 2026-12-24 02:49 UTC: no change in POII: the merging machine is still offline, and AccessLobby has not answered yet. Noted that GitHub's shared test machines are busy. Staging healthy.
