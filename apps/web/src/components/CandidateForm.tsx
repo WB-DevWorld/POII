@@ -5,6 +5,7 @@ import { DraftForm } from '@/app/offline/DraftForm';
 import type { ActionState } from '@/lib/action-state';
 import type { DraftSpec } from '@/lib/offline-drafts-forms';
 import { titleFromExcerpt, type Span } from '@/lib/offsets';
+import { sliceOf, type PageText } from '@/lib/page-text';
 import { SubmitButton } from './ActionForm';
 import { SpanFields, spanSummary, useSpanSelection, type EvidenceRoleValue } from './SpanPicker';
 
@@ -12,7 +13,8 @@ type Props = {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   sourceId: string;
   revisionId: string;
-  content: string;
+  /** The page of the text being read. */
+  content: PageText;
   /** The record's own fields (components/RecordFields.tsx), rendered on the server, with `CandidateTitle` as the title's. */
   children: ReactNode;
   initialSpan: Span | null;
@@ -37,7 +39,7 @@ type KeptSpan = Span & { role: EvidenceRoleValue };
  * JavaScript the offset inputs can be typed by hand and the form still submits (with one span).
  */
 export function CandidateForm({ action, sourceId, revisionId, content, initialSpan, preId, draft, children }: Props) {
-  const [title, setTitle] = useState(initialSpan ? titleFromExcerpt(content.slice(initialSpan.start, initialSpan.end)) : '');
+  const [title, setTitle] = useState(initialSpan ? titleFromExcerpt(sliceOf(content, initialSpan.start, initialSpan.end)) : '');
   const [kept, setKept] = useState<KeptSpan[]>([]);
   const selection = useSpanSelection({
     content,
@@ -45,7 +47,7 @@ export function CandidateForm({ action, sourceId, revisionId, content, initialSp
     preId,
     // The title follows the first passage only; later ones must not overwrite it.
     onPick: span => {
-      if (kept.length === 0) setTitle(titleFromExcerpt(content.slice(span.start, span.end)));
+      if (kept.length === 0) setTitle(titleFromExcerpt(sliceOf(content, span.start, span.end)));
     },
   });
   const { picked, role, enhanced } = selection;
@@ -71,7 +73,7 @@ export function CandidateForm({ action, sourceId, revisionId, content, initialSp
           <legend>Passages kept for this record</legend>
           <ul className="plain">
             {kept.map(s => {
-              const excerpt = content.slice(s.start, s.end);
+              const excerpt = sliceOf(content, s.start, s.end);
               return (
                 <li key={`${s.start}-${s.end}`} className="excerpt">
                   {/* Same wire format as the supersede form: "sourceId|revisionId|start|end|role". */}

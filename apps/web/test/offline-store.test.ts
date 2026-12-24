@@ -10,7 +10,7 @@ import { personKey } from '../src/lib/offline-person';
 import { SIGNED_OUT_CLEAR_SITE_DATA, SIGNED_OUT_HEADER_RULE } from '../src/lib/offline-sign-out';
 import {
   checkRecord, checkSource, copyPath, decodeKept, encodeMeta, itemFromKey, itemHref, itemOfPath, keptMarks, MAX_CHECK_IDS, MAX_ITEMS, MAX_TEXT_CHARS,
-  parseCheckRequest, print64, READING_CACHE, recordDerived, recordDigest, recordMeta, recordNotKept, sourceMeta, sourceNotKept, whatWords, type CheckItem,
+  parseCheckRequest, print64, READING_CACHE, recordDerived, recordDigest, recordMeta, recordNotKept, shownInCopy, sourceMeta, sourceNotKept, whatWords, type CheckItem,
   type CheckStatus,
 } from '../src/lib/offline-store';
 import { readerPassageHref, spanHref } from '../src/lib/offsets';
@@ -306,17 +306,18 @@ test('a record quoting 2,001 sources is withheld alone, beside 19 other copies; 
 });
 
 test('the offline mark says "too long" for every reason a copy is too long: a long text, or more ids than one check takes', () => {
-  // The Reader's mark asks sourceNotKept(view), the record page's recordNotKept(record): the same rules the copies use.
+  // The Reader's mark asks sourceNotKept (its counts come from the API), the record page's recordNotKept(record): the same rules the copies use.
+  const asked = (view: ReturnType<typeof reading>) => ({ aiAllowed: view.source.aiAllowed, chars: view.revision.contentText.length, records: shownInCopy(view).length });
   const citing = Array.from({ length: MAX_CHECK_IDS + 1 }, (_, n) => summary(1000 + n));
-  assert.equal(sourceNotKept(reading(citing.slice(0, MAX_CHECK_IDS))), null);
-  assert.equal(sourceNotKept(reading(citing)), 'too_long', 'more records shown than one check takes');
-  assert.equal(sourceNotKept(reading([summary(1)], {}, 'x'.repeat(MAX_TEXT_CHARS + 1))), 'too_long', 'a long text');
-  assert.equal(sourceNotKept(reading(citing, { aiAllowed: false })), 'never_send', 'never-send is said first');
+  assert.equal(sourceNotKept(asked(reading(citing.slice(0, MAX_CHECK_IDS)))), null);
+  assert.equal(sourceNotKept(asked(reading(citing))), 'too_long', 'more records shown than one check takes');
+  assert.equal(sourceNotKept(asked(reading([summary(1)], {}, 'x'.repeat(MAX_TEXT_CHARS + 1)))), 'too_long', 'a long text');
+  assert.equal(sourceNotKept(asked(reading(citing, { aiAllowed: false }))), 'never_send', 'never-send is said first');
   // Only the records the copy shows count: not a rejected one, not a never-send one, and a record marked twice once.
-  assert.equal(sourceNotKept(reading([...citing.slice(0, MAX_CHECK_IDS), summary(9000, { reviewState: 'rejected' })])), null);
-  assert.equal(sourceNotKept(reading([...citing.slice(0, MAX_CHECK_IDS), summary(9001, { aiAllowed: false })])), null);
+  assert.equal(sourceNotKept(asked(reading([...citing.slice(0, MAX_CHECK_IDS), summary(9000, { reviewState: 'rejected' })]))), null);
+  assert.equal(sourceNotKept(asked(reading([...citing.slice(0, MAX_CHECK_IDS), summary(9001, { aiAllowed: false })]))), null);
   const twice = reading(citing.slice(0, MAX_CHECK_IDS));
-  assert.equal(sourceNotKept({ ...twice, marks: [...twice.marks, markOf(citing[0]!, 9_999)] }), null);
+  assert.equal(sourceNotKept(asked({ ...twice, marks: [...twice.marks, markOf(citing[0]!, 9_999)] })), null);
 
   const quoting = (count: number, over: Partial<EvidenceView> = {}) =>
     detail({ evidence: Array.from({ length: count }, (_, i) => evidence(1000 + i, { sourceId: id(5000 + i), originalSourceId: id(5000 + i), ...over })) });
@@ -331,7 +332,7 @@ test('the offline mark says "too long" for every reason a copy is too long: a lo
   // The mark and the copy agree, item by item.
   for (const view of [reading(citing), reading(citing.slice(0, MAX_CHECK_IDS)), reading([summary(1)], {}, 'x'.repeat(MAX_TEXT_CHARS + 1))]) {
     const meta = sourceMeta(view, citing, PERSON, NOW);
-    assert.equal(meta.keep ? null : meta.reason, sourceNotKept(view));
+    assert.equal(meta.keep ? null : meta.reason, sourceNotKept(asked(view)));
   }
   for (const record of [quoting(MAX_CHECK_IDS), quoting(MAX_CHECK_IDS + 1), oneGone]) {
     const meta = recordMeta(record, PERSON, NOW);

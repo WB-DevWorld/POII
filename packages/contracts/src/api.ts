@@ -832,6 +832,133 @@ export const ReadingView = z.object({
 });
 export type ReadingView = z.infer<typeof ReadingView>;
 
+// One page of a revision, as the Reader shows it (ADR-0025 §9; owner's page budget, 21 Dec 2026). The API works out the
+// pages (`@poii/contracts/reader`) and sends one, so a 300-page file costs the Reader what a short one does.
+
+/** The marks a reader may keep in view: one kind, or those awaiting review (`waiting`). */
+export const ReadingShow = z.enum(['decision', 'requirement', 'fact', 'question', 'waiting']);
+export type ReadingShow = z.infer<typeof ReadingShow>;
+/** How many of a list a page of the reading lists: other versions' passages, records marked here, pages with marks. */
+export const READING_LISTED_MAX = 50;
+
+/**
+ * `GET /v1/sources/:id/reading/page` query. The page is the one the open mark (`mark`, its evidence id) starts on, else
+ * the one the picked passage (`select`, "start-end", at most 4,000 characters) starts on, else the one the passage a link
+ * points to (`start` and `end`) starts on, or `page` when part of that passage is on it, else `page`; the nearest page
+ * there is. `show` narrows what the lists and the neighbours of the open mark count. `size=small`: pages about half as
+ * long (the text beside its raw export). `records=1`: also the records marked in this source.
+ */
+export const ReadingPageQuery = z.strictObject({
+  revisionId: Id.optional(),
+  page: z.coerce.number().int().min(1).max(10_000_000).optional(),
+  mark: Id.optional(),
+  select: z.string().regex(/^\d{1,9}-\d{1,9}$/).optional(),
+  start: z.string().max(40).optional(),
+  end: z.string().max(40).optional(),
+  show: ReadingShow.optional(),
+  size: z.enum(['full', 'small']).default('full'),
+  records: z.enum(['0', '1']).default('0'),
+});
+export type ReadingPageQuery = z.infer<typeof ReadingPageQuery>;
+
+const Offset = z.number().int().nonnegative();
+/** A block on a page: all of it, or, when it is longer than a page, only the slices shown (`at`: its place in the layout). */
+export const ReadingPagePart = z.object({ at: Offset, block: ReadingBlock, continued: z.boolean(), continues: z.boolean() });
+/** One part of a file on a page, under its heading ("Page 4 of 20"), or a run of parts with no text; a sheet's rows as cells. */
+export const ReadingFileSection = z.object({
+  first: Offset, last: Offset, number: z.number().int().positive(), heading: z.string(), kind: FilePartKind,
+  noText: z.boolean(), continued: z.boolean(), continues: z.boolean(),
+  parts: z.array(ReadingPagePart),
+  rows: z.array(z.object({
+    row: z.number().int().positive(), at: Offset, cells: z.array(z.object({ column: z.number().int().positive(), start: Offset, end: Offset })),
+  })).nullable(),
+});
+export type ReadingFileSection = z.infer<typeof ReadingFileSection>;
+/** The message a passage starts in; `whole`: the passage ends in it too. */
+export const ReadingPageMessage = z.object({
+  index: z.number().int().positive(), role: z.enum(['user', 'assistant']), speaker: z.string(), at: IsoTime.nullable(), whole: z.boolean(),
+});
+
+export const ReadingPageView = z.object({
+  source: SourceView,
+  /** Without its text: `text` is this page's. */
+  revision: RevisionMeta.extend({ isCurrent: z.boolean() }),
+  kind: ReadingLayout.shape.kind,
+  format: ReadingLayout.shape.format,
+  /** How many messages the whole conversation has; 0 for a document. */
+  messages: Offset,
+  /** Characters in the whole text (UTF-16 code units, as every offset). */
+  length: Offset,
+  page: z.number().int().positive(),
+  pages: z.number().int().positive(),
+  /** What the page answers for: a mark that starts in [start, end) is listed with this page. */
+  bounds: z.object({ start: Offset, end: Offset }),
+  /** The raw text from the first character shown to the last: `start` its offset in the whole text, `line` its line, from 1. */
+  text: z.object({ start: Offset, line: z.number().int().positive(), text: z.string() }),
+  /** The blocks shown, in order. Empty for a file shown by sections, whose blocks are in them. */
+  shown: z.array(ReadingPagePart),
+  /** Where Markdown is styled on this page (`@poii/contracts/reader` markdownSpans). Always empty for a file. */
+  styled: z.array(z.object({ start: Offset, end: Offset, kind: z.enum(['strong', 'em', 'code', 'syntax']) })),
+  /** For a file that is not text (ADR-0025 §4); null for text. */
+  file: z.object({
+    /** This page by the file's own pages, sheets or slides, and the page in words ("Pages 1 to 9 of 20"); null for a Word file. */
+    sections: z.array(ReadingFileSection).nullable(),
+    words: z.string().nullable(),
+    main: z.enum(['page', 'sheet', 'slide']).nullable(),
+    /** The parts of the whole file with no text, named ("Pages 3 and 7 to 9"). */
+    noText: z.object({ count: Offset, words: z.array(z.string()) }),
+  }).nullable(),
+  /** The marks that start or are drawn on this page, and those on the open mark's or picked passage; ordered as in `ReadingView`. */
+  marks: z.array(ReadingMark),
+  /** The marks of the whole revision, counted, and the way through those `show` keeps. */
+  marked: z.object({
+    total: Offset,
+    waiting: Offset,
+    kinds: z.partialRecord(RecordKind, Offset),
+    /** How many `show` keeps. */
+    listed: Offset,
+    first: Id.nullable(),
+    last: Id.nullable(),
+    /** Around the open mark: among those `show` keeps, or among all when it leaves the open mark out. */
+    previous: Id.nullable(),
+    next: Id.nullable(),
+    /** The other pages on which marks that `show` keeps start: the nearest READING_LISTED_MAX, in order, and how many more. */
+    pages: z.array(z.object({ page: z.number().int().positive(), marks: z.number().int().positive() })),
+    morePages: Offset,
+    /** Records a copy kept on a device would show: allowed to leave the server, and not rejected. */
+    copyRecords: Offset,
+  }),
+  /** With `records=1`: the records marked here that take more evidence (not rejected), in text order, at most READING_LISTED_MAX. */
+  records: z.array(z.object({ id: Id, title: z.string(), kind: RecordKind, reviewState: ReviewState })).nullable(),
+  /** The open mark's passage or the picked one: its words, its place in a file (ADR-0025 §3), the message it starts in. */
+  opened: z.object({
+    by: z.enum(['mark', 'select']), start: Offset, end: Offset, text: z.string(), place: Place.nullable(), message: ReadingPageMessage.nullable(),
+  }).nullable(),
+  /**
+   * The passage a link points to, placed on the pages (`@poii/contracts/reader` placePassage): what is highlighted here,
+   * the first and last message it runs over, and the pages holding the rest. `placed` null: it is not in this version.
+   */
+  passage: z.object({
+    cut: z.boolean(),
+    placed: z.object({
+      span: z.object({ start: Offset, end: Offset }),
+      here: z.array(z.object({ start: Offset, end: Offset, at: Offset })),
+      anchor: Offset.nullable(),
+      near: z.boolean(),
+      speakerLine: z.boolean(),
+      messages: z.array(z.number().int().positive()).max(2),
+      earlierPage: z.number().int().positive().nullable(),
+      laterPage: z.number().int().positive().nullable(),
+      place: Place.nullable(),
+    }).nullable(),
+  }).nullable(),
+  /** "In this document": a document's headings (at most 60), each with its page and the marks in its part. */
+  outline: z.array(z.object({ at: Offset, level: z.number().int(), depth: Offset, title: z.string(), page: z.number().int().positive(), marks: Offset })),
+  /** Passages quoted from another version: how many, and the first READING_LISTED_MAX. */
+  elsewhere: z.object({ total: Offset, shown: z.array(ReadingElsewhere) }),
+});
+export type ReadingPageView = z.infer<typeof ReadingPageView>;
+
 // ----- recognition (ADR-0015 §6, levels 1, 2, 4, 5 and 7) -------------------------------------
 // Recognition only links: it never merges, deletes or changes anything, and it stays inside one workspace.
 
@@ -5430,8 +5557,8 @@ export const ReaderQuery = z.strictObject({
   addTo: Id.optional(),
   details: z.enum(['0', '1']).default('0'),
   /**
-   * `0`: Details' source leaves out the newest version's text when that is the version read (`details.textLeftOut`),
-   * because the Reader has it from `GET /v1/sources/:id/reading` (owner's page budget: the text once a page).
+   * `0`: Details' source leaves out the newest version's text (`details.textLeftOut`): the Reader reads a page of it at
+   * a time (`GET /v1/sources/:id/reading/page`), and quotes passages from `passageWords` (owner's page budget).
    */
   text: z.enum(['0', '1']).default('1'),
   pictureShown: z.coerce.number().int().min(0).max(10).default(3),
@@ -5465,6 +5592,11 @@ export const ReaderContextResponse = z.object({
   nearby: BrowseResponse.nullable(),
   assignments: z.array(AssignmentView),
   suggestions: SuggestionsResponse,
+  /**
+   * The words of the labelled and suggested passages above that are in the version read or the newest one, each once, the
+   * first 100 in the text: at most 160 characters each, spaces folded, cut at a word.
+   */
+  passageWords: z.array(z.object({ revisionId: Id, startChar: z.number().int(), endChar: z.number().int(), text: z.string() })),
   actors: z.array(z.object({ id: Id, displayName: z.string() })),
   decisions: z.object({
     total: z.number().int().nonnegative(),
@@ -5485,7 +5617,7 @@ export const ReaderContextResponse = z.object({
     replaceable: z.array(z.object({ id: Id, title: z.string(), kind: RecordKind })),
     /** Everyone "Write a record" may name as having said it (`GET /v1/actors`). */
     actors: z.array(ActorView),
-    /** With `text=0` when the version read is the newest: `source.currentRevision.contentText` is empty; it is the reading's text. */
+    /** With `text=0`: `source.currentRevision.contentText` is empty. */
     textLeftOut: z.boolean(),
   }).nullable(),
   /**
