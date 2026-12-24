@@ -3,7 +3,7 @@
 // the Reader's raw export bar offers to make the copy again; a page says what happens before anything does
 // (app/sources/[id]/readable-copy), and its button asks the API (`POST /v1/sources/:id/revisions/from-original`),
 // which makes it in the background. Everything here is pure, so it is unit-tested in test/readable-copy.test.ts.
-import type { AnchorResult, ReadingView, RevisionFromOriginalResult, TextMadeBy } from '@poii/contracts';
+import type { AnchorResult, ReadingPageView, RevisionFromOriginalResult, TextMadeBy } from '@poii/contracts';
 import { rawExportState, viewParam, type ReaderView } from './raw-views';
 
 /** The importer version that made the readable copy being read, and the one POII runs now. */
@@ -22,7 +22,7 @@ export function readableAgain(textMadeBy: TextMadeBy | null | undefined, held: b
  * Whether the Reader offers a new readable copy: as readableAgain, for the version being read, and only when it is the
  * current one. An earlier version is not offered: the new copy is always made from the current version's raw export.
  */
-export function readableAgainOf(view: Pick<ReadingView, 'source' | 'revision'>): ReadableAgain | null {
+export function readableAgainOf(view: Pick<ReadingPageView, 'source' | 'revision'>): ReadableAgain | null {
   if (!view.revision.isCurrent) return null;
   return readableAgain(view.revision.textMadeBy, rawExportState(view) === 'held');
 }

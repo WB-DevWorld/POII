@@ -4,6 +4,7 @@ import s from '@/app/sources/[id]/read/reading.module.css';
 import p from '@/components/ReaderPassage.module.css';
 import { labelOf, markStateTerms, recordKindTerms } from '@/lib/labels';
 import { styledRuns, type MdSpan } from '@/lib/markdown';
+import { sliceOf } from '@/lib/page-text';
 import { markStateOf, piecesOf, primaryMark, type MarkState } from '@/lib/reading';
 
 // The reading view's text with its marks (ADR-0015 §3), built once and used by the reading view and by an Ask POII chat
@@ -27,8 +28,9 @@ import { markStateOf, piecesOf, primaryMark, type MarkState } from '@/lib/readin
 // scrolls there without JavaScript.
 
 export type MarkedTextOptions = {
-  text: string;
-  /** Markdown spans of the whole text (lib/markdown.ts markdownSpans). */
+  /** The raw text; or one page of it, with the offset it starts at. Every offset below is the whole text's. */
+  text: string | { start: number; text: string };
+  /** Markdown spans of the text (lib/markdown.ts markdownSpans). */
   md: readonly MdSpan[];
   marks: readonly ReadingMark[];
   /** Where a mark's label leads. */
@@ -61,6 +63,7 @@ const PASSAGE = ' passage';
 export function markedText({
   text, md, marks, markHref, kept = () => true, stateOf = m => markStateOf(m.record), selectedId, labelSuffix = '', passage, shown,
 }: MarkedTextOptions) {
+  const page = typeof text === 'string' ? { start: 0, text } : text;
   const byId = new Map<string, ReadingMark>(marks.map(m => [m.evidenceId, m]));
   const tagged = new Set<string>();
   const cuts = passage && passage.end > passage.start ? [...marks, { evidenceId: PASSAGE, startChar: passage.start, endChar: passage.end }] : marks;
@@ -85,11 +88,11 @@ export function markedText({
     return styledRuns(start, end, md).map(run =>
       run.kind ? (
         <span key={run.start} data-o={run.start} className={s[`md_${run.kind}`]}>
-          {text.slice(run.start, run.end)}
+          {sliceOf(page, run.start, run.end)}
         </span>
       ) : (
         <span key={run.start} data-o={run.start}>
-          {text.slice(run.start, run.end)}
+          {sliceOf(page, run.start, run.end)}
         </span>
       ),
     );

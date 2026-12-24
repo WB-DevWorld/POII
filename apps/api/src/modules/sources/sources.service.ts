@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, FileBroughtIn, ListSourcesQuery, Locator, ReadingElsewhere, ReadingMark,
-  ReadingPart, ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionOriginal, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
+  ReadingPageQuery, ReadingPageView, ReadingPart, ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionOriginal, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
 import type { FileReadAgain, ReadAgainOutcome } from '@poii/contracts'; // ADR-0025 §5
@@ -28,6 +28,7 @@ import { normalisedSha256 } from '../../domain/normalise.js';
 import { crossesSheets, placeOf, type MapPart } from '../../domain/place.js'; // ADR-0025 §3
 import { passageContext, type PassageContext } from '../../domain/passage-context.js';
 import { readingLayout } from '../../domain/reading-layout.js';
+import { readingPage } from '../../domain/reading-page.js';
 import { countLines } from '../../domain/text.js';
 import type { Extraction, ExtractorInfo } from '../../file-reading/extractor.js'; // ADR-0025
 import type { StoragePort } from '../../ports/storage.js';
@@ -470,6 +471,31 @@ export class SourcesService {
    * `ai` (#18): a never-send source is refused; records that may not go to AI are left out and counted (`withheld`).
    */
   async reading(ctx: RequestContext, id: string, query: ReadingOptions, ai = false): Promise<{ view: ReadingView; withheld: number }> {
+    const { source: view, revision, text, origin, marks, elsewhere, parts, withheld } = await this.readingOf(ctx, id, query, ai);
+    return {
+      view: {
+        source: view,
+        revision: { ...revision, contentText: text },
+        layout: readingLayout(text, origin, parts),
+        marks,
+        elsewhere,
+        ...(parts ? { parts } : {}),
+      },
+      withheld,
+    };
+  }
+
+  /** ADR-0025 §9: one page of the same reading, so a long source is never sent whole to show a page of it. */
+  async readingPage(ctx: RequestContext, id: string, query: ReadingPageQuery, ai = false): Promise<{ view: ReadingPageView; withheld: number }> {
+    const { source: view, revision, withheld, ...whole } = await this.readingOf(ctx, id, query, ai);
+    return { view: { source: view, revision, ...readingPage({ ...whole, query }) }, withheld };
+  }
+
+  /** A revision's text, marks and map, read for `reading` and `readingPage`. */
+  private async readingOf(ctx: RequestContext, id: string, query: { revisionId?: string }, ai: boolean): Promise<{
+    source: SourceView; revision: RevisionMeta & { isCurrent: boolean }; text: string; origin: Record<string, unknown>;
+    marks: ReadingMark[]; elsewhere: ReadingElsewhere[]; parts: ReadingPart[] | undefined; withheld: number;
+  }> {
     requireCapability(ctx.actor, 'read');
     const exec = this.db.orm;
     const row = await findSource(exec, ctx.workspace.id, id);
@@ -518,14 +544,13 @@ export class SourcesService {
     // Its layout is made from that map: its text is never read as Markdown or as a conversation.
     const parts: ReadingPart[] | undefined = meta.readState === null ? undefined : await revisionPartsOf(exec, ctx.workspace.id, meta.id);
     return {
-      view: {
-        source: view!,
-        revision: { ...toRevisionMeta(meta), contentText: text, isCurrent: meta.id === current.id },
-        layout: readingLayout(text, row.origin, parts),
-        marks,
-        elsewhere,
-        ...(parts ? { parts } : {}),
-      },
+      source: view!,
+      revision: { ...toRevisionMeta(meta), isCurrent: meta.id === current.id },
+      text,
+      origin: row.origin,
+      marks,
+      elsewhere,
+      parts,
       withheld: all.length - summaries.length,
     };
   }

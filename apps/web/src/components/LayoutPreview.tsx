@@ -99,10 +99,9 @@ export function LayoutPreview({
   const page = parts && file?.paged ? filePages(parts, file, text, [], Number.POSITIVE_INFINITY)[0]! : null;
   return (
     <article className={s.preview} aria-label={label} data-testid={testId} data-kind={layout.kind}>
-      {page && parts ? (
+      {page ? (
         <FileText
-          parts={parts}
-          page={page}
+          sections={page.sections}
           renderBlock={part => draw(part.block, part.at)}
           renderRange={([a, b]) => [<span key={a}>{range(text, a, b, marks, seen)}</span>]}
         />

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { ActorView, LinkView, ReadingView, RecognitionView, RecordSummary, SourceDetail } from '@poii/contracts';
+import type { ActorView, LinkView, ReadingPageView, RecognitionView, RecordSummary, SourceDetail } from '@poii/contracts';
 import { addRevisionAction, deleteSourceAction, updateSourceAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -38,7 +38,7 @@ import d from './ReaderDetails.module.css';
 export function ReaderDetails({
   view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft, citing, addPassageHref, loaded, facts, technical,
 }: {
-  view: Pick<ReadingView, 'source' | 'revision'>;
+  view: Pick<ReadingPageView, 'source' | 'revision'>;
   /** The source's versions, newest first; null when the list could not be loaded. */
   versions: VersionRow[] | null;
   versionsProblem?: Problem;
@@ -48,7 +48,7 @@ export function ReaderDetails({
   aiHref: string | null;
   /** "Share by link", when this person may share; null when not. */
   shareHref: string | null;
-  /** The source with its versions and its newest text, for the labels; null when it could not be loaded. */
+  /** The source with its versions, for the labels; null when it could not be loaded. */
   detail: SourceDetail | null;
   actors?: ActorView[];
   /** The Reader's query: the links fold reads `linkq`, `linkTo` and `linked` from it. */

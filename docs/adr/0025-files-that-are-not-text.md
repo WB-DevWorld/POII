@@ -220,7 +220,8 @@ Each of these reads the same two flags and the same text as today. None gets a s
 - **The contract** (`packages/contracts`, gated). All additions are optional fields or new routes; no code is renamed.
   - `Locator.place` (§3).
   - `RevisionMeta`: the original (SHA-256, size, media type, file name) and the reading (state, reason, extractor, version, parts read and not read), both null for a text source.
-  - `ReadingView`: the parts of the revision, and a query to load one part.
+  - `ReadingView`: the parts of the revision.
+  - `ReadingPageView`: one page of the Reader (`GET /v1/sources/:id/reading/page`), so a long file or conversation is never sent whole to be read. The Reader's pages are cut by the server with the rules the Reader had (`@poii/contracts/reader`): about 100 KB of HTML a page at most, whatever the file's own pages are. The whole `ReadingView` stays for the offline copy, Ask POII and the pages that check what may go to AI.
   - Search hits, context-pack citations and the MCP read tools carry `place` wherever they carry a passage. In the JSON pack it is an optional field, so `formatVersion` stays 1 (ADR-0008); the Markdown pack prints it beside the offsets.
   - New codes, each with one label in `labels.ts` and the glossary: `readState`, `readReason`, the part kinds and states.
 - **The API** (final names in the contract PR):
