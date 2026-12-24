@@ -117,7 +117,7 @@ test('every page, route handler and static file carries the security headers; ea
 
 /** Raw offsets of `needle`, read from the rendered chunks (each carries its raw offset in data-o). */
 async function spanOf(page: Page, needle: string): Promise<{ start: number; end: number }> {
-  return page.locator('#source-text').evaluate((pre, text) => {
+  return page.locator('#reading-text').evaluate((pre, text) => {
     for (const chunk of Array.from(pre.querySelectorAll<HTMLElement>('[data-o]'))) {
       const at = (chunk.textContent ?? '').indexOf(text);
       if (at >= 0) {
@@ -171,9 +171,9 @@ test('imported text is shown as plain text: markup, Markdown images and entities
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
   await expectNothingRan(page);
   const sourceUrl = page.url().split('/read?')[0]!;
-  await page.goto(sourceUrl);
+  await page.goto(`${sourceUrl}/read?panel=details&fold=write`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
-  const text = page.locator('#source-text');
+  const text = page.locator('#reading-text');
   for (const line of [SCRIPT, IMG, MARKDOWN_IMG, ENTITIES]) await expect(text).toContainText(line);
   await expectNothingRan(page);
 
@@ -181,6 +181,7 @@ test('imported text is shown as plain text: markup, Markdown images and entities
   await expect(page.getByRole('button', { name: 'Use current selection' })).toBeVisible();
   const quoted = await spanOf(page, IMG);
   const recordTitle = `Record ${marker} ${SCRIPT.replace('1', '2')}`;
+  await page.getByTestId('cand-position').locator('summary').click();
   await page.locator('#cand-start').fill(String(quoted.start));
   await page.locator('#cand-end').fill(String(quoted.end));
   await page.locator('#cand-title').fill(recordTitle);

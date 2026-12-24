@@ -75,8 +75,8 @@ test('the share of a text already in POII is said plainly and never rounded to n
 });
 
 test('the links section keeps its state in the address, with fixed notices only', () => {
-  assert.equal(sourceLinksHref(A), `/sources/${A}#links`);
-  assert.equal(sourceLinksHref(A, { revision: B, linkq: 'policy 2025', linkTo: B }, 'add-link'), `/sources/${A}?revision=${B}&linkq=policy+2025&linkTo=${B}#add-link`);
+  assert.equal(sourceLinksHref(A), `/sources/${A}/read?panel=details&fold=links#links`);
+  assert.equal(sourceLinksHref(A, { revision: B, linkq: 'policy 2025', linkTo: B }, 'add-link'), `/sources/${A}/read?panel=details&fold=links&revision=${B}&linkq=policy+2025&linkTo=${B}#add-link`);
   assert.equal(linkedNotice('added'), 'Linked. Neither source changed.');
   assert.equal(linkedNotice('<script>'), null);
   assert.equal(linkIdParam(A.toUpperCase()), A);

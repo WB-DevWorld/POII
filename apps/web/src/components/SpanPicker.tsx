@@ -132,13 +132,15 @@ export function spanSummary(content: string, span: Span): string {
   return `Lines ${lineOfOffset(content, span.start)}–${lineOfOffset(content, Math.max(span.start, span.end - 1))}, ${span.end - span.start} characters`;
 }
 
-/** The offset inputs, the evidence role and a preview of the picked text. `children` are extra buttons. */
+/**
+ * The picked words, the evidence role, and the passage's position in a closed disclosure, for a person without
+ * JavaScript or who knows it. `children` are extra buttons.
+ */
 export function SpanFields({
   idPrefix,
   legend,
   content,
   selection,
-  required = true,
   excerptTestId = 'selected-excerpt',
   children,
 }: {
@@ -146,7 +148,6 @@ export function SpanFields({
   legend: string;
   content: string;
   selection: SpanSelection;
-  required?: boolean;
   excerptTestId?: string;
   children?: ReactNode;
 }) {
@@ -155,44 +156,6 @@ export function SpanFields({
   return (
     <fieldset>
       <legend>{legend}</legend>
-      <div className="inline-fields">
-        <div>
-          <label htmlFor={`${idPrefix}-start`}>Start position</label>
-          <input
-            id={`${idPrefix}-start`}
-            name="startChar"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            required={required}
-            value={span.start}
-            onChange={e => setSpan({ ...span, start: e.target.value })}
-          />
-        </div>
-        <div>
-          <label htmlFor={`${idPrefix}-end`}>End position</label>
-          <input
-            id={`${idPrefix}-end`}
-            name="endChar"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            required={required}
-            value={span.end}
-            onChange={e => setSpan({ ...span, end: e.target.value })}
-          />
-        </div>
-        <div>
-          <label htmlFor={`${idPrefix}-evrole`}>Kind of evidence</label>
-          <select
-            id={`${idPrefix}-evrole`}
-            name="evidenceRole"
-            value={role}
-            onChange={e => setRole(e.target.value === 'supporting' ? 'supporting' : 'primary')}
-          >
-            <option value="primary">Main evidence</option>
-            <option value="supporting">Supporting</option>
-          </select>
-        </div>
-      </div>
       {enhanced ? (
         <div className="excerpt" aria-live="polite" data-testid={excerptTestId}>
           {picked ? (
@@ -213,6 +176,46 @@ export function SpanFields({
           {children}
         </div>
       ) : null}
+      <label htmlFor={`${idPrefix}-evrole`}>Kind of evidence</label>
+      <select
+        id={`${idPrefix}-evrole`}
+        name="evidenceRole"
+        value={role}
+        onChange={e => setRole(e.target.value === 'supporting' ? 'supporting' : 'primary')}
+      >
+        <option value="primary">Main evidence</option>
+        <option value="supporting">Supporting</option>
+      </select>
+      {/* The position the selection fills in. Not `required`: a browser refuses to send a form for an empty field in a
+          closed disclosure without being able to show it; the action says in words that a passage is needed. */}
+      <details data-testid={`${idPrefix}-position`}>
+        <summary>Give the passage by its position</summary>
+        <p className="hint">Positions count characters from the start of the text. Selecting the passage fills them in.</p>
+        <div className="inline-fields">
+          <div>
+            <label htmlFor={`${idPrefix}-start`}>Start position</label>
+            <input
+              id={`${idPrefix}-start`}
+              name="startChar"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              value={span.start}
+              onChange={e => setSpan({ ...span, start: e.target.value })}
+            />
+          </div>
+          <div>
+            <label htmlFor={`${idPrefix}-end`}>End position</label>
+            <input
+              id={`${idPrefix}-end`}
+              name="endChar"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              value={span.end}
+              onChange={e => setSpan({ ...span, end: e.target.value })}
+            />
+          </div>
+        </div>
+      </details>
     </fieldset>
   );
 }

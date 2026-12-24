@@ -167,6 +167,15 @@
   padding-bottom: 1rem;
 }
 
+/* Without JavaScript a refused form comes back as a new page, whose folds are closed as at first: the fold holding the
+   refusal (ProblemNotice) shows what it holds all the same, so the reason and the form are seen. */
+@media (scripting: none) {
+  .fold:has(:global(.notice.danger))::details-content {
+    content-visibility: visible;
+    block-size: auto;
+  }
+}
+
 /* A count in a bubble, beside a fold's name. */
 .count {
   padding: 0.1rem 0.5rem;

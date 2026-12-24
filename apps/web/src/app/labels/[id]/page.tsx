@@ -16,6 +16,7 @@ import {
   assignmentMadeByTerms, assignmentStateTerms, codeTitle, labelKindTerms, labelOf, mentionTypeTerms, sourceKindTerms,
 } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import { readerFoldHref } from '@/lib/folds';
 import { rowQuote } from '@/lib/rows';
 import { actorNames, suggestionsHref } from '@/lib/suggestions';
 import s from '../labels.module.css';
@@ -127,14 +128,14 @@ export default async function LabelPage({ params, searchParams }: { params: Para
             {words ? `“${words}”` : 'A passage'}
           </a>
           <span className={s.meta}>
-            In <a href={`/sources/${a.sourceId}`}>{title}</a>
+            In <a href={`/sources/${a.sourceId}/read`}>{title}</a>
           </span>
         </span>
       );
     }
     return (
       <span className={s.target}>
-        <a href={`/sources/${a.sourceId}`} className={s.targetTitle}>
+        <a href={`/sources/${a.sourceId}/read`} className={s.targetTitle}>
           {title}
         </a>
       </span>
@@ -339,7 +340,7 @@ function SourcesCarrying({ label, browse, problem, offset }: { label: LabelView;
                   <span data-code={source.kind} title={codeTitle(sourceKindTerms, source.kind)}>
                     {labelOf(sourceKindTerms, source.kind)}
                   </span>{' '}
-                  · {formatDay(source.createdAt)} · <a href={`/sources/${source.id}#labels`}>Its labels</a>
+                  · {formatDay(source.createdAt)} · <a href={readerFoldHref(source.id, 'labels')}>Its labels</a>
                 </span>
               </span>
             </li>

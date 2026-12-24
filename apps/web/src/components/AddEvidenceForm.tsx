@@ -34,7 +34,7 @@ export function AddEvidenceForm({ action, record, sourceId, revisionId, content,
       <p className="hint">
         {selection.enhanced
           ? 'Select the passage in the text, then press "Use current selection". The record keeps the passages it already quotes.'
-          : 'Enter the start and end positions of the passage, in characters (the start and end values of a link to it).'}
+          : 'Open "Give the passage by its position" and enter where the passage starts and ends (the start and end values of a link to it).'}
       </p>
       <input type="hidden" name="recordId" value={record.id} />
       <input type="hidden" name="sourceId" value={sourceId} />

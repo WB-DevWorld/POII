@@ -9,6 +9,7 @@ import { Recognition } from '@/components/Recognition';
 import { SourceLabels, type SourceLabelsLoaded } from '@/components/SourceLabels';
 import { SourceLinks } from '@/components/SourceLinks';
 import type { Problem, Result } from '@/lib/api';
+import { detailsFoldParam } from '@/lib/folds';
 import { whereFrom } from '@/lib/files';
 import type { linkingOf } from '@/lib/links';
 import { formatTime } from '@/lib/format';
@@ -23,8 +24,8 @@ import d from './ReaderDetails.module.css';
 // replaces an earlier record); the records that quote it, each with "Add another passage from this source"; labels; links to other sources; already in POII; versions (read one, add one, by text
 // or a file); share and archive; delete (what is lost, what stays, a reason, a check box); technical details. The
 // marks that quote it are the panel's "Marks"; a passage added to a record (`?addTo=`) is "This passage". The details
-// page still answers at its address until every link to it is moved here; its anchors (#labels, #suggested, #links,
-// #add-link, #recognition) are inside these folds, so a browser sent to one of them opens the fold that holds it.
+// page's address leads here (lib/folds.ts sourceFold); its anchors (#labels, #suggested, #links, #add-link,
+// #recognition) are inside these folds, and `?fold=` opens the fold a link means, in any browser.
 //
 // ADR-0023 §6: words first; ids, hashes and codes only under "Technical details" (and in `data-code`, ADR-0014 §1).
 // The part is plain HTML rendered on the server, opened by a link (`?panel=details#reader-panel`); each fold is a
@@ -62,7 +63,8 @@ export function ReaderDetails({
 }) {
   const { source, revision } = view;
   const origin = originEntries(source.origin);
-  const linking = ['linkq', 'linkTo', 'linked'].some(key => searchParams[key] !== undefined);
+  const fold = detailsFoldParam(searchParams.fold);
+  const linking = fold === 'links' || ['linkq', 'linkTo', 'linked'].some(key => searchParams[key] !== undefined);
   const quoted = source.recordCount;
   // A change made here goes back here (lib/reading.ts readingReturn), at the version being read.
   const back = (
@@ -141,7 +143,7 @@ export function ReaderDetails({
         </div>
       </details>
 
-      <details className={d.fold} data-testid="details-write-fold">
+      <details className={d.fold} open={fold === 'write'} data-testid="details-write-fold">
         <summary>Write a record</summary>
         <div className={d.body}>{writeRecord}</div>
       </details>
@@ -180,7 +182,7 @@ export function ReaderDetails({
         </div>
       </details>
 
-      <details className={d.fold} data-testid="details-labels-fold">
+      <details className={d.fold} open={fold === 'labels'} data-testid="details-labels-fold">
         <summary>Labels</summary>
         <div className={d.body}>
           {detail ? (
@@ -198,7 +200,7 @@ export function ReaderDetails({
         </div>
       </details>
 
-      <details className={d.fold} data-testid="details-recognition-fold">
+      <details className={d.fold} open={fold === 'recognition'} data-testid="details-recognition-fold">
         <summary>Already in POII</summary>
         <div className={d.body}>
           <Recognition sourceId={source.id} revisionId={revision.isCurrent ? undefined : revision.id} folded loaded={loaded?.recognition} />

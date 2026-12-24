@@ -189,7 +189,9 @@ test('a kept draft can be removed from the device by the person', async ({ page,
 
 test('nothing typed about never-send material is kept: a never-send source, and a new source marked "Never send to AI"', async ({ page, context, request }) => {
   const { sourceId } = await sourceWithDecision(request, `Drafts never-send ${Date.now()}`, 'Salaries stay private.', { aiAllowed: false });
-  await page.goto(`/sources/${sourceId}`);
+  await page.goto(`/sources/${sourceId}/read?panel=details`);
+  await page.getByTestId('details-versions-fold').locator('summary').first().click();
+  await page.getByTestId('details-add-version').locator('summary').click();
   const revision = page.getByRole('form', { name: 'Add revision' });
   await context.setOffline(true);
   await revision.getByLabel('New content').fill('A new version of the private text');
