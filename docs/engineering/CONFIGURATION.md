@@ -85,6 +85,14 @@ Off by default: while off, its routes answer 404 ([ADR-0026](../adr/0026-capture
 | `POII_CAPTURE_MAX_CHAT_CHARS` | 5000000 | Yes | Saving a chat stops here |
 | `POII_CAPTURE_RATE_LIMIT_PER_MINUTE` | 120 | Yes | Requests from one connection |
 
+## Features beyond release one
+
+Each is off by default and only the API reads it; while off, its routes answer 404 ([ADR-0027](../adr/0027-features-beyond-release-one-off-by-default.md)). `true` turns one on, unset or `false` leaves it off, any other value stops the API's start.
+
+| Setting | Default | On the server | Meaning |
+| --- | --- | --- | --- |
+| `POII_REVIEWS_ENABLED` | `false` | Yes | Checking records again: outcomes, review dates, what is due |
+
 ## Storage, uploads and search
 
 | Setting | Default | On the server | Meaning |

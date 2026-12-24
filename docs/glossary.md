@@ -20,6 +20,7 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Who said it | attribution (`statedBy`, `statedRole`, `statementMode`) | Where a statement came from. Never the same as confirming it. |
 | Stage | lifecycle status (`lifecycleStatus`) | Where the thing the record describes stands: proposed, decided, implemented, seen in practice. |
 | Replace, replaced by, replacement | supersede, superseded by, successor (`supersedesRecordId`) | A new record takes over from an earlier one once confirmed; the earlier one is kept but stops being current. |
+| Check again, due for a check | review (`POST /v1/records/:id/reviews`, `GET /v1/reviews/due`) | A person with authority looks again at a record that counts now, says how it held up and when to look next. A check never changes the record or what counts now. Off unless `POII_REVIEWS_ENABLED=true`. |
 | True from | effective time (`effectiveAt`) | When the statement started to hold. |
 | Seen in practice | observed (`observedAt`, lifecycle `observed`) | When someone saw it to be true in reality. |
 | Saved in POII | recorded time (`recordedAt`) | When the record was saved. |
@@ -137,6 +138,26 @@ API field: `anchorResult`
 | Passage unchanged | `exact` | The quoted passage is still in the source exactly as cited. |
 | Passage moved | `moved` | The source changed; the passage was found at a new place. |
 | Passage not found | `lost` | The source changed and the passage is no longer in it. Check the record. |
+
+### Checked again
+
+API field: `outcome` (`POST /v1/records/:id/reviews`; off unless `POII_REVIEWS_ENABLED=true`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Still holds | `still_holds` | Checked again: it is still true and still followed. |
+| Partly holds | `partly_holds` | Checked again: some of it is still true; the note says what changed. |
+| Did not hold | `did_not_hold` | Checked again: it is no longer true or no longer followed. Replace it if something else was decided. |
+| Could not tell | `could_not_tell` | Looked again but could not tell whether it still holds. It stays due for a check. |
+
+### Due for a check
+
+API field: `reason` (`GET /v1/reviews/due`)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Check date reached | `review_date` | The date someone set to check it again has come. |
+| Not checked for a while | `unchecked` | Nobody has confirmed or checked it for the chosen number of days. |
 
 ### History
 
