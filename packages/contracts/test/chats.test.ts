@@ -77,17 +77,18 @@ test('ADR-0020 §7: a once consent may name one chat, with the task ask only; a 
 
 // ADR-0024 §12 ("Work with a model", §15 PR 1): the codes and limits of the second mode, and the requests of PR 2.
 
-test('ADR-0024: the task `work` exists, but no preview of a span and no consent can name it yet', () => {
-  assert.deepEqual(AiConsentGrantTask.options, ['find_decisions', 'ask', 'organise']);
-  for (const subject of [{ kind: 'chat', id }, { kind: 'source', id }]) {
-    const grant = { mode: 'once', subject, provider: 'anthropic', tasks: [{ task: 'work', tier: 'mid' }] };
-    assert.equal(AiConsentGrantRequest.safeParse(grant).success, false, `a consent for a ${subject.kind} cannot name work`);
-  }
+test('ADR-0024 §3: a consent names `work` for one chat (once) or the workspace (standing), never for a source', () => {
+  assert.deepEqual(AiConsentGrantTask.options, ['find_decisions', 'ask', 'organise', 'work']);
+  const chatGrant = { mode: 'once', subject: { kind: 'chat', id }, provider: 'anthropic', tasks: [{ task: 'work', tier: 'mid' }] };
+  assert.equal(AiConsentGrantRequest.safeParse(chatGrant).success, true);
+  assert.equal(AiConsentGrantRequest.safeParse({ ...chatGrant, subject: { kind: 'source', id } }).success, false, 'a consent for a source cannot name work');
+  assert.equal(AiConsentGrantRequest.safeParse({ ...chatGrant, tasks: [{ task: 'work', tier: 'mid' }, { task: 'find_decisions', tier: 'mid' }] }).success, false);
   const standing = { mode: 'standing', subject: { kind: 'workspace' }, provider: 'openai', currentPassword: 'test-only' };
-  assert.equal(AiConsentGrantRequest.safeParse({ ...standing, tasks: [{ task: 'work', tier: 'mid' }] }).success, false);
+  assert.equal(AiConsentGrantRequest.safeParse({ ...standing, tasks: [{ task: 'work', tier: 'mid' }] }).success, true);
   // Every task at every tier, once each, is still the most a grant names.
   const all = AiConsentGrantTask.options.flatMap(task => ['small', 'mid', 'top'].map(tier => ({ task, tier })));
   assert.equal(AiConsentGrantRequest.safeParse({ ...standing, tasks: all }).success, true);
+  assert.equal(AiConsentGrantRequest.safeParse({ ...standing, tasks: [...all, { task: 'work', tier: 'mid' }] }).success, false);
   assert.ok(AiConsentScopeReason.options.includes('scope'));
 });
 

@@ -17,7 +17,7 @@ import {
   UpdateChatRequest, WITHHELD_HEADER,
   type ChatAttachmentSavedResponse, type ChatCreatedResponse, type ChatDetail, type ChatInstructionsSavedResponse, type ChatProposalSavedResponse,
   type ChatScopeSavedResponse, type ChatTurnPreviewResponse, type ChatTurnSavedResponse, type ChatTurnSentResponse, type ChatTurnView,
-  type ChatUpdatedResponse, type ChatView,
+  type ChatUpdatedResponse, type ChatView, type ChatWorkPreviewResponse,
 } from '@poii/contracts';
 import { z } from 'zod';
 import { MAX_PROPOSALS } from '../../ai/ask-answer.js';
@@ -116,9 +116,12 @@ export class ChatsController {
     return this.chats.turn(ctx, parseId(id), parseTurnNo(n), aiContextRequested(aiContext));
   }
 
-  /** "Ask every time" (ADR-0020 §6): the exact request the job would send, its estimate and its limits. Sends nothing. */
+  /**
+   * "Ask every time" (ADR-0020 §6): the exact request the job would send, its estimate and its limits. Sends nothing. For
+   * a chat that works with a model, its first request and the turn limit ("Check before it is sent", ADR-0024 §3).
+   */
   @Post(':id/turns/:n/preview')
-  preview(@Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string): Promise<ChatTurnPreviewResponse> {
+  preview(@Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string): Promise<ChatTurnPreviewResponse | ChatWorkPreviewResponse> {
     requireCapability(ctx.actor, 'ai_execute');
     return this.chats.preview(ctx, parseId(id), parseTurnNo(n));
   }

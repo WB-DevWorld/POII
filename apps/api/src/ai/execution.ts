@@ -41,22 +41,27 @@
 // the order of `run`, with the run's job in the scope check (a run approval covers only its own job's requests), the
 // preview id derived from the job, the source and the part (a job taken over after a crash finds that preview claimed,
 // 409 preview_used, and never sends it twice), and the passages' coverage read as it was when the run started.
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { AppError, badRequest, conflict, notFound } from '../common/errors.js';
 import { audit } from '../common/audit.js';
 import type { RequestContext } from '../common/request-context.js';
 import { newId, sha256Hex } from '../common/util.js';
 import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
-import { aiPreview, aiResult, chat, chatMaterial, chatTurn, source } from '../db/schema/index.js';
+import {
+  actor, aiPreview, aiResult, aiUsage, chat, chatMaterial, chatRead, chatRound, chatRoundReply, chatTurn, source, type ChatRow, type ChatTurnRow,
+} from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
 import type { SourceRow } from '../db/types.js';
 import type {
-  AiAskPreview, AiAskRequest, AiAskSent, AiConsentModeName, AiDefaultTierEstimate, AiExecution, AiExecutionPort, AiPreview, AiPreviewRequest,
-  AiProviderClient, AiProviderName, AiProviderStatus, AiReplyCost, AiRunRequest, AiSpanTask, AiStatusInfo, AiSubject, AiTask, AiTier, AiUsageInfo,
-  OrganiseAnswer, OrganisePreviewInfo, OrganiseRunPartRequest, ProviderAnswerResult, ProviderCallResult,
+  AiAskPreview, AiAskRequest, AiAskSent, AiAskSentItem, AiConsentModeName, AiDefaultTierEstimate, AiExecution, AiExecutionPort, AiOutcome, AiPreview,
+  AiPreviewRequest, AiProviderClient, AiProviderName, AiProviderStatus, AiReplyCost, AiRunRequest, AiSpanTask, AiStatusInfo, AiSubject, AiTask, AiTier,
+  AiUsageInfo, AiWorkEnd, AiWorkLimits, AiWorkPreview, AiWorkSent, OrganiseAnswer, OrganisePreviewInfo, OrganiseRunPartRequest, ProviderAnswerResult,
+  ProviderCallResult, ProviderWorkResult,
 } from '../ports/ai-execution.js';
-import { aiTasks, TASK_DEFAULT_TIER } from '../ports/ai-execution.js';
+import { aiTasks, TASK_DEFAULT_TIER, WORK_DEFAULT_TIER, WORK_TASK } from '../ports/ai-execution.js';
+import { can } from '../authorization/authorization.js';
+import { withMembership } from '../common/membership.js';
 import { sendAllowance } from './allowance.js';
 import { ASK_ANSWER_JSON_SCHEMA } from './ask-answer.js';
 import { askRequestSha256, AskRebuildError, prepareAsk, rebuildAsk, requestChars, requestText, type PreparedAsk } from './ask-request.js';
@@ -82,6 +87,19 @@ import {
   type ResultMaterial, type StoredOrganiseAnswer,
 } from './result-cache.js';
 import { aiModelSettingName } from './settings.js';
+import { LAST_READ_NOTE, WORK_INSTRUCTIONS_VERSION } from './work-prompt.js';
+import { countNeverSend, nextReadKeyNo, scopeVersion, serveRound, turnReads, withRevisionTexts, workScope } from './work-reads.js';
+import { withRound } from './work-request.js';
+import { WORK_TOOLS_VERSION } from './work-tools.js';
+import {
+  attachmentView, buildWorkRequest, planAttachments, readsAllowed, WORK_CANONICAL_VERSION, workEnvelopeSha256, WorkRebuildError, workRequestChars,
+  workRequestSha256, workRequestText, workTaskInput, type BuiltWorkRequest, type PlannedAttachment, type WorkEnvelope, type WorkTaskInput,
+} from './work-turn.js';
+
+/** ADR-0024 §4: `chat_round.round_no` is at most 20; a turn's attempts number their rounds on from the last. */
+const MAX_ROUND_NO = 20;
+/** `chat_read.call_id` holds 1 to 200 characters; a provider's id outside that is not a request POII can answer. */
+const MAX_CALL_ID_CHARS = 200;
 
 /**
  * One provider's tier (ADR-0018 §2): what preview needs (model, price) and a factory used only by execute. Its caps are
@@ -1083,6 +1101,516 @@ export class GatedAiExecution implements AiExecutionPort {
       usage: {
         ...tokens, reservedUsd: microToUsd(preview.estimatedCostMicroUsd), costUsd: microToUsd(actualMicro), reconciled: result.usage !== null,
       },
+      cost,
+    };
+  }
+
+  // ----- "Work with a model" (ADR-0024 §2, §3, §4, §5, §11; §15 PR 4) -----------------------------------------------
+
+  /** ADR-0024 §4: the limits of a turn, from the settings (defaults, owner to confirm). */
+  private workLimits(): AiWorkLimits {
+    const w = this.settings.ai.work;
+    return {
+      maxRounds: w.maxRounds, maxRequests: w.maxRequests, maxReadChars: w.maxReadChars, maxInputChars: w.maxInputChars,
+      maxOutputTokens: this.settings.ai.maxOutputTokens,
+    };
+  }
+
+  /** A round's own upper bound (ADR-0018 §4): the whole request at the cache-write price, plus the whole output limit. */
+  private roundBound(reg: ProviderRegistration, text: string, maxOutputTokens: number): number {
+    return reservationMicroUsd(reg.price, estimateInputTokens(text), maxOutputTokens, ASK_MAY_WRITE_CACHE);
+  }
+
+  /**
+   * ADR-0024 §3, §4, §6 and §11 with ADR-0019 §5 steps 1 to 4: the consent in force (when one is named); then, holding the
+   * chat's row (the turn's attachments get their keys and their rows once), the first request with disclosure of
+   * everything it holds (work-turn.ts buildWorkRequest: the person's flag, the message, "Your own instructions", the
+   * attachments, the history in one of its two forms less what is never send to AI now, the trim); then the scope check
+   * under the consent (the scope version, `widened`, the turn limit); then the stored preview: the request's hash, never
+   * its text, with the envelope and the turn limit, and the attachments' reads. A first round that cannot fit inside the
+   * turn limit is 409 turn_limit_too_low. Sends nothing.
+   */
+  async previewWork(ctx: RequestContext, request: AiAskRequest): Promise<AiWorkPreview> {
+    const now = this.now();
+    let consent: ConsentRow | null = null;
+    if (request.consentId) {
+      try {
+        consent = await consentInForce(this.db.orm, ctx, request.consentId, now);
+      } catch (error) {
+        await this.auditRunRefused(this.db.orm, ctx, request.chatId, error, { task: WORK_TASK, turnNo: request.turnNo });
+        throw error;
+      }
+    }
+    const consentMode: AiConsentModeName = consent ? (consent.mode as ConsentMode) : 'every_request';
+    const consentFields = { consentId: consent?.id ?? null, consentMode };
+    const { chat: chatRow } = await this.askChat(ctx, request.chatId);
+    const turnLimitMicro = chatRow.turnLimitMicroUsd;
+    if (chatRow.mode !== 'model' || turnLimitMicro === null) {
+      throw badRequest('not_for_task', 'This chat answers from your records; it does not work with a model', { task: WORK_TASK });
+    }
+    const tier = (chatRow.tier as AiTier | null) ?? WORK_DEFAULT_TIER;
+    const provider = (chatRow.provider as AiProviderName | null) ?? (consent?.provider as AiProviderName | undefined) ?? undefined;
+    const reg = this.registration(provider, tier);
+    const limits = this.workLimits();
+    const previewId = newId();
+    const expiresAt = new Date(now.getTime() + this.settings.ai.previewTtlSeconds * 1000);
+
+    const made = await this.db.orm.transaction(async tx => {
+      await tx.select({ id: chat.sourceId }).from(chat).where(eq(chat.sourceId, chatRow.sourceId)).for('update');
+      const turn = (await tx.select().from(chatTurn).where(and(eq(chatTurn.chatId, chatRow.sourceId), eq(chatTurn.turnNo, request.turnNo))))[0];
+      if (!turn) throw notFound('Turn');
+      const scope = await scopeVersion(tx, chatRow.sourceId, null);
+      if (!scope) throw conflict('chat_scope_gone', 'This chat has no scope to read in; choose what it may read in "Look in" first');
+      const lastRound = (await tx.execute<{ n: number | null }>(sql`SELECT max(round_no) AS n FROM chat_round WHERE chat_turn_id = ${turn.id}::uuid`)).rows[0]?.n;
+      const firstRoundNo = Number(lastRound ?? 0) + 1;
+      if (firstRoundNo + limits.maxRounds - 1 > MAX_ROUND_NO) {
+        throw conflict('chat_turn_answered', 'This message was sent as often as it may be; ask again in a new message', { turnNo: turn.turnNo });
+      }
+      let built: BuiltWorkRequest;
+      let attachments: PlannedAttachment[];
+      try {
+        // Disclosure first: nothing else happens for a chat, a message, an attachment or a history that is never send to AI.
+        attachments = await planAttachments(tx, {
+          workspaceId: ctx.workspace.id, chatId: chatRow.sourceId, turn, limits, nextReadKeyNo: await nextReadKeyNo(tx, chatRow.sourceId), newId,
+        });
+        built = await buildWorkRequest(tx, {
+          workspaceId: ctx.workspace.id, chat: chatRow, turn, provider: reg.provider, model: reg.model, limits, toolsVersion: WORK_TOOLS_VERSION,
+          instructionsVersion: WORK_INSTRUCTIONS_VERSION, attachments, fixed: null,
+        });
+      } catch (error) {
+        if (error instanceof AppError && error.code === 'ai_not_allowed') {
+          await audit(this.db.orm, ctx, 'ai.preview_refused', 'source', chatRow.sourceId, {
+            reason: 'ai_not_allowed', task: WORK_TASK, turnNo: turn.turnNo, ...(error.details as Record<string, unknown>), ...(consent ? consentFields : {}),
+          });
+        }
+        throw error;
+      }
+      const text = workRequestText(built.request);
+      const bound = this.roundBound(reg, text, limits.maxOutputTokens);
+      if (bound > turnLimitMicro) {
+        throw conflict('turn_limit_too_low', `This chat's limit per question (USD ${microToUsd(turnLimitMicro).toFixed(2)}) cannot pay for one round of this request (up to USD ${microToUsd(bound).toFixed(2)}); raise the limit, or ask with less attached`, {
+          turnLimitUsd: microToUsd(turnLimitMicro), roundUsd: microToUsd(bound),
+        });
+      }
+      if (consent) {
+        try {
+          await checkScope(tx, consent, {
+            provider: reg.provider, task: WORK_TASK, tier, model: reg.model, sourceId: chatRow.sourceId, recordIds: [],
+            work: { scopeVersionNo: scope.versionNo, scopeSha256: scope.scopeSha256, turnLimitMicroUsd: turnLimitMicro },
+          });
+        } catch (error) {
+          await this.auditRunRefused(this.db.orm, ctx, chatRow.sourceId, error, { task: WORK_TASK, turnNo: turn.turnNo, consentMode });
+          throw error;
+        }
+      }
+      const promptSha256 = workRequestSha256(built.request);
+      const promptChars = workRequestChars(built.request);
+      const inputTokensEstimate = estimateInputTokens(text);
+      const taskInput: WorkTaskInput = {
+        kind: 'work', firstRoundNo, toolsVersion: WORK_TOOLS_VERSION, instructionsVersion: WORK_INSTRUCTIONS_VERSION, scopeVersionNo: scope.versionNo,
+        scopeSha256: scope.scopeSha256, historyPlainTo: built.decisions.historyPlainTo, leftOutReads: built.decisions.leftOutReads,
+        noteOnMessage: built.noteOnMessage, attachmentReadIds: attachments.map(a => a.row.id), limits,
+      };
+      const envelopeSha256 = workEnvelopeSha256(this.workEnvelope(chatRow, turn, taskInput, reg));
+      const inserts = attachments.flatMap(a => (a.insert ? [a.insert] : []));
+      if (inserts.length) await tx.insert(chatRead).values(inserts);
+      await tx.insert(aiPreview).values({
+        id: previewId, workspaceId: ctx.workspace.id, createdByActorId: ctx.actor.id, provider: reg.provider, model: reg.model,
+        // The chat is the source; its revision and span are the person's message (ADR-0020 §10).
+        sourceId: chatRow.sourceId, revisionId: turn.messageRevisionId, startChar: turn.messageStartChar, endChar: turn.messageEndChar,
+        recordIds: [], promptSha256, promptChars, inputTokensEstimate, maxOutputTokens: limits.maxOutputTokens, estimatedCostMicroUsd: bound, expiresAt,
+        priceVersion: PRICE_VERSION, task: WORK_TASK, tier: reg.tier, ...consentFields, instructionsVersion: WORK_INSTRUCTIONS_VERSION,
+        chatTurnId: turn.id, historyFrom: built.decisions.historyFrom, leftOut: built.decisions.leftOut, taskInput: { ...taskInput },
+        envelopeSha256, turnLimitMicroUsd: turnLimitMicro, canonicalVersion: WORK_CANONICAL_VERSION,
+      });
+      await audit(tx, ctx, 'ai.previewed', 'source', chatRow.sourceId, {
+        previewId, provider: reg.provider, model: reg.model, task: WORK_TASK, tier: reg.tier, priceVersion: PRICE_VERSION, chatTurnId: turn.id,
+        turnNo: turn.turnNo, revisionId: turn.messageRevisionId, historyFrom: built.decisions.historyFrom, historyPlainTo: built.decisions.historyPlainTo,
+        leftOut: built.decisions.leftOut, scopeVersionNo: scope.versionNo, attachments: attachments.length, promptSha256, promptChars,
+        inputTokensEstimate, maxOutputTokens: limits.maxOutputTokens, estimatedCostUsd: microToUsd(bound), turnLimitUsd: microToUsd(turnLimitMicro),
+        envelopeSha256, ...consentFields, instructionsVersion: WORK_INSTRUCTIONS_VERSION, toolsVersion: WORK_TOOLS_VERSION,
+      });
+      return { turn, built, attachments, promptSha256, promptChars, inputTokensEstimate, bound, envelopeSha256 };
+    }, { isolationLevel: 'read committed' });
+    const cap = await this.remaining(ctx, reg.provider);
+    return {
+      previewId, chatId: chatRow.sourceId, turnNo: made.turn.turnNo, provider: reg.provider, model: reg.model, task: WORK_TASK, tier: reg.tier,
+      defaultTier: WORK_DEFAULT_TIER, priceVersion: PRICE_VERSION, consentMode, consentId: consent?.id ?? null, request: made.built.request,
+      promptSha256: made.promptSha256, canonicalVersion: WORK_CANONICAL_VERSION, envelopeSha256: made.envelopeSha256, promptChars: made.promptChars,
+      historyFrom: made.built.decisions.historyFrom, historyPlainTo: made.built.decisions.historyPlainTo, leftOut: made.built.decisions.leftOut,
+      attachments: made.attachments.map(attachmentView), inputTokensEstimate: made.inputTokensEstimate, maxOutputTokens: limits.maxOutputTokens,
+      estimatedCostUsd: microToUsd(made.bound), turnLimitUsd: microToUsd(turnLimitMicro), limits, remainingCapUsd: cap.monthly.remainingUsd,
+      monthlyCapUsd: cap.monthly.capUsd, dailyCapUsd: cap.daily.capUsd, remainingDailyCapUsd: cap.daily.remainingUsd, expiresAt,
+    };
+  }
+
+  /** ADR-0024 §11: the envelope a turn's later rounds are drawn from, as the preview binds it. */
+  private workEnvelope(chatRow: ChatRow, turn: ChatTurnRow, input: WorkTaskInput, reg: ProviderRegistration): WorkEnvelope {
+    return {
+      chatId: chatRow.sourceId, turnId: turn.id, turnNo: turn.turnNo, scopeVersionNo: input.scopeVersionNo, scopeSha256: input.scopeSha256,
+      toolsVersion: input.toolsVersion, instructionsVersion: input.instructionsVersion, provider: reg.provider, tier: reg.tier, model: reg.model,
+      priceVersion: PRICE_VERSION, turnLimitMicroUsd: chatRow.turnLimitMicroUsd ?? 0, limits: input.limits,
+    };
+  }
+
+  /** The first request of a stored preview, rebuilt from POII's rows with the decisions it stored. Disclosure included. */
+  private async rebuildWorkFirst(
+    exec: Exec, workspaceId: string, chatRow: ChatRow, turn: ChatTurnRow, preview: PreviewRow, input: WorkTaskInput, reg: ProviderRegistration,
+  ): Promise<BuiltWorkRequest> {
+    let attachments: PlannedAttachment[];
+    try {
+      attachments = await planAttachments(exec, { workspaceId, chatId: chatRow.sourceId, turn, limits: input.limits, nextReadKeyNo: 1, newId });
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'ai_not_allowed') throw new WorkRebuildError('never_send', error.message);
+      throw new WorkRebuildError('changed', error instanceof Error ? error.message : 'An attachment changed');
+    }
+    if (attachments.some(a => a.insert) || attachments.map(a => a.row.id).join() !== input.attachmentReadIds.join()) {
+      throw new WorkRebuildError('changed', 'The attachments are not those previewed');
+    }
+    return buildWorkRequest(exec, {
+      workspaceId, chat: chatRow, turn, provider: reg.provider, model: reg.model, limits: input.limits, toolsVersion: input.toolsVersion,
+      instructionsVersion: input.instructionsVersion, attachments,
+      fixed: {
+        historyFrom: preview.historyFrom ?? 1, historyPlainTo: input.historyPlainTo, leftOut: preview.leftOut ?? [], leftOutReads: input.leftOutReads,
+        noteOnMessage: input.noteOnMessage,
+      },
+    });
+  }
+
+  /** ADR-0024 §2 check 5, before every round: the person still is a member who may read and use AI. Null when so. */
+  private async personMaySend(ctx: RequestContext): Promise<string | null> {
+    const who = (await this.db.orm.select().from(actor).where(eq(actor.id, ctx.actor.id)))[0];
+    if (!who || who.revokedAt) return 'actor_revoked';
+    try {
+      const acting = await withMembership(this.db.orm, who, ctx.workspace.id);
+      return can(acting, 'read') && can(acting, 'ai_execute') ? null : 'forbidden';
+    } catch (error) {
+      return error instanceof AppError ? error.code : 'forbidden';
+    }
+  }
+
+  /**
+   * ADR-0024 §4: a turn whose preview an earlier run of its job claimed. Its rounds are never sent again: a round without
+   * an end (sent, no reply recorded) counts at its upper bound, as an unknown call does, and the ledger row is settled at
+   * the sum of the rounds. The caller fails the turn (`interrupted`).
+   */
+  private async settleInterrupted(ctx: RequestContext, preview: PreviewRow, input: WorkTaskInput): Promise<void> {
+    const now = this.now();
+    await this.db.orm.transaction(async tx => {
+      const rounds = await tx.select().from(chatRound)
+        .where(and(eq(chatRound.chatTurnId, preview.chatTurnId!), sql`${chatRound.roundNo} >= ${input.firstRoundNo}`)).for('update');
+      let total = 0;
+      for (const r of rounds) {
+        if (r.endedAt) {
+          total += r.costMicroUsd ?? r.boundMicroUsd;
+          continue;
+        }
+        total += r.boundMicroUsd;
+        await tx.update(chatRound).set({ endedAs: 'failed', endedAt: now, costMicroUsd: r.boundMicroUsd, costBasis: 'estimate' }).where(eq(chatRound.id, r.id));
+      }
+      const open = (await tx.select().from(aiUsage).where(and(eq(aiUsage.previewId, preview.id), eq(aiUsage.state, 'reserved'))).for('update'))[0];
+      if (!open) return;
+      await settle(tx, open.id, { actualMicro: total, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, outcome: 'network_error' });
+      await audit(tx, ctx, 'ai.turn_stopped', 'source', preview.sourceId, {
+        previewId: preview.id, chatTurnId: preview.chatTurnId, task: WORK_TASK, code: 'interrupted', rounds: rounds.length,
+        costUsd: microToUsd(total), consentId: preview.consentId, consentMode: preview.consentMode,
+      });
+    });
+  }
+
+  /**
+   * ADR-0024 §2, §4, §5 and §11, the job's part of one turn (ADR-0019 §5 steps 5 and 6). The preview checks (the caller's,
+   * unused, unexpired, the same tier, model and price table) and its envelope; the first request rebuilt from what is
+   * stored, with disclosure again on everything it holds (409 ai_not_allowed, audited `ai.execute_refused`, nothing
+   * sent), and proven by its hash (409 preview_stale); then, under the provider's lock, the consent again with its scope,
+   * the claim (409 preview_used: never sent twice), and the turn limit reserved whole against the caps, the person's cap
+   * and the ceiling. Then round after round: the person, the consent and disclosure again (the first request and this
+   * turn's reads), the round's own bound against what the turn has settled, the request's hash stored before the call,
+   * the call, the reply kept as received; the reads served (work-reads.ts) while the next round still fits, the last-read
+   * note with the results of the round before the last. It stops at the round limit or the turn limit
+   * (`ai.turn_stopped`), waits for the person under "Ask every time" (`to_check`), or ends with the answer (unchecked).
+   * The ledger row is settled at the sum of the rounds.
+   */
+  async sendWork(ctx: RequestContext, previewId: string): Promise<AiWorkSent> {
+    const preview = (await this.db.orm.select().from(aiPreview)
+      .where(and(eq(aiPreview.id, previewId), eq(aiPreview.workspaceId, ctx.workspace.id))))[0];
+    // Only the person who made it sends a chat's preview; another's id reveals nothing.
+    if (!preview || preview.createdByActorId !== ctx.actor.id) throw notFound('Preview');
+    const input = workTaskInput(preview.taskInput);
+    const turnLimit = preview.turnLimitMicroUsd;
+    if (preview.task !== WORK_TASK || !preview.chatTurnId || !input || turnLimit === null || !preview.envelopeSha256) {
+      throw conflict('preview_stale', 'This preview is not a turn of a chat that works with a model');
+    }
+    if (preview.executedAt) {
+      // Never twice: an earlier run of this job got as far as the claim.
+      await this.settleInterrupted(ctx, preview, input);
+      throw conflict('preview_used', 'This preview was already sent; nothing was sent twice');
+    }
+    const { provider, reg } = this.usablePreview(preview);
+    const consentMode = preview.consentMode as AiConsentModeName;
+    const consentFields = { consentId: preview.consentId, consentMode };
+    const { chat: chatRow } = await this.askChat(ctx, preview.sourceId);
+    const turn = (await this.db.orm.select().from(chatTurn).where(eq(chatTurn.id, preview.chatTurnId)))[0];
+    if (!turn) throw notFound('Turn');
+    if (workEnvelopeSha256(this.workEnvelope(chatRow, turn, input, reg)) !== preview.envelopeSha256) {
+      throw conflict('preview_stale', 'The chat\'s model, limits or scope changed since the preview; create a new preview', { previewId });
+    }
+    let first: BuiltWorkRequest;
+    try {
+      first = await this.rebuildWorkFirst(this.db.orm, ctx.workspace.id, chatRow, turn, preview, input, reg);
+    } catch (error) {
+      if (!(error instanceof WorkRebuildError)) throw error;
+      if (error.reason === 'never_send') {
+        // ADR-0020 §8: something the request holds became never send to AI between the preview and the job.
+        await audit(this.db.orm, ctx, 'ai.execute_refused', 'source', preview.sourceId, {
+          previewId, reason: 'ai_not_allowed', task: WORK_TASK, chatTurnId: preview.chatTurnId, ...(preview.consentId ? consentFields : {}),
+        });
+        throw aiNotAllowed(`${error.message}; nothing was sent`, { previewId });
+      }
+      throw conflict('preview_stale', `The request can no longer be rebuilt as previewed (${error.message}); create a new preview`, { previewId });
+    }
+    if (workRequestSha256(first.request) !== preview.promptSha256) {
+      throw conflict('preview_stale', 'The request changed since the preview; create a new preview', { previewId });
+    }
+    const scope = await workScope(this.db.orm, chatRow.sourceId, ctx.workspace.id, input.scopeVersionNo);
+    if (!scope || scope.turn.scopeSha256 !== input.scopeSha256) {
+      throw conflict('chat_scope_gone', 'The scope this turn was previewed with is gone; create a new preview', { previewId });
+    }
+
+    const usageId = newId();
+    const now = this.now();
+    const month = currentMonth(now);
+    let consent: ConsentReservation | null = null;
+    await this.db.orm.transaction(async tx => {
+      await lockProvider(tx, provider);
+      // ADR-0019 §4: read again under the provider's lock, which a withdrawal takes too; ADR-0024 §3: with its scope.
+      if (preview.consentId) {
+        const row = await consentInForce(tx, ctx, preview.consentId, now);
+        await checkScope(tx, row, {
+          provider, task: WORK_TASK, tier: reg.tier, model: reg.model, sourceId: chatRow.sourceId, recordIds: [],
+          work: { scopeVersionNo: input.scopeVersionNo, scopeSha256: input.scopeSha256, turnLimitMicroUsd: turnLimit },
+        });
+        consent = { id: row.id, mode: row.mode as ConsentMode, ceilingMicro: row.ceilingMicroUsd };
+      }
+      const claimed = await tx.update(aiPreview).set({ executedAt: now })
+        .where(and(eq(aiPreview.id, previewId), isNull(aiPreview.executedAt))).returning({ id: aiPreview.id });
+      if (!claimed.length) throw conflict('preview_used', 'This preview was already sent; nothing was sent twice');
+      const caps = (await capsInForce(tx, this.settings, ctx.workspace.id))[provider];
+      // ADR-0024 §4: the turn limit is the turn's upper bound, reserved whole before its first call.
+      await reserve(tx, {
+        id: usageId, workspaceId: ctx.workspace.id, actorId: ctx.actor.id, provider, model: reg.model, now, previewId,
+        promptSha256: preview.promptSha256, estimateMicro: turnLimit, caps, priceVersion: PRICE_VERSION, task: WORK_TASK, tier: reg.tier, consent,
+      });
+    }, { isolationLevel: 'read committed' }).catch(async error => {
+      if (error instanceof AppError && error.code === 'cap_reached') {
+        await audit(this.db.orm, ctx, 'ai.cap_reached', 'source', preview.sourceId, {
+          previewId, provider, month, task: WORK_TASK, ...(preview.consentId ? consentFields : {}), ...(error.details as Record<string, unknown>),
+        });
+      }
+      await this.auditRunRefused(this.db.orm, ctx, preview.sourceId, error, { previewId, task: WORK_TASK, consentMode });
+      throw error;
+    });
+
+    const limits = input.limits;
+    const client = reg.create();
+    let request = first.request;
+    const items: AiAskSentItem[] = [...first.items];
+    const reads = await turnReads(this.db.orm, turn.id, input.firstRoundNo, input.attachmentReadIds);
+    let settled = 0;
+    let rounds = 0;
+    let requestsUsed = 0;
+    let end: AiWorkEnd = 'failed';
+    let code: string | null = null;
+    let lastOutcome: AiOutcome = 'ok';
+    let answerText: string | null = null;
+    const errors: string[] = [];
+    const tokens = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    let allReported = true;
+    let anyReported = false;
+
+    // ADR-0024 §2 check 5 and §5, before every round: the person, the consent, and disclosure over everything it holds.
+    const stopBefore = async (roundIndex: number): Promise<string | null> => {
+      const person = await this.personMaySend(ctx);
+      if (person) return person;
+      if (preview.consentId) {
+        try {
+          await consentInForce(this.db.orm, ctx, preview.consentId, this.now());
+        } catch (error) {
+          return error instanceof AppError ? error.code : 'consent_required';
+        }
+      }
+      if (roundIndex === 1) return null;
+      try {
+        const again = await this.rebuildWorkFirst(this.db.orm, ctx.workspace.id, chatRow, turn, preview, input, reg);
+        if (workRequestSha256(again.request) !== preview.promptSha256) return 'preview_stale';
+      } catch (error) {
+        if (error instanceof WorkRebuildError) return error.reason === 'never_send' ? 'ai_not_allowed' : 'preview_stale';
+        if (error instanceof AppError) return error.code;
+        throw error;
+      }
+      const flags = await readsAllowed(this.db.orm, ctx.workspace.id, chatRow.sourceId, reads.filter(r => r.roundNo > 0));
+      if ([...flags.values()].some(f => f === false)) return 'ai_not_allowed';
+      if ([...flags.values()].some(f => f !== true)) return 'source_gone';
+      return null;
+    };
+
+    for (let index = 1; index <= limits.maxRounds; index++) {
+      const roundNo = input.firstRoundNo + index - 1;
+      const blocked = await stopBefore(index);
+      if (blocked) {
+        code = blocked;
+        errors.push(blocked === 'ai_not_allowed'
+          ? 'Something this turn holds is now marked never send to AI; nothing more was sent.'
+          : 'A check before the next round refused it; nothing more was sent.');
+        break;
+      }
+      const text = workRequestText(request);
+      const bound = this.roundBound(reg, text, limits.maxOutputTokens);
+      if (settled + bound > turnLimit || workRequestChars(request) > limits.maxInputChars) {
+        if (index === 1) {
+          code = 'turn_limit_too_low';
+        } else {
+          end = 'stopped';
+          code = 'work_turn_limit';
+        }
+        break;
+      }
+      const requestSha256 = workRequestSha256(request);
+      const roundId = newId();
+      // The round is on record before it is sent: a run that stops half-way never sends it again (settleInterrupted).
+      await this.db.orm.insert(chatRound).values({ id: roundId, chatTurnId: turn.id, workspaceId: ctx.workspace.id, roundNo, requestSha256, boundMicroUsd: bound });
+      let result: ProviderWorkResult;
+      try {
+        result = await client.work(request, {
+          maxOutputTokens: limits.maxOutputTokens, timeoutMs: this.settings.ai.askTimeoutMs, schema: ASK_ANSWER_JSON_SCHEMA, cache: ASK_MAY_WRITE_CACHE,
+        });
+      } catch {
+        result = {
+          outcome: 'network_error', reply: null, toolCalls: [], text: null, errors: ['The provider call failed unexpectedly; nothing was answered.'],
+          usage: null, httpStatus: null, notBilled: false, stoppedEarly: false,
+        };
+      }
+      rounds++;
+      const split = result.usage ? splitUsage(result.usage) : null;
+      const cost = result.usage ? settleMicroUsd(reg.price, result.usage) : result.notBilled ? 0 : bound;
+      settled += cost;
+      if (result.usage) {
+        anyReported = true;
+        tokens.inputTokens += result.usage.inputTokens;
+        tokens.outputTokens += result.usage.outputTokens;
+        tokens.cacheReadTokens += split?.cacheReadTokens ?? 0;
+        tokens.cacheWriteTokens += split?.cacheWriteTokens ?? 0;
+      } else if (!result.notBilled) {
+        allReported = false;
+      }
+      lastOutcome = result.outcome;
+      const badIds = result.toolCalls.some(c => c.callId.length < 1 || c.callId.length > MAX_CALL_ID_CHARS);
+      let endedAs: 'reads' | 'answer' | 'limit' | 'failed';
+      if (result.outcome !== 'ok' || (result.toolCalls.length > 0 && (!result.reply || badIds)) || (!result.toolCalls.length && !result.reply)) {
+        endedAs = 'failed';
+        code = result.outcome === 'ok' ? 'malformed' : result.outcome;
+        errors.push(...result.errors);
+      } else if (!result.toolCalls.length) {
+        endedAs = 'answer';
+      } else if (index === limits.maxRounds) {
+        endedAs = 'limit';
+      } else {
+        endedAs = 'reads';
+      }
+      const itemsText = result.reply ? JSON.stringify(result.reply.items) : null;
+      await this.db.orm.transaction(async tx => {
+        await tx.update(chatRound).set({
+          endedAs, endedAt: this.now(), replySha256: itemsText === null ? null : sha256Hex(itemsText),
+          inputTokens: result.usage?.inputTokens ?? null, outputTokens: result.usage?.outputTokens ?? null,
+          cacheReadTokens: split?.cacheReadTokens ?? null, cacheWriteTokens: split?.cacheWriteTokens ?? null,
+          costMicroUsd: cost, costBasis: result.usage ? 'reported' : result.notBilled ? 'not_billed' : 'estimate',
+        }).where(eq(chatRound.id, roundId));
+        // The reply as received: what a later request of this chat sends back unchanged (ADR-0024 §11). Never shown.
+        if (itemsText !== null) await tx.insert(chatRoundReply).values({ chatRoundId: roundId, itemsText });
+        await audit(tx, ctx, 'ai.round_sent', 'source', preview.sourceId, {
+          previewId, chatTurnId: turn.id, turnNo: turn.turnNo, roundNo, requestSha256, boundUsd: microToUsd(bound), endedAs, outcome: result.outcome,
+          httpStatus: result.httpStatus, readRequests: result.toolCalls.length, costUsd: microToUsd(cost), usageReported: result.usage !== null,
+          provider, model: reg.model, ...consentFields,
+        });
+      });
+      if (endedAs === 'failed') break;
+      if (endedAs === 'answer') {
+        end = 'answer';
+        answerText = result.text;
+        if (result.stoppedEarly) errors.push(...result.errors);
+        break;
+      }
+      if (endedAs === 'limit') {
+        // ADR-0024 §4: the last reply still asked to read: the turn stops without an answer; the reads stay.
+        end = 'stopped';
+        code = 'work_round_limit';
+        break;
+      }
+      const reply = result.reply!;
+      const note = index === limits.maxRounds - 1 ? LAST_READ_NOTE : null;
+      const base = `${text}\n${JSON.stringify(reply.items)}\n`;
+      const baseBytes = Buffer.byteLength(base, 'utf8');
+      const fits = (results: string[]) => {
+        const tail = [...results, ...(note ? [note] : [])].join('\n');
+        if (base.length + tail.length > limits.maxInputChars) return false;
+        const estimate = Math.ceil((baseBytes + Buffer.byteLength(tail, 'utf8')) / 2) + 400;
+        return settled + reservationMicroUsd(reg.price, estimate, limits.maxOutputTokens, ASK_MAY_WRITE_CACHE) <= turnLimit;
+      };
+      // ADR-0024 §2 check 5, for the reads: the person may still read and use AI.
+      const person = await this.personMaySend(ctx);
+      if (person) {
+        code = person;
+        break;
+      }
+      const hold = consentMode === 'every_request';
+      const served = await this.db.orm.transaction(async tx => {
+        await tx.select({ id: chat.sourceId }).from(chat).where(eq(chat.sourceId, chatRow.sourceId)).for('update');
+        const done = await serveRound(tx, {
+          ctx, scope, turnId: turn.id, turnNo: turn.turnNo, roundNo, calls: result.toolCalls, limits, requestsBefore: requestsUsed, fits, hold,
+        });
+        await countNeverSend(tx, turn.id, done.neverSendLeftOut);
+        return done;
+      });
+      requestsUsed += result.toolCalls.length;
+      reads.push(...served.rows);
+      if (hold && served.waiting > 0) {
+        // ADR-0024 §3, "Ask every time": every provider call is checked; the turn waits for the person.
+        end = 'to_check';
+        break;
+      }
+      items.push(...served.items);
+      request = withRound(request, result, served.results, note);
+    }
+
+    // The ledger row: the sum of the rounds (an unknown one at its bound); the rest of the reservation is released.
+    const reported = anyReported && allReported;
+    const usageTokens = reported ? tokens : { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null };
+    // This attempt's reads: the attachments its first request carried, and every read asked for since.
+    const tally = reads;
+    const readCounts = {
+      whole: tally.filter(r => r.outcome === 'whole').length, part: tally.filter(r => r.outcome === 'part').length,
+      refused: tally.filter(r => r.outcome === 'refused').length, waiting: tally.filter(r => r.outcome === null).length,
+    };
+    await this.db.orm.transaction(async tx => {
+      await settle(tx, usageId, { actualMicro: settled, ...usageTokens, outcome: lastOutcome });
+      await audit(tx, ctx, 'ai.executed', 'source', preview.sourceId, {
+        previewId, ...consentFields, provider, model: reg.model, task: WORK_TASK, tier: reg.tier, priceVersion: PRICE_VERSION,
+        chatTurnId: turn.id, turnNo: turn.turnNo, revisionId: preview.revisionId, promptSha256: preview.promptSha256, outcome: lastOutcome, end, code,
+        rounds, reads: readCounts, errors, ...usageTokens, costUsd: microToUsd(settled), turnLimitUsd: microToUsd(turnLimit), usageReported: reported,
+      });
+      if (end === 'stopped') {
+        await audit(tx, ctx, 'ai.turn_stopped', 'source', preview.sourceId, {
+          previewId, chatTurnId: turn.id, turnNo: turn.turnNo, task: WORK_TASK, code, rounds, costUsd: microToUsd(settled), turnLimitUsd: microToUsd(turnLimit),
+          ...consentFields,
+        });
+      }
+    });
+    const cost = await this.replyCost(ctx, provider, { kind: 'chat', id: preview.sourceId }, settled,
+      reported ? 'reported' : !anyReported && settled === 0 ? 'not_billed' : 'estimate', PRICE_VERSION, reported ? tokens.cacheReadTokens : null, consent);
+    return {
+      previewId, chatId: preview.sourceId, turnNo: turn.turnNo, provider, model: reg.model, tier: reg.tier, ...consentFields,
+      promptSha256: preview.promptSha256, end, code, answerText, errors, items: await withRevisionTexts(this.db.orm, items), rounds, reads: readCounts,
+      usage: { ...usageTokens, reservedUsd: microToUsd(turnLimit), costUsd: microToUsd(settled), reconciled: reported },
       cost,
     };
   }
