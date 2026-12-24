@@ -24,6 +24,7 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Seen in practice | observed (`observedAt`, lifecycle `observed`) | When someone saw it to be true in reality. |
 | Saved in POII | recorded time (`recordedAt`) | When the record was saved. |
 | Context pack | context pack (`poii.context-pack`) | An export of records with their quoted evidence, for a colleague or an AI agent. |
+| Original, text read from the file | original (`revision.original`), text layer (`contentText` of a file), place (`Locator.place`) | A PDF or an office file is kept unchanged as its original, which signed-in people can download. What POII quotes, searches and marks is the text it read from the file; a passage of a file says where it is: page 4, sheet Prices, B2:D9, slide 7, or paragraph 12 under its heading. |
 | Never send to AI | `aiAllowed: false` | The source and every record quoting it are never sent to an AI provider or put in an export for an AI. |
 | Stored answer, already done | stored result (`ai_result`, `reuse`) | An AI answer POII keeps for exactly the same text, model and instructions, for 90 days, shared in the workspace. Using it again sends nothing and costs nothing; its drafts wait for review like any other. Never kept for material marked never send to AI. |
 | Project, folder | project, folder (`parentFolderId`) | A way to find sources in Files and folders. Projects sit at the top; folders nest inside a project. |
@@ -866,3 +867,73 @@ API field: `stop` (the `result` of an `ai.organise_run` job, `GET /v1/jobs/:id`;
 | Cancelled | `cancelled` | A person cancelled the run. Its approval ended with it, and nothing more was sent. |
 | Stopped: approval does not cover it | `out_of_scope` | The approval no longer covers the run, for example because the model or the prices changed. Approve again to go on. |
 | Stopped: AI not available | `unavailable` | AI, the provider or the tier could no longer be used, or the person who started the run may no longer use AI. Nothing more was sent. |
+
+### Files: how much was read
+
+API field: `reading.state` (`RevisionMeta.reading`, ADR-0025 §1)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Read | `read` | POII read the text of the whole file. The layout, pictures and formatting are in the original, which is kept unchanged. |
+| Read in part | `read_in_part` | Some pages, sheets or slides hold no text (they may be pictures or blank). POII kept them but did not read them: nothing on them can be found by search or quoted. |
+| Not read | `not_read` | POII kept the file unchanged but has no text from it, so it can be found by browsing but not by its words, and cannot be quoted. Download the original to read it. |
+
+### Files: why one was not read
+
+API field: `reading.reason` (only with `not_read`; ADR-0025 §1)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Not read: no text in it | `no_text` | The file is made of pictures of pages, such as a scan. POII does not read text from pictures yet. |
+| Not read: password-protected or old format | `locked` | The file needs a password, or is in an old Office format (.doc, .xls, .ppt). POII opens neither; a copy without a password, or saved as .docx, .xlsx or .pptx, can be read. |
+| Not read: damaged | `damaged` | POII could not read the file: it is damaged, or not the kind of file its name says. |
+| Not read: too large to read | `too_large` | The file passed one of the limits on reading a file: its size, its pages, sheets or slides, or the length of its text. |
+| Kept, not read | `type_not_read` | POII keeps this kind of file but does not read it yet. |
+| Not read: reading was stopped | `stopped` | Reading took too long or too much memory, so POII stopped. The file is kept unchanged. |
+
+### Files: their parts
+
+API field: `kind` of `parts` (`GET /v1/sources/:id/reading`; ADR-0025 §3, §4)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Page | `page` | A page of a PDF, numbered as the file numbers it. |
+| Sheet | `sheet` | A sheet of a workbook, by its name. A hidden sheet is read like any other and says it is hidden. |
+| Slide | `slide` | A slide of a presentation, numbered as the file numbers it. |
+| Slide notes | `notes` | The speaker notes of a slide. |
+| Heading | `heading` | A heading of a document. The paragraphs under it are found by it. |
+
+### Files: a part with no text
+
+API field: `state` of `parts` (ADR-0025 §3)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Read | `read` | POII read the text of this page, sheet or slide. |
+| No text | `no_text` | This page, sheet or slide holds no text (it may be a picture or blank). POII kept it but did not read it. |
+
+### Files: what was not read
+
+API field: `reading.leftOut` (a count per code; ADR-0025 §1, §8)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Pictures | `pictures` | Text inside pictures is not read. |
+| Charts | `charts` | Text inside charts is not read. |
+| Files inside it | `embedded_files` | Files kept inside this file are never opened. |
+| Macros | `macros` | The file holds macros. POII never runs them. |
+| Headers and footers | `headers_footers` | The text of headers and footers is not read. |
+| Tracked deletions | `tracked_deletions` | Text marked as deleted with tracked changes is not read. |
+| Form fields | `form_fields` | What is typed into a form field is not read. |
+| Content linked from outside it | `linked_content` | Pictures, templates or files the file links to are never fetched. |
+
+### Files: where a passage is
+
+API field: `place.kind` (`Locator.place`; ADR-0025 §3)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Page | `page` | A passage of a PDF is found by its page: "page 4", "pages 4 to 5". |
+| Sheet and cells | `sheet` | A passage of a workbook is found by its sheet and cells: "sheet Prices, B2:D9". |
+| Slide | `slide` | A passage of a presentation is found by its slide: "slide 7", or "slide 7, notes" for its speaker notes. |
+| Paragraph | `paragraph` | A passage of a Word document is found by its paragraph and the heading above it: "paragraph 12, under 'Pricing'". |

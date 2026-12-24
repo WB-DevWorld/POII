@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  FileBroughtIn, Locator, OrganisePendingQuery, OrganiseRunRequest, Place, RecordKind, StatementMode, filePartKinds, filePartStates,
-  fileReadReasons, fileReadStates, placeKinds, statedRoles,
+  FileBroughtIn, Locator, OrganisePendingQuery, OrganiseRunRequest, Place, ReadingPart, RecordKind, StatementMode, filePartKinds,
+  filePartStates, fileReadReasons, fileReadStates, placeKinds, statedRoles,
 } from '../src/index.js';
 
 test('vocabulary keeps attribution separate from approval', () => {
@@ -80,4 +80,22 @@ test('ADR-0025 §1: a bring-in result says whether the name disagreed with the c
   const added = { ...base, outcome: 'revision_added', nameDisagrees: false, reanchored: { exact: 2, moved: 1, lost: 0 } };
   assert.deepEqual(FileBroughtIn.parse(added).reanchored, { exact: 2, moved: 1, lost: 0 });
   assert.equal(FileBroughtIn.safeParse({ ...added, reanchored: { exact: -1, moved: 0, lost: 0 } }).success, false);
+});
+
+test('ADR-0025 §4: a reading view may carry the parts of a file; each part is where it sits in the text layer', () => {
+  const page = { kind: 'page', number: 3, name: null, level: null, hidden: false, startChar: 120, endChar: 120, state: 'no_text', lineRuns: null };
+  assert.deepEqual(ReadingPart.parse(page), page);
+  const sheet = { kind: 'sheet', number: 1, name: 'Prices', level: null, hidden: true, startChar: 0, endChar: 40, state: 'read', lineRuns: [[2, 2, 3]] };
+  assert.deepEqual(ReadingPart.parse(sheet), sheet);
+  for (const bad of [
+    { ...page, number: 0 },
+    { ...page, kind: 'chapter' },
+    { ...page, state: 'unread' },
+    { ...page, startChar: -1 },
+    { ...sheet, lineRuns: [[0, 1, 1]] },
+    { ...sheet, lineRuns: [[1, 1]] },
+    { ...page, level: 10 },
+  ]) {
+    assert.equal(ReadingPart.safeParse(bad).success, false, JSON.stringify(bad));
+  }
 });

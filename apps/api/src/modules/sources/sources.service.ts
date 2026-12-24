@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AddRevisionRequest, ArrivalOutcome, CreateSourceRequest, DeleteSourceRequest, FileBroughtIn, ListSourcesQuery, Locator, ReadingElsewhere, ReadingMark,
-  ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionOriginal, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
+  ReadingPart, ReadingQuery, ReadingView, RecordSummary, RevisionMeta, RevisionOriginal, RevisionView, SourceArrivalView, SourceDetail, SourceView, UpdateSourceRequest,
 } from '@poii/contracts';
 import { MAX_SPAN_CHARS, type SourceSpanQuery, type SourceSpanView, type WithheldRecord } from '@poii/contracts';
 import { endSourceConsents } from '../../ai/consent.js';
@@ -405,6 +405,15 @@ export class SourcesService {
     }
     marks.sort((a, b) => a.startChar - b.startChar || a.endChar - b.endChar || a.evidenceId.localeCompare(b.evidenceId));
     elsewhere.sort((a, b) => (b.revisionNo ?? 0) - (a.revisionNo ?? 0) || a.evidenceId.localeCompare(b.evidenceId));
+    // ADR-0025 §4: a file that is not text is read part by part; its map comes with it (a text revision has none, and
+    // costs no query). Names in the map are text from the file, covered by the same never-send check as the text above.
+    const parts: ReadingPart[] | undefined = meta.readState === null ? undefined : await exec.select({
+      kind: sourceRevisionPart.kind, number: sourceRevisionPart.number, name: sourceRevisionPart.name, level: sourceRevisionPart.level,
+      hidden: sourceRevisionPart.hidden, startChar: sourceRevisionPart.startChar, endChar: sourceRevisionPart.endChar,
+      state: sourceRevisionPart.state, lineRuns: sourceRevisionPart.lineRuns,
+    }).from(sourceRevisionPart)
+      .where(and(eq(sourceRevisionPart.revisionId, meta.id), eq(sourceRevisionPart.workspaceId, ctx.workspace.id)))
+      .orderBy(asc(sourceRevisionPart.ordinal));
     return {
       view: {
         source: view!,
@@ -412,6 +421,7 @@ export class SourcesService {
         layout: readingLayout(text, row.origin),
         marks,
         elsewhere,
+        ...(parts ? { parts } : {}),
       },
       withheld: all.length - summaries.length,
     };
