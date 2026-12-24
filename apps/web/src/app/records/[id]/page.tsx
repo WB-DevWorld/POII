@@ -415,7 +415,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           <ul className="compact">
             {citedSources.map(([sourceId, title]) => (
               <li key={sourceId}>
-                <a href={`/sources/${sourceId}?addTo=${record.id}#add-evidence`}>{title}</a>
+                <a href={`/sources/${sourceId}/read?addTo=${record.id}#add-evidence`}>{title}</a>
               </li>
             ))}
             <li>

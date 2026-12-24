@@ -72,12 +72,12 @@ test('a cold load of a page fetches only the JavaScript files the build lists fo
     kind: 'decision', title: `One region (${runId})`, statementMode: 'quoted', statedRole: 'owner',
     evidence: [{ sourceId: source.id, startChar, endChar: startChar + 'We keep one region for now.'.length }],
   });
-  // The heaviest route (a source), the reading view, pages with and without their own scripts, and Next's not-found.
+  // The heaviest route (the Reader), plain and with its Details, pages with and without their own scripts, and Next's not-found.
   const sample: Array<[path: string, route: string]> = [
     ['/', '/'],
     ['/files', '/files'],
-    [`/sources/${source.id}`, '/sources/[id]'],
     [`/sources/${source.id}/read`, '/sources/[id]/read'],
+    [`/sources/${source.id}/read?panel=details`, '/sources/[id]/read'],
     [`/records/${record.id}`, '/records/[id]'],
     ['/backup', '/backup'],
     ['/signin', '/signin'],

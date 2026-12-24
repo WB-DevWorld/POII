@@ -275,7 +275,7 @@ test('the source page: add a label by a synonym, make a new tag in place, take o
   });
   await api.dispose();
 
-  await page.goto(`/sources/${source.id}`);
+  await page.goto(`/sources/${source.id}/read?panel=details&fold=labels`);
   const panel = page.getByTestId('source-labels');
   await expect(panel.getByRole('heading', { level: 2 })).toHaveText('Labels');
   await expect(panel.getByText('No label on this source yet.')).toBeVisible();

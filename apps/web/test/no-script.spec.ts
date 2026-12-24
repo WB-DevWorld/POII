@@ -58,9 +58,10 @@ test('without JavaScript, a source, its reading view and the records list show t
   await expectWhole(page, 'the source');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 
-  // Its reading view, reached by the link on the source.
-  await page.getByTestId('read-source').click();
-  await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read$`));
+  // The old address of its details leads to the Reader, its Details open.
+  await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read\\?panel=details$`));
+  await expect(page.getByTestId('reader-details')).toBeVisible();
+  await page.goto(`/sources/${source.id}/read`);
   await expectWhole(page, 'the reading view');
   await expect(page.getByTestId('reader')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
@@ -227,7 +228,7 @@ test('without JavaScript, a shared page and an invitation show the theme switch,
     expect(new URL(page.url()).pathname, `${path}: the page stays where it was`).toBe(path);
     await expectWhole(page, `${path}, dark`);
     await expect(choice('Dark'), `${path}: the choice is shown as made`).toHaveAttribute('aria-pressed', 'true');
-    await choice('Device').click();
+    await choice('As the device').click();
     await expect(page.locator('html'), `${path}: back to the device`).not.toHaveAttribute('data-theme');
     expect((await context.cookies()).find(c => c.name === 'poii_theme'), `${path}: nothing kept`).toBeUndefined();
   }
@@ -247,7 +248,7 @@ test('without JavaScript, the theme switch at the end of the sign-in page works 
   await expect(page).toHaveURL(/\/signin\?next=%2Fglossary$/);
   await expect(page.locator('input[name="next"]')).toHaveValue('/glossary');
   expect((await context.cookies()).find(c => c.name === 'poii_theme')?.value).toBe('dark');
-  await choice('Device').click();
+  await choice('As the device').click();
   await expect(html).not.toHaveAttribute('data-theme');
   expect((await context.cookies()).find(c => c.name === 'poii_theme')).toBeUndefined();
 });
@@ -272,7 +273,7 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(body).toHaveCSS('background-color', LIGHT_PAGE);
   await expect(page.getByTestId('theme-switch').getByText('Theme', { exact: true }), 'the switch has a label in view').toBeVisible();
-  await expect(choice('Device')).toHaveAttribute('aria-pressed', 'true');
+  await expect(choice('As the device')).toHaveAttribute('aria-pressed', 'true');
   await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'false');
   expect(await themeCookie()).toBeUndefined();
 
@@ -283,7 +284,7 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await expect(html).toHaveAttribute('data-theme', 'dark');
   await expect(body).toHaveCSS('background-color', DARK_PAGE);
   await expect(choice('Dark')).toHaveAttribute('aria-pressed', 'true');
-  await expect(choice('Device')).toHaveAttribute('aria-pressed', 'false');
+  await expect(choice('As the device')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#18362d');
   await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'dark');
@@ -314,9 +315,9 @@ test('without JavaScript, the theme switch changes the colours at once, keeps th
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0d4a41');
   expect((await themeCookie())?.value).toBe('light');
 
-  // Device: the choice is forgotten (no cookie) and the page follows the device again, which is dark here.
+  // "As the device": the choice is forgotten (no cookie) and the page follows the device again, which is dark here.
   await page.getByTestId('menu-open').click();
-  await choice('Device').click();
+  await choice('As the device').click();
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(body).toHaveCSS('background-color', DARK_PAGE);
   expect(await themeCookie()).toBeUndefined();
@@ -349,4 +350,19 @@ test('Settings without JavaScript: the pages it gathers, a crumb back from each,
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.getByTestId('settings-theme').getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+// The pages have no footer (owner decision 11), so the version of POII that is running sits under "Technical
+// details" at the end of Settings: closed until opened, and it opens without JavaScript.
+test('Settings without JavaScript: the version under Technical details', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/settings');
+  await expectWhole(page, 'Settings');
+  const details = page.getByTestId('settings-version');
+  await expect(details).not.toHaveAttribute('open', '');
+  await expect(details.locator('summary')).toHaveText('Technical details');
+  await details.locator('summary').click();
+  await expect(details).toHaveAttribute('open', '');
+  await expect(details.locator('dt')).toHaveText(['Version']);
+  await expect(details.locator('dd')).toHaveText(/^(dev|[0-9a-f]{12})$/);
 });

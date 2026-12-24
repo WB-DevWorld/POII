@@ -268,6 +268,25 @@ describe('files and folders (integration, fresh database)', { skip: skipIntegrat
     assert.deepEqual(titles((await browse(`view=decided_now&q=${tag}`)).view), [`New ${tag}`]);
     assert.deepEqual(titles((await browse(`view=replaced&q=${tag}`)).view), [`Old ${tag}`]);
     assert.deepEqual(titles((await browse(`view=waiting&q=${tag}`)).view), [`Wait ${tag}`]);
+
+    // Decision 30 (2026-12-15), "N decided" on a file's row: the decisions that count now resting on it. The replaced
+    // one and the one waiting for review do not count; a second passage of the same decision counts it once.
+    const decided = (await browse(`q=${tag}`)).view;
+    const decidedOf = (s: SourceView) => decided.items.find(i => i.source.id === s.id)!.source.decidedCount;
+    assert.equal(decidedOf(newS), 1);
+    assert.equal(decidedOf(oldS), 0, 'replaced');
+    assert.equal(decidedOf(waitS), 0, 'waiting for review');
+    const bothText = `Both ${tag}\nWe use the yellow bucket.\nThe yellow one is the big one.\n`;
+    const bothS = await newSource(`Both ${tag}`, bothText);
+    const twice = await owner.post('/v1/records', {
+      kind: 'decision', title: 'We use the yellow bucket.', statementMode: 'quoted', statedRole: 'owner',
+      evidence: [{ sourceId: bothS.id, ...span(bothText, 'We use the yellow bucket.') }, { sourceId: bothS.id, ...span(bothText, 'The yellow one is the big one.'), role: 'supporting' }],
+    });
+    assert.equal(twice.status, 201, JSON.stringify(twice.body));
+    assert.equal((await owner.post(`/v1/records/${RecordDetail.parse(twice.body).id}/confirm`, {})).status, 200);
+    const again = await owner.get(`/v1/sources/${bothS.id}`);
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(SourceView.parse(again.body).decidedCount, 1, 'one decision, two passages: counted once');
   });
 
   test('browsing by archived or not (ADR-0023 §5): Active, Archived and All in every place and saved view, with totals; left out is All, as before', async () => {
@@ -315,6 +334,10 @@ describe('files and folders (integration, fresh database)', { skip: skipIntegrat
     assert.equal(archived.total, 2);
     assert.ok(archived.items.every(i => i.source.archivedAt !== null));
     assert.equal(active.total + archived.total, leftOut.total, 'Active and Archived split All');
+    // Decision 30 (2026-12-15), "All N" on the chips: the same split whatever the filter asked.
+    for (const b of [leftOut, active, archived]) assert.deepEqual(b.byArchived, { active: 2, archived: 2 });
+    assert.deepEqual((await browse(`folderId=${f.id}&archived=active`)).view.byArchived, { active: 1, archived: 1 });
+    assert.deepEqual((await browse(`view=unfiled&q=${tag}&archived=active`)).view.byArchived, { active: 0, archived: 1 });
 
     // Every place: a folder, the top of a project.
     assert.deepEqual(titles((await browse(`folderId=${f.id}&archived=active`)).view), [`Boxed ${tag}`]);
@@ -350,6 +373,8 @@ describe('files and folders (integration, fresh database)', { skip: skipIntegrat
     const aiActive = await browse(`${everything}&archived=active`, { [AI_CONTEXT_HEADER]: '1' });
     assert.deepEqual(titles(aiActive.view), [`Boxed ${tag}`, `In use ${tag}`]);
     assert.equal(aiActive.headers.get(WITHHELD_HEADER), '0');
+    // In AI context the split leaves the never-send source out too, as `total` does.
+    assert.deepEqual(aiActive.view.byArchived, { active: 2, archived: 1 });
 
     // Unarchiving brings it back among the active ones; any other value is refused.
     assert.equal((await owner.patch(`/v1/sources/${putAway.id}`, { archived: false })).status, 200);

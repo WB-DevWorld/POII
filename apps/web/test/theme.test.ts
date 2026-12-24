@@ -32,7 +32,7 @@ test('<html> carries data-theme only for a chosen theme, and the browser is told
 test('each choice has one label and a meaning, and docs/glossary.md lists them with their codes', () => {
   assert.equal(themeTitle, 'Theme');
   assert.deepEqual(Object.keys(themeChoiceTerms), [...themeChoices]);
-  assert.deepEqual(Object.values(themeChoiceTerms).map(term => term.label), ['Device', 'Light', 'Dark']);
+  assert.deepEqual(Object.values(themeChoiceTerms).map(term => term.label), ['As the device', 'Light', 'Dark']);
   const doc = readFileSync(join(webDir, '..', '..', 'docs', 'glossary.md'), 'utf8');
   assert.match(doc, /^### Theme$/m);
   for (const [code, term] of Object.entries(themeChoiceTerms)) {

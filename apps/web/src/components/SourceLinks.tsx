@@ -89,7 +89,7 @@ function LinkItem({ link, sourceId, testId, children }: { link: LinkView; source
     <li className={s.item} data-testid={testId} data-kind={link.kind} data-state={link.state} data-direction={r.outgoing ? 'from' : 'to'}>
       <p className={s.phrase} data-testid="link-phrase" data-code={link.kind} title={codeTitle(linkKindTerms, link.kind)}>
         {r.before}
-        <a href={`/sources/${encodeURIComponent(r.other.id)}`}>{r.other.title || 'Untitled source'}</a>
+        <a href={`/sources/${encodeURIComponent(r.other.id)}/read`}>{r.other.title || 'Untitled source'}</a>
         {r.after}
       </p>
       <p className={`hint ${s.meta}`}>
@@ -245,7 +245,7 @@ export async function SourceLinks({
           {chosen?.ok ? (
             <>
               <p className={s.chosen} data-testid="link-chosen">
-                Linking this source with <a href={`/sources/${encodeURIComponent(chosen.data.id)}`}>{chosen.data.title}</a>.{' '}
+                Linking this source with <a href={`/sources/${encodeURIComponent(chosen.data.id)}/read`}>{chosen.data.title}</a>.{' '}
                 <a href={href({ linkq: q || undefined }, 'add-link')}>Choose another source</a>
               </p>
               <ActionForm action={addLinkAction} aria-label="Add a link" testId="add-link-form">
@@ -286,7 +286,8 @@ export async function SourceLinks({
                   <ProblemNotice problem={chosen.problem} title="The source to link with could not be loaded." />
                 )
               ) : null}
-              <form method="get" action={`/sources/${encodeURIComponent(sourceId)}#add-link`} role="search" aria-label="Find the other source" data-testid="link-search">
+              <form method="get" action={`/sources/${encodeURIComponent(sourceId)}/read#add-link`} role="search" aria-label="Find the other source" data-testid="link-search">
+                <input type="hidden" name="panel" value="details" />
                 {place.revision ? <input type="hidden" name="revision" value={place.revision} /> : null}
                 {place.addTo ? <input type="hidden" name="addTo" value={place.addTo} /> : null}
                 <label htmlFor="link-q">Find the other source by words from its title or its text</label>

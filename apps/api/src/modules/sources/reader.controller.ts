@@ -10,7 +10,7 @@ import {
   AI_CONTEXT_HEADER, BrowseQuery, ChangesQuery, LINK_FIND_TITLES, ListAssignmentsQuery, ListSourcesQuery, ListLabelsQuery, ListLinksQuery, ListRecordsQuery, ListSuggestionsQuery, ReaderQuery,
   RecognitionQuery,
   REPLACE_FOUND, REPLACE_SHOWN, SearchQuery,
-  type CurrentDecision, type PartProblem, type ReaderContextResponse, type RecordDetail, type RecordSummary, type ReplacedByEntry, type SourceFiling,
+  type CurrentDecision, type PartProblem, type ReaderContextResponse, type RecordDetail, type RecordSummary, type ReplacedByEntry, type SourceDetail, type SourceFiling,
 } from '@poii/contracts';
 import { and, eq, inArray } from 'drizzle-orm';
 import { aiContextRequested, aiNotAllowed } from '../../ai/disclosure.js';
@@ -174,10 +174,25 @@ export class ReaderController {
       found,
       addTo,
       details: source && quoting && confirmed && everyone
-        ? { source, quoting, replaceable: confirmed.filter(r => !r.supersededByRecordId).map(r => ({ id: r.id, title: r.title, kind: r.kind })), actors: everyone }
+        ? {
+          ...detailsSource(source, q),
+          quoting,
+          replaceable: confirmed.filter(r => !r.supersededByRecordId).map(r => ({ id: r.id, title: r.title, kind: r.kind })),
+          actors: everyone,
+        }
         : null,
       linkFind: byTitle && byText ? { byTitle, byText } : null,
       linkTo,
     };
   }
+}
+
+/**
+ * Details' source: without the newest version's text when the Reader asked so (`text=0`) and that is the version it
+ * reads, since it has the text already (`GET /v1/sources/:id/reading`). Otherwise the text came twice on a page and a
+ * dense source's Details went over the owner's 150 KB.
+ */
+export function detailsSource(source: SourceDetail, q: Pick<ReaderQuery, 'text' | 'revisionId'>): { source: SourceDetail; textLeftOut: boolean } {
+  const leave = q.text === '0' && (!q.revisionId || q.revisionId === source.currentRevision.id);
+  return leave ? { source: { ...source, currentRevision: { ...source.currentRevision, contentText: '' } }, textLeftOut: true } : { source, textLeftOut: false };
 }

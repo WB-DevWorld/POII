@@ -177,7 +177,7 @@ test('a run as people read it, and the run each suggestion came from, through th
 });
 
 test('a decision goes back only to a POII page it can rebuild, with a fixed notice and a safe #part', () => {
-  assert.equal(suggestionsReturn(`/sources/${S}`), `/sources/${S}`);
+  assert.equal(suggestionsReturn(`/sources/${S}`), `/sources/${S}/read?panel=details&fold=labels`);
   assert.equal(suggestionsReturn(`/sources/${S.toUpperCase()}/read?review=${B}&revision=${R}&mark=x`), `/sources/${S}/read?revision=${R}&review=${B}`);
   assert.equal(suggestionsReturn(`/labels/${L}`), `/labels/${L}`);
   assert.equal(suggestionsReturn('/labels?q=x'), '/labels');
@@ -191,7 +191,7 @@ test('a decision goes back only to a POII page it can rebuild, with a fixed noti
   ]) {
     assert.equal(suggestionsReturn(bad), undefined, bad);
   }
-  assert.equal(withNotice(`/sources/${S}`, 'suggestion-confirmed', 'labels'), `/sources/${S}?notice=suggestion-confirmed#labels`);
+  assert.equal(withNotice(`/sources/${S}/read?panel=details&fold=labels`, 'suggestion-confirmed', 'labels'), `/sources/${S}/read?panel=details&fold=labels&notice=suggestion-confirmed#labels`);
   assert.equal(withNotice(`/suggestions?source=${S}`, 'suggestions-rejected', 'list'), `/suggestions?source=${S}&notice=suggestions-rejected#list`);
   assert.equal(withNotice('/labels', 'suggestions-confirmed', 'javascript:x'), '/labels?notice=suggestions-confirmed');
   assert.equal(safeHash('details-suggested'), 'details-suggested');

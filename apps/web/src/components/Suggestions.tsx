@@ -133,7 +133,7 @@ function Where({ v, source, recordTitles }: { v: SuggestionView; source?: Props[
   }
   const here = !!source && v.source?.id === source.id;
   if (v.kind === 'filing' && here) return null; // the whole source, which the page is about
-  const title = v.source ? <a href={`/sources/${v.source.id}`}>{v.source.title || 'A source'}</a> : 'a source that is gone';
+  const title = v.source ? <a href={`/sources/${v.source.id}/read`}>{v.source.title || 'A source'}</a> : 'a source that is gone';
   const passage = v.target === 'passage' && v.source && v.revisionId && v.startChar !== null && v.endChar !== null;
   if (!passage) return <p className={s.where}>{here ? 'On this source' : <>{v.kind === 'filing' ? 'For' : 'On'} {title}</>}</p>;
   const quoted = here && source.text && source.revisionId === v.revisionId ? ` “${excerpt(source.text, v.startChar!, v.endChar!, 80)}”` : '';

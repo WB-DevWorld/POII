@@ -27,6 +27,9 @@ async function openLinks(page: Page, sourceId: string) {
   await expect(page.getByTestId('source-links')).toBeVisible();
 }
 
+/** The fold "Already in POII", beside the links in the Reader's Details. */
+const openRecognition = (page: Page) => page.getByTestId('details-recognition-fold').locator('summary').first().click();
+
 const suggestion = (page: Page, title: string) => page.getByTestId('link-suggestion').filter({ hasText: title });
 const confirmedLink = (page: Page, title: string) => page.getByTestId('link').filter({ hasText: title });
 
@@ -42,8 +45,9 @@ test('recognition suggests "same as" for the same text after normalisation; one 
 
   // The second source: the same text elsewhere, and recognition's suggestions with its reason.
   await openLinks(page, second.id);
+  await openRecognition(page);
   const sameText = page.getByTestId('same-text');
-  await expect(sameText.getByRole('link', { name: first.title, exact: true })).toHaveAttribute('href', `/sources/${first.id}`);
+  await expect(sameText.getByRole('link', { name: first.title, exact: true })).toHaveAttribute('href', `/sources/${first.id}/read`);
   await expect(sameText.getByRole('link', { name: third.title, exact: true })).toBeVisible();
   await expect(page.getByTestId('link-suggestions').getByRole('heading')).toHaveText('Suggestions waiting · 2');
   const withFirst = suggestion(page, first.title);
@@ -56,7 +60,7 @@ test('recognition suggests "same as" for the same text after normalisation; one 
 
   // Confirm it: it counts at once, read the same way from both sources.
   await withFirst.getByRole('button', { name: 'Confirm', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/sources/${second.id}\\?linked=confirmed#links$`));
+  await expect(page).toHaveURL(new RegExp(`/sources/${second.id}/read\\?panel=details&fold=links&linked=confirmed#links$`));
   await expect(page.getByTestId('links-notice')).toContainText('Confirmed. The link counts now.');
   await expect(confirmedLink(page, first.title).getByTestId('link-phrase')).toHaveText(`Same as ${first.title}`);
   await expect(suggestion(page, first.title)).toHaveCount(0);
@@ -68,7 +72,7 @@ test('recognition suggests "same as" for the same text after normalisation; one 
   await openLinks(page, third.id);
   await expect(page.getByTestId('link-suggestion')).toHaveCount(2);
   await suggestion(page, first.title).getByRole('button', { name: 'Reject', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/sources/${third.id}\\?linked=rejected#links$`));
+  await expect(page).toHaveURL(new RegExp(`/sources/${third.id}/read\\?panel=details&fold=links&linked=rejected#links$`));
   await expect(page.getByTestId('links-notice')).toContainText('POII will not suggest this link again');
   await expect(page.getByTestId('link-suggestion')).toHaveCount(1);
   await expect(suggestion(page, second.title)).toHaveCount(1);
@@ -98,7 +102,7 @@ test.describe('without JavaScript', () => {
     const add = page.getByTestId('add-link');
     await add.getByLabel('Find the other source by words from its title or its text').fill(`hours 2025 ${runId}`);
     await add.getByRole('button', { name: 'Find', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`\\?linkq=hours\\+2025\\+${runId}#add-link$`));
+    await expect(page).toHaveURL(new RegExp(`\\?panel=details&linkq=hours\\+2025\\+${runId}#add-link$`));
     const candidate = add.getByTestId('link-candidate').filter({ hasText: older.title });
     await expect(candidate).toHaveCount(1);
     await candidate.getByRole('link', { name: `Choose ${older.title}` }).click();
@@ -109,7 +113,7 @@ test.describe('without JavaScript', () => {
     await add.getByLabel('How are they linked?').selectOption({ label: `This replaces “${older.title}”` });
     await add.getByLabel('Note (optional)').fill('The 2026 hours take over in March.');
     await add.getByRole('button', { name: 'Add link', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/sources/${newer.id}\\?linked=added#links$`));
+    await expect(page).toHaveURL(new RegExp(`/sources/${newer.id}/read\\?panel=details&fold=links&linked=added#links$`));
     await expect(page.getByTestId('links-notice')).toHaveText('Linked. Neither source changed.');
     const fromNewer = confirmedLink(page, older.title);
     await expect(fromNewer.getByTestId('link-phrase')).toHaveText(`This replaces ${older.title}`);
@@ -119,7 +123,8 @@ test.describe('without JavaScript', () => {
 
     // The older source reads it the other way round, and links back.
     await fromNewer.getByRole('link', { name: older.title, exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/sources/${older.id}$`));
+    await expect(page).toHaveURL(new RegExp(`/sources/${older.id}/read$`));
+    await openLinks(page, older.id);
     const fromOlder = confirmedLink(page, newer.title);
     await expect(fromOlder.getByTestId('link-phrase')).toHaveText(`${newer.title} replaces this`);
     await expect(fromOlder).toHaveAttribute('data-direction', 'to');
@@ -137,7 +142,7 @@ test.describe('without JavaScript', () => {
     // Removed from the older source, it is gone from both.
     await openLinks(page, older.id);
     await confirmedLink(page, newer.title).getByRole('button', { name: 'Remove link', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/sources/${older.id}\\?linked=removed#links$`));
+    await expect(page).toHaveURL(new RegExp(`/sources/${older.id}/read\\?panel=details&fold=links&linked=removed#links$`));
     await expect(page.getByTestId('links-notice')).toHaveText('Link removed. Neither source changed.');
     await expect(page.getByTestId('link')).toHaveCount(0);
     await openLinks(page, newer.id);
@@ -156,7 +161,7 @@ test('the share already in POII shows for a source that shares paragraphs with a
   const notes = await addSource(request, `Garden notes ${runId}`, doc(`Garden ${runId}`, [...shared, 'Tomatoes are staked once they reach a hand high.']));
   const plan = await addSource(request, `Garden plan ${runId}`, doc(`Plan ${runId}`, [...shared, 'Next year the herb bed moves next to the kitchen door.']));
 
-  await page.goto(`/sources/${plan.id}`);
+  await page.goto(`/sources/${plan.id}/read?panel=details&fold=recognition`);
   const recognition = page.getByTestId('recognition');
   await expect(recognition.getByRole('heading', { level: 2 })).toHaveText('Already in POII');
   await expect(recognition.getByTestId('overlap-share')).toHaveText(
@@ -164,7 +169,7 @@ test('the share already in POII shows for a source that shares paragraphs with a
   );
   const holders = recognition.getByTestId('overlap-sources');
   await expect(holders.getByRole('listitem')).toHaveCount(1);
-  await expect(holders.getByRole('link', { name: notes.title, exact: true })).toHaveAttribute('href', `/sources/${notes.id}`);
+  await expect(holders.getByRole('link', { name: notes.title, exact: true })).toHaveAttribute('href', `/sources/${notes.id}/read`);
   await expect(holders).toContainText('3 paragraphs and messages');
   // Not the same text, so nothing is suggested.
   await expect(recognition).toContainText('No other source holds this same text.');
@@ -176,7 +181,7 @@ test('the share already in POII shows for a source that shares paragraphs with a
   await expect(summary).toHaveText('75% already in POII');
   await summary.click();
   // It leads to the panel's Details, whose fold "Already in POII" the browser opens for the anchor.
-  await expect(page).toHaveURL(new RegExp(`/sources/${plan.id}/read\\?panel=details#recognition$`));
+  await expect(page).toHaveURL(new RegExp(`/sources/${plan.id}/read\\?panel=details&fold=recognition#recognition$`));
   await expect(page.getByTestId('overlap-share')).toContainText('75%');
 });
 
@@ -189,6 +194,7 @@ test('the same source is found by its cleaned link, with what matched, and sugge
   });
 
   await openLinks(page, again.id);
+  await openRecognition(page);
   const recognition = page.getByTestId('recognition');
   const sameSource = recognition.getByTestId('same-source');
   await expect(sameSource.getByRole('link', { name: report.title, exact: true })).toBeVisible();

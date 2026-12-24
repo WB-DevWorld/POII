@@ -3,6 +3,7 @@ import { reviewedAction } from '@/app/imports/library/actions';
 import { decideSuggestionsAction } from '@/app/suggestions/actions';
 import { apiTry } from '@/lib/api';
 import { plural } from '@/lib/labelling';
+import { readerFoldHref } from '@/lib/folds';
 import { decisionRef } from '@/lib/suggestions';
 import { ActionForm, SubmitButton } from './ActionForm';
 import { SuggestionList } from './Suggestions';
@@ -87,7 +88,7 @@ export async function ReviewBar({ batchId, sourceId, suggestions }: { batchId: s
           />
           {suggestions.total > LISTED ? (
             <p className={s.more}>
-              <a href={`/sources/${sourceId}#suggested`}>All {suggestions.total} on the source’s page</a>
+              <a href={readerFoldHref(sourceId, 'labels', {}, 'suggested')}>All {suggestions.total} on the source’s page</a>
             </p>
           ) : null}
         </details>

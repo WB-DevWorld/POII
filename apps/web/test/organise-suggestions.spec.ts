@@ -378,7 +378,7 @@ test.describe('without JavaScript', () => {
 
   test('a source’s page: Confirm and Reject work without JavaScript', async ({ page }) => {
     const d = await seed('three');
-    await page.goto(`/sources/${d.sourceId}`);
+    await page.goto(`/sources/${d.sourceId}/read?panel=details&fold=labels`);
     const items = page.getByTestId('source-suggestions').getByTestId('label-suggestion');
     await one(items, d.billing.name).getByRole('button', { name: /^Confirm/ }).click();
     await expect(page).toHaveURL(/notice=suggestion-confirmed#labels$/);
@@ -460,7 +460,7 @@ test('the reading view: the topic pane lists them from 1920 px, the header leads
   const link = page.getByTestId('reader-suggested');
   await expect(link).toHaveText('5 suggestions for labels and folders waiting');
   // The suggestions are in the Reader's own Details now (ADR-0023 §5), fold "Labels".
-  await expect(link).toHaveAttribute('href', `/sources/${d.sourceId}/read?panel=details#suggested`);
+  await expect(link).toHaveAttribute('href', `/sources/${d.sourceId}/read?panel=details&fold=labels#suggested`);
   await expect(page.getByTestId('reader-suggestions')).toBeHidden();
 
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -517,7 +517,7 @@ test('at 360 px the new screens fit: All suggestions, a source’s suggestions, 
     await expectTargets(page.getByTestId(scope), what);
   };
   await check(`/suggestions?source=${d.sourceId}`, 'All suggestions at 360 px', 'all-suggestions');
-  await check(`/sources/${d.sourceId}`, 'a source’s suggestions at 360 px', 'source-suggestions');
+  await check(`/sources/${d.sourceId}/read?panel=details&fold=labels`, 'a source’s suggestions at 360 px', 'source-suggestions');
   await check('/labels', 'new labels suggested at 360 px', 'new-labels');
   await check(`/files?item=${d.sourceId}`, 'an item’s suggestions at 360 px', 'details-suggestions');
 });

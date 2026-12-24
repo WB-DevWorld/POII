@@ -118,6 +118,12 @@ export const SourceView = z.object({
   recordCount: z.number().int().nonnegative(),
   /** ADR-0015 §3: records citing this source that wait for review (candidates), for "how many suggestions wait". */
   candidateCount: z.number().int().nonnegative(),
+  /**
+   * Decision 30 of the owner (2026-12-15), "N decided" on a file's row: the current decisions resting on this source,
+   * that is decisions that count now by the rule of `GET /v1/decisions/current` (confirmed, with an approval, replaced
+   * by no confirmed record) with evidence quoting it. Each decision counts once, however many of its passages are here.
+   */
+  decidedCount: z.number().int().nonnegative(),
   /** True when this call found an identical source and returned it instead of creating one. */
   deduplicated: z.boolean().optional(),
   /**
@@ -2254,7 +2260,14 @@ export const BrowseQuery = z.object({
 export const BrowseResponse = z.object({
   /** `source.archivedAt` is null for a source in use, and the moment it was archived otherwise. */
   items: z.array(z.object({ source: SourceView, filing: SourceFiling })),
+  /** How many sources the query matches, `archived` included: "Showing all N" or "Showing 1-50 of N" under the list. */
   total: z.number().int(),
+  /**
+   * Decision 30 of the owner (2026-12-15), the counts on Active, Archived and All in Files and folders ("All N"): the
+   * sources of the same place, saved view, label and title filter, whatever `archived` asked, split by whether they
+   * are archived. `active + archived` is "All N". In AI context, like `total`, never-send sources are left out.
+   */
+  byArchived: z.object({ active: z.number().int().nonnegative(), archived: z.number().int().nonnegative() }),
 });
 export type BrowseResponse = z.infer<typeof BrowseResponse>;
 
@@ -4274,6 +4287,11 @@ export const ReaderQuery = z.strictObject({
   find: z.string().max(200).optional(),
   addTo: Id.optional(),
   details: z.enum(['0', '1']).default('0'),
+  /**
+   * `0`: Details' source leaves out the newest version's text when that is the version read (`details.textLeftOut`),
+   * because the Reader has it from `GET /v1/sources/:id/reading` (owner's page budget: the text once a page).
+   */
+  text: z.enum(['0', '1']).default('1'),
   pictureShown: z.coerce.number().int().min(0).max(10).default(3),
   nearby: z.coerce.number().int().min(1).max(50).default(30),
   /** Details' "Link to another source": words to find one by (its title, and the text by search), or the one chosen. */
@@ -4325,6 +4343,8 @@ export const ReaderContextResponse = z.object({
     replaceable: z.array(z.object({ id: Id, title: z.string(), kind: RecordKind })),
     /** Everyone "Write a record" may name as having said it (`GET /v1/actors`). */
     actors: z.array(ActorView),
+    /** With `text=0` when the version read is the newest: `source.currentRevision.contentText` is empty; it is the reading's text. */
+    textLeftOut: z.boolean(),
   }).nullable(),
   /**
    * With `linkq`: the sources whose title holds its words (`GET /v1/sources?archived=all&title=`, LINK_FIND_TITLES) and

@@ -8,13 +8,15 @@ Personal/Organizational Intelligence Infrastructure: an owner-controlled record 
 
 Own the knowledge, rent the intelligence. AI providers are replaceable workers; POII keeps the record.
 
-- Start with [BUILD-BASELINE.md](BUILD-BASELINE.md): scope, journeys, data model, ports, acceptance and release policy.
+- **[PROJECT_KNOWLEDGE_INDEX.md](PROJECT_KNOWLEDGE_INDEX.md) leads to everything**: overview, architecture, guides, runbooks, decisions, risks and lessons.
+- Building POII? Start with [BUILD-BASELINE.md](BUILD-BASELINE.md): scope, journeys, data model, ports, acceptance and release policy.
 - Decisions are in [docs/adr/](docs/adr/). What is run and tested is in [CURRENT-WORK.md](CURRENT-WORK.md). What is deployed is in [LIVE-ENVIRONMENT-FACTS.md](LIVE-ENVIRONMENT-FACTS.md).
 - Agents read [AGENTS.md](AGENTS.md) first.
+- What we learned, what went wrong and what we would do differently is in [docs/lessons/](docs/lessons/README.md). It is written for the owner's other projects too.
 
 ## Run locally
 
-Requirements: Node 24 LTS, pnpm 11, Docker.
+Requirements: Node 24 LTS, pnpm 11, Docker. More in the [development guide](docs/engineering/DEVELOPMENT.md); when it does not work, [troubleshooting](docs/engineering/TROUBLESHOOTING.md).
 
 ```bash
 pnpm install --frozen-lockfile
@@ -28,6 +30,10 @@ pnpm dev
 Nothing reads `.env` by itself: `set -a; . ./.env; set +a` loads it into the terminal (bash, or Git Bash on Windows). Run that line again in every new terminal before `migrate`, `dev` or `start`; without it the API stops with `Missing DATABASE_URL`.
 
 The web app is on http://localhost:3000 and the API on http://localhost:3001. The default local identity adapter signs you in as the single owner; AI is off until providers are configured.
+
+## Security
+
+How to report a weakness: [SECURITY.md](SECURITY.md).
 
 ## Licence
 

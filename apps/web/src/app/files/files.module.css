@@ -321,6 +321,17 @@
   gap: var(--space-1);
 }
 
+/* How many files a choice shows here ("Active 12"), in a small pill inside the chip, as on the Records chips. */
+.count {
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--fg-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
 /* "This folder" or "This project": one menu that holds the place's tools, each a disclosure of its own. Open, it
    takes the whole width of the row, above the list. */
 .placeMenu {

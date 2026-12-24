@@ -63,6 +63,14 @@ function int(fd: FormData, name: string, label: string): number {
   return Number(raw);
 }
 
+/** One end of the quoted passage, as the selection (or a typed position) put it in the form. */
+function passageEnd(fd: FormData, name: 'startChar' | 'endChar'): number {
+  const raw = trimmed(fd, name);
+  if (!raw) throw new InputProblem('Select the passage in the text, then press “Use current selection”.');
+  if (!/^\d+$/.test(raw)) throw new InputProblem('The position of a passage is a whole number.');
+  return Number(raw);
+}
+
 /**
  * The file chosen in a form, as text. A file that is not text saved as UTF-8 (a PDF, an office file, a picture, text
  * in another encoding) or that is empty is refused here, before anything is saved: the `accept` list on the file
@@ -252,8 +260,8 @@ export async function addRevisionAction(_state: ActionState, fd: FormData): Prom
   } catch (error) {
     return failure(error);
   }
-  // From the Reader's "Details" (readPanel): back there, at the new version; else the details page.
-  redirect(readingReturn(fd, 'revision') ?? `/sources/${id}?notice=revision`);
+  // Back to the Reader's "Details" (readPanel), at the new version.
+  redirect(readingReturn(fd, 'revision') ?? `/sources/${id}/read?panel=details&notice=revision`);
 }
 
 export async function updateSourceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -267,7 +275,7 @@ export async function updateSourceAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect(readingReturn(fd, 'updated') ?? `/sources/${id}?notice=updated`);
+  redirect(readingReturn(fd, 'updated') ?? `/sources/${id}/read?panel=details&notice=updated`);
 }
 
 export async function deleteSourceAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -303,9 +311,9 @@ function evidenceFrom(fd: FormData): EvidenceInput[] {
   // A span picked on the source page (or typed in).
   const sourceId = trimmed(fd, 'sourceId');
   if (sourceId && (trimmed(fd, 'startChar') || trimmed(fd, 'endChar'))) {
-    const startChar = int(fd, 'startChar', 'Start offset');
-    const endChar = int(fd, 'endChar', 'End offset');
-    if (endChar <= startChar) throw new InputProblem('Select a span first: the end offset must be after the start offset.');
+    const startChar = passageEnd(fd, 'startChar');
+    const endChar = passageEnd(fd, 'endChar');
+    if (endChar <= startChar) throw new InputProblem('Select a passage first: its end must come after its start.');
     const revisionId = trimmed(fd, 'revisionId');
     evidence.push({
       sourceId,
@@ -315,7 +323,7 @@ function evidenceFrom(fd: FormData): EvidenceInput[] {
       role: trimmed(fd, 'evidenceRole') === 'supporting' ? 'supporting' : 'primary',
     });
   }
-  if (!evidence.length) throw new InputProblem('A record needs at least one cited source span.');
+  if (!evidence.length) throw new InputProblem('Select the passage the record rests on, then press “Use current selection”.');
   return evidence;
 }
 
@@ -386,8 +394,8 @@ export async function markPassageAction(_state: ActionState, fd: FormData): Prom
     const sourceId = trimmed(fd, 'sourceId');
     const revisionId = trimmed(fd, 'revisionId');
     if (!sourceId || !UUID.test(sourceId) || !revisionId || !UUID.test(revisionId)) throw new InputProblem('The passage no longer points at a source; select it again.');
-    const startChar = int(fd, 'startChar', 'Start offset');
-    const endChar = int(fd, 'endChar', 'End offset');
+    const startChar = passageEnd(fd, 'startChar');
+    const endChar = passageEnd(fd, 'endChar');
     if (endChar <= startChar) throw new InputProblem('Select a passage first.');
     const title = trimmed(fd, 'title');
     if (!title) throw new InputProblem('Give it a short title.');
@@ -471,9 +479,9 @@ export async function addEvidenceAction(_state: ActionState, fd: FormData): Prom
           : 'Open the source from the record ("Cite another passage") and try again.',
       );
     }
-    const startChar = int(fd, 'startChar', 'Start offset');
-    const endChar = int(fd, 'endChar', 'End offset');
-    if (endChar <= startChar) throw new InputProblem('Select a passage first: the end offset must be after the start offset.');
+    const startChar = passageEnd(fd, 'startChar');
+    const endChar = passageEnd(fd, 'endChar');
+    if (endChar <= startChar) throw new InputProblem('Select a passage first: its end must come after its start.');
     const revisionId = trimmed(fd, 'revisionId');
     const evidence: EvidenceInput = {
       sourceId,

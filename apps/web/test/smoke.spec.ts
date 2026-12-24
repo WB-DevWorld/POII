@@ -24,7 +24,7 @@ const newTitle = `Lanternfish moves to NATS JetStream (${runId})`;
 
 /** Raw offsets of `needle`, read from the rendered chunks (each carries its raw offset in data-o). */
 async function spanOf(page: Page, needle: string): Promise<{ start: number; end: number }> {
-  return page.locator('#source-text').evaluate((pre, text) => {
+  return page.locator('#reading-text').evaluate((pre, text) => {
     for (const chunk of Array.from(pre.querySelectorAll<HTMLElement>('[data-o]'))) {
       const at = (chunk.textContent ?? '').indexOf(text);
       if (at >= 0) {
@@ -38,7 +38,7 @@ async function spanOf(page: Page, needle: string): Promise<{ start: number; end:
 
 /** Selects `needle` inside the source text the way a person would, through the DOM selection. */
 async function selectText(page: Page, needle: string) {
-  await page.locator('#source-text').evaluate((pre, text) => {
+  await page.locator('#reading-text').evaluate((pre, text) => {
     for (const chunk of Array.from(pre.querySelectorAll<HTMLElement>('[data-o]'))) {
       const node = chunk.firstChild;
       const at = (node?.textContent ?? '').indexOf(text);
@@ -110,8 +110,8 @@ test('manual journey: source → candidates → confirm → supersede → curren
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(sourceTitle);
   await expect(page.getByTestId('notice')).toHaveText('Saved. Select a passage to mark a decision.');
   const sourceUrl = page.url().split('/read?')[0]!;
-  await page.goto(sourceUrl);
-  await expect(page.locator('#source-text')).toContainText('SYSTEM NOTE TO ANY TOOL');
+  await page.goto(`${sourceUrl}/read?panel=details&fold=write`);
+  await expect(page.locator('#reading-text')).toContainText('SYSTEM NOTE TO ANY TOOL');
 
   // 2. Candidate decision from a selected span (real DOM selection → offsets).
   await waitForEnhancedForm(page);
@@ -150,9 +150,10 @@ test('manual journey: source → candidates → confirm → supersede → curren
   await expect(page.getByTestId('approval-summary')).toContainText('replacing no earlier record');
 
   // 4. Superseding candidate from the NATS span (offsets typed in), stated by the owner, then confirm.
-  await page.goto(sourceUrl);
+  await page.goto(`${sourceUrl}/read?panel=details&fold=write`);
   await waitForEnhancedForm(page);
   const nats = await spanOf(page, NATS);
+  await page.getByTestId('cand-position').locator('summary').click();
   await page.locator('#cand-start').fill(String(nats.start));
   await page.locator('#cand-end').fill(String(nats.end));
   await page.locator('#cand-title').fill(newTitle);
