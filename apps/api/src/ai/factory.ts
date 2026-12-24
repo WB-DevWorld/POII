@@ -52,7 +52,8 @@ export function providerStatuses(settings: Settings, now: Date = new Date()): Ai
       // `perRequestMaxUsd` is finding decisions', as before.
       const writes = (task: AiTask) => (task === 'ask' ? ASK_MAY_WRITE_CACHE : ONE_SHOT_WRITES_CACHE[provider]);
       const perTask = (task: AiTask) => (price ? microToUsd(perRequestMaxMicro(price, settings.ai, writes(task), task)) : null);
-      const perRequestMaxUsdByTask = Object.fromEntries(aiTasks.map(task => [task, perTask(task)])) as Record<AiTask, number | null>;
+      // "Work with a model" (ADR-0024 §4) is bounded per round and by the chat's turn limit, not per request: no figure here.
+      const perRequestMaxUsdByTask = { ...Object.fromEntries(aiTasks.map(task => [task, perTask(task)])), work: null } as Record<AiTask | 'work', number | null>;
       return {
         tier, model, available: reason === null, reason, pricing: price ? pricingView(price) : null,
         perRequestMaxUsd: perRequestMaxUsdByTask.find_decisions, perRequestMaxUsdByTask,
