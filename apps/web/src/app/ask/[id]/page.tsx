@@ -100,14 +100,17 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </section>
     );
   }
-  // The page's own reads at once with what asking with AI needs (lib/ai-setup.ts; owner's page budget: two rounds).
-  const [detail, reading, me, person, frame, setup] = await Promise.all([
+  // The page's own reads at once with what asking with AI needs, and with how the readings the address names (`reading`,
+  // after a send that waited for attached files) ended: one list of the newest such jobs, however many it names.
+  const readingAsked = readingParam(first(sp.reading));
+  const [detail, reading, me, person, frame, setup, readingJobs] = await Promise.all([
     apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: CHAT_PAGE_TURNS })}`),
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
     meTry(),
     offlinePerson(),
     frameCall(),
     aiSetup(),
+    readingAsked.length ? apiTry<JobView[]>(`/v1/jobs${query({ kind: CHAT_ATTACH_FILE_JOB, limit: 50 })}`) : null,
   ]);
 
   if (!detail.ok) {
@@ -174,6 +177,12 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const focus = evidenceView === 'where' ? (places[(citeParam(first(sp.cite)) ?? 1) - 1] ?? places[0]) : undefined;
   const focusPassage = focus && focus.href && !focus.recordId && focus.sourceId && focus.revisionId ? focus : undefined;
   const focusIsChat = !!focusPassage && view !== null && focusPassage.sourceId === chat.id && focusPassage.revisionId === view.revision.id;
+
+  // ADR-0024 §6 with ADR-0025 (the owner's decision of 2026-12-14): files of the newest question still being read, and
+  // how the readings the address names (`reading`, after a send that waited) ended when they attached nothing.
+  const attaching = mine ? work?.attaching ?? [] : [];
+  const readingIds = mine ? readingAsked : [];
+  const endedIds = new Set(readingIds.filter(jobId => !attaching.some(a => a.jobId === jobId)));
 
   const status = ai ? setup.status : null;
   const consents = ai ? setup.consents : null;
@@ -323,14 +332,9 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   // in or to see again: an approval to give, a send that failed, or a way the address asked for.
   const howOpen = checked === 'approve' || !!failed || !!first(sp.how);
 
-  // ADR-0024 §6 with ADR-0025 (the owner's decision of 2026-12-14): files of the newest question still being read, and
-  // how the readings the address names (`reading`, after a send that waited) ended when they attached nothing.
-  const attaching = mine ? work?.attaching ?? [] : [];
-  const readingIds = mine ? readingParam(first(sp.reading)) : [];
-  const readingEnded = (await Promise.all(readingIds.filter(id => !attaching.some(a => a.jobId === id))
-    .map(id => apiTry<JobView>(`/v1/jobs/${encodeURIComponent(id)}`))))
-    .flatMap(r => (r.ok && r.data.kind === CHAT_ATTACH_FILE_JOB && (r.data.status === 'failed' || r.data.status === 'cancelled')
-      ? [{ jobId: r.data.id, code: attachmentFailureCode(r.data.error?.code) }] : []));
+  const readingEnded = (readingJobs?.ok ? readingJobs.data : [])
+    .filter(job => endedIds.has(job.id) && (job.status === 'failed' || job.status === 'cancelled'))
+    .map(job => ({ jobId: job.id, code: attachmentFailureCode(job.error?.code) }));
   const readingFor = (turn: ChatTurnView) => {
     if (!mine || turn !== newest) return null;
     const pending = attaching.filter(a => a.turnNo === turn.turnNo).map(a => a.jobId);

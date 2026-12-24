@@ -54,6 +54,8 @@ test('every page of Work with a model renders within its API budget, with one pr
     await call('POST', `/v1/chats/${held}/turns/1/send`, { previewId: preview.previewId });
     await settled(held, 'to_check');
     const unsent = await newChat();
+    // The ids of two readings that ended, as a send that waited for attached files names them.
+    const readings = ['1', '2'].map(n => `0190a000-0000-7000-8000-00000000000${n}`).join(',');
 
     const pages: Array<[name: string, path: string]> = [
       ['A new chat', '/ask?mode=model'],
@@ -62,6 +64,7 @@ test('every page of Work with a model renders within its API budget, with one pr
       ['A chat, answered', `/ask/${answered}`],
       ['A chat, what was sent beside it', `/ask/${answered}?evidence=sent&turn=1`],
       ['A chat, its question waiting for the check', `/ask/${held}`],
+      ['A chat, files read before sending', `/ask/${unsent}?reading=${readings}`],
       ['What the model may read', `/ask/${answered}/scope`],
       ['Check before it is sent', `/ask/${unsent}/turns/1/preview`],
       ['What the model asks to read', `/ask/${held}/turns/1/rounds/1`],
