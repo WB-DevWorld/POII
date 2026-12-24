@@ -161,6 +161,7 @@ test('2.2.1: nothing on a timer hides content or ends a session', () => {
     'app/backup/files/[id]/route.ts',
     'app/labels/topics.ttl/route.ts',
     'app/offline/DraftForm.tsx',
+    'app/settings/audit/export/route.ts',
     'app/sources/[id]/original/route.ts',
     'components/ExportUploader.tsx',
     'components/FileSendField.tsx',

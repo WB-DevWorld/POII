@@ -308,3 +308,19 @@ export function metricsTokenSetting(env: NodeJS.ProcessEnv): string | null {
   return value;
 }
 // end ADR-0015 §8 metrics --------------------------------------------------------------------------
+
+// ADR-0027 §2: a feature beyond release one ---------------------------------------------------------
+/** Off while the setting is unset, empty or `false`; on for `true`; anything else stops the start. */
+function featureSetting(env: NodeJS.ProcessEnv, name: string): boolean {
+  const value = env[name] ?? '';
+  if (value === '' || value === 'false') return false;
+  if (value === 'true') return true;
+  throw new Error(`${name} must be true or false`);
+}
+
+// ADR-0016 §4 audit log ----------------------------------------------------------------------------
+/** `Settings.auditLog`: whether the audit log can be read and exported (POII_AUDIT_LOG_ENABLED=true). Off: 404. */
+export function auditLogSetting(env: NodeJS.ProcessEnv): boolean {
+  return featureSetting(env, 'POII_AUDIT_LOG_ENABLED');
+}
+// end ADR-0016 §4 audit log ------------------------------------------------------------------------

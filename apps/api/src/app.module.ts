@@ -127,6 +127,9 @@ import { CaptureService } from './modules/connector/capture.service.js';
 import { CaptureSettler } from './modules/connector/capture-settler.js';
 import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
 import { ChatsService } from './modules/chats/chats.service.js';
+// ADR-0016 §4 audit log: only while POII_AUDIT_LOG_ENABLED=true; otherwise its routes do not exist (404).
+import { AuditController } from './modules/identity/audit-log.controller.js';
+import { AuditService } from './modules/identity/audit-log.service.js';
 
 // Checking records again (owner request 2026-12-23): only while POII_REVIEWS_ENABLED=true; otherwise its routes do not exist (404).
 import { ReviewsController } from './modules/reviews/reviews.controller.js';
@@ -197,6 +200,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(reviews ? [ReviewsController] : []), // checking records again
       ...(votes ? [VotesController] : []), // group proposals and votes
       ...(related ? [RelatedController] : []), // how records relate
+      ...(settings.auditLog ? [AuditController] : []), // ADR-0016 §4
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -239,6 +243,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(reviews ? [ReviewsService] : []), // checking records again
       ...(votes ? [VotesService] : []), // group proposals and votes
       ...(related ? [RelatedService] : []), // how records relate
+      ...(settings.auditLog ? [AuditService] : []), // ADR-0016 §4
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],

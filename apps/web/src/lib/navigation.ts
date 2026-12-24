@@ -146,6 +146,16 @@ export const peopleNav: NavItem = {
   needs: 'manage_people',
 };
 
+/** The audit log (ADR-0016 §4): `view_audit` (the owner), which /v1/me offers only while POII_AUDIT_LOG_ENABLED=true. */
+export const auditNav: NavItem = {
+  href: '/settings/audit',
+  label: 'Audit log',
+  short: 'Audit',
+  icon: 'clock',
+  current: section('/settings/audit'),
+  needs: 'view_audit',
+};
+
 /** Shared links (ADR-0016 slice 2): what is shared by link, and turning links off. Only who may share (the owner). */
 export const sharingNav: NavItem = {
   href: '/sharing',
