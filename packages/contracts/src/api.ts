@@ -3934,9 +3934,11 @@ const PriceVersion = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 // Ask POII, "Work with a model" (ADR-0024 §12), here so that the requests and views below can name its types.
 // The second mode of a chat: the model asks POII to read, inside the scope the person allowed, and every read is listed.
 // Its codes, limits and the requests that set a chat's scope, its own instructions and its attachments (ADR-0024 §15
-// PR 1; the API takes them from PR 2, with the mode, scope and turn limit of `POST /v1/chats`). The turn's rounds and
-// reads, the statements' basis and "What was sent" for this mode come with the PRs that build them (PRs 4 to 6), and so
-// do `GET /v1/chats/:id/turns/:n/reads` and `POST /v1/chats/:id/turns/:n/rounds/:r`.
+// PRs 1 and 2, with the mode, scope and turn limit of `POST /v1/chats`). The turn's rounds and reads, the statements'
+// basis and "What was sent" for this mode come with the PRs that build them (PRs 4 to 6), and so do
+// `GET /v1/chats/:id/turns/:n/reads` and `POST /v1/chats/:id/turns/:n/rounds/:r`. Until PR 4, a chat of this mode is
+// answered only without AI ("Find only, no AI"): its preview and a send with AI are `400 not_for_task` (`details.task`
+// `work`).
 
 /** ADR-0024 §3 (default, owner to confirm): the most files a `named` scope names, attachments not counted. */
 export const CHAT_SCOPE_MAX_FILES = 20;
@@ -4117,28 +4119,63 @@ export type ChatPinnedPassage = z.infer<typeof ChatPinnedPassage>;
  * `POST /v1/chats` (`propose`; `ai_execute` to answer with AI): starts a chat with its first message. Creates the source
  * (kind `chat`, unfiled) and its first revision, and saves turn 1 (`unsent`). `provider` and `tier` default to the
  * settings and the task's own tier when the caller may use AI; without AI the chat has neither.
+ *
+ * "From my records" (ADR-0020), as before: `mode` may be left out or be `records`.
  */
-export const CreateChatRequest = z.strictObject({
+export const CreateRecordsChatRequest = z.strictObject({
+  mode: z.literal('records').optional(),
   message: ChatMessageText,
   scope: ChatScope,
   pinned: ChatPinnedPassage.optional(),
   provider: AiProvider.optional(),
   tier: AiTier.optional(),
 });
+export type CreateRecordsChatRequest = z.infer<typeof CreateRecordsChatRequest>;
+/**
+ * ADR-0024 "Work with a model": `mode` `model`, fixed for the chat's life. `scope` is what the model may ask POII to read
+ * (its version 1; the default, owner to confirm, is `named` with nothing named: only what the person attaches);
+ * `turnLimitUsd` the most one turn may cost (default CHAT_WORK_TURN_LIMIT_USD); `instructions` "Your own instructions"
+ * (version 1, checked for never-send passages like the message: `409 instructions_never_send`). No `pinned`: a chat
+ * started from a file's Reader names that file in its scope. Sends nothing.
+ */
+export const CreateModelChatRequest = z.strictObject({
+  mode: z.literal('model'),
+  message: ChatMessageText,
+  scope: ChatModelScope,
+  turnLimitUsd: ChatTurnLimitUsd.optional(),
+  instructions: ChatInstructionsText.optional(),
+  provider: AiProvider.optional(),
+  tier: AiTier.optional(),
+});
+export type CreateModelChatRequest = z.infer<typeof CreateModelChatRequest>;
+/** Either mode. The API reads a body with `mode` `model` as CreateModelChatRequest and any other as CreateRecordsChatRequest. */
+export const CreateChatRequest = z.union([CreateRecordsChatRequest, CreateModelChatRequest]);
 export type CreateChatRequest = z.infer<typeof CreateChatRequest>;
 /** 201: ids and the state, never text. */
 export const ChatCreatedResponse = z.strictObject({ chatId: Id, turnNo: TurnNo, state: ChatTurnState });
 export type ChatCreatedResponse = z.infer<typeof ChatCreatedResponse>;
 
-/** `PATCH /v1/chats/:id` (the person who started it): at least one of them. Changing `provider` or `tier` asks again. */
+/**
+ * `PATCH /v1/chats/:id` (the person who started it): at least one of them. Changing `provider` or `tier` asks again.
+ * ADR-0024: `mode` never changes (another mode than the chat's is `409 chat_mode_fixed`; its own changes nothing);
+ * `turnLimitUsd` only in a chat of "Work with a model" (`409 chat_mode_fixed` otherwise); raising it asks again.
+ */
 export const UpdateChatRequest = z.strictObject({
   title: z.string().trim().min(1).max(500).optional(),
   provider: AiProvider.optional(),
   tier: AiTier.optional(),
-}).refine(body => body.title !== undefined || body.provider !== undefined || body.tier !== undefined, 'Nothing to change');
+  mode: ChatMode.optional(),
+  turnLimitUsd: ChatTurnLimitUsd.optional(),
+}).refine(body => body.title !== undefined || body.provider !== undefined || body.tier !== undefined || body.mode !== undefined
+  || body.turnLimitUsd !== undefined, 'Nothing to change');
 export type UpdateChatRequest = z.infer<typeof UpdateChatRequest>;
-/** The reply of `PATCH /v1/chats/:id`: no title, which can hold the words of the first message. */
-export const ChatUpdatedResponse = z.strictObject({ chatId: Id, provider: AiProvider.nullable(), tier: AiTier.nullable(), updatedAt: IsoTime });
+/**
+ * The reply of `PATCH /v1/chats/:id`: no title, which can hold the words of the first message. `turnLimitUsd` only for a
+ * chat of "Work with a model".
+ */
+export const ChatUpdatedResponse = z.strictObject({
+  chatId: Id, provider: AiProvider.nullable(), tier: AiTier.nullable(), updatedAt: IsoTime, turnLimitUsd: z.number().positive().optional(),
+});
 export type ChatUpdatedResponse = z.infer<typeof ChatUpdatedResponse>;
 
 /** `POST /v1/chats/:id/turns` (the person who started it): saves the next message as a new revision of the chat. */
@@ -4367,8 +4404,71 @@ export const ChatView = z.object({
    * a change of its never-send flag (which a rule or another person can make) does not move it. Absent otherwise.
    */
   lastUsedAt: IsoTime.optional(),
+  /** ADR-0024 §1: `records` ("From my records", every chat started before it) or `model` ("Work with a model"). */
+  mode: ChatMode,
+  /** ADR-0024 §4: the most one turn may cost, in USD; null in the first mode. */
+  turnLimitUsd: z.number().positive().nullable(),
 });
 export type ChatView = z.infer<typeof ChatView>;
+
+/**
+ * ADR-0024 §3: one thing a scope version names, read now: a source (a file named), the folder or project of the scope,
+ * or an earlier chat. `key` is the one POII issued for it in this chat. `title` is null once it is gone (`available`
+ * false) and, in AI context, for a source or chat that is never send to AI. `aiAllowed` false: it is never send to AI now,
+ * so no read of it is ever served (null for a folder or project, and once it is gone).
+ */
+export const ChatScopeItemView = z.object({
+  kind: z.enum(['source', 'folder', 'project', 'chat']),
+  id: Id,
+  key: ChatKeyText.nullable(),
+  title: z.string().nullable(),
+  available: z.boolean(),
+  aiAllowed: z.boolean().nullable(),
+});
+export type ChatScopeItemView = z.infer<typeof ChatScopeItemView>;
+/** ADR-0024 §3: the chat's scope in force (its newest version), as `PUT /v1/chats/:id/scope` takes it, with its items. */
+export const ChatScopeVersionView = z.object({
+  versionNo: ScopeVersionNo,
+  scopeSha256: Sha256Hex,
+  scope: ChatModelScope,
+  items: z.array(ChatScopeItemView),
+  setByActorId: Id,
+  setAt: IsoTime,
+});
+export type ChatScopeVersionView = z.infer<typeof ChatScopeVersionView>;
+/** ADR-0024 §10: "Your own instructions" in force (their newest version), the person's words. */
+export const ChatInstructionsView = z.object({
+  versionNo: z.number().int().min(1),
+  text: z.string().min(1).max(CHAT_INSTRUCTIONS_MAX_CHARS),
+  textSha256: Sha256Hex,
+  setAt: IsoTime,
+});
+export type ChatInstructionsView = z.infer<typeof ChatInstructionsView>;
+/**
+ * ADR-0024 §6: a file attached in the chat, the source it became, the turn it goes with and its key. `title` is read
+ * now: null once the source is deleted (`available` false) and, in AI context, while it is never send to AI.
+ */
+export const ChatAttachmentView = z.object({
+  turnNo: TurnNo,
+  sourceId: Id,
+  revisionId: Id,
+  key: ChatKeyText.nullable(),
+  title: z.string().nullable(),
+  available: z.boolean(),
+  aiAllowed: z.boolean().nullable(),
+  attachedByActorId: Id,
+  attachedAt: IsoTime,
+});
+export type ChatAttachmentView = z.infer<typeof ChatAttachmentView>;
+/** ADR-0024: what a chat of "Work with a model" holds besides its turns. Null in `ChatDetail` for a chat of the first mode. */
+export const ChatWorkView = z.object({
+  scope: ChatScopeVersionView,
+  /** Null when none are set (never, or cleared). */
+  instructions: ChatInstructionsView.nullable(),
+  /** Oldest first. */
+  attachments: z.array(ChatAttachmentView),
+});
+export type ChatWorkView = z.infer<typeof ChatWorkView>;
 /**
  * `GET /v1/chats` (`read`): `mine=1` for the caller's own chats. `order`: `started` (the default), newest started first,
  * as before; `last_used`, last used first (`lastUsedAt`), so a chat started long ago and continued today comes first
@@ -4407,6 +4507,8 @@ export const ChatDetail = ChatView.extend({
    * null for a workspace chat, when that source was deleted, and in AI context when it is never send to AI.
    */
   scopeSource: z.object({ id: Id, title: z.string(), aiAllowed: z.boolean() }).nullable(),
+  /** ADR-0024: the scope, "Your own instructions" and the attachments of a chat of "Work with a model"; null otherwise. */
+  work: ChatWorkView.nullable(),
 });
 export type ChatDetail = z.infer<typeof ChatDetail>;
 
