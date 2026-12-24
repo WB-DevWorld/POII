@@ -7,8 +7,11 @@
 //   ranges of the text, built on the server. Long files are read a reader's page at a time, by whole parts while they
 //   fit (lib/reading.ts weighs them), so the reading page keeps to its budget.
 // - Places (§3): where a passage of a file sits, in the words a citation uses ("page 4", "sheet Prices, B2:D9"). The
-//   API computes `locator.place` for evidence; `placeOf` works out the same place from the map, by the same rules, for
-//   a passage picked or opened in the Reader, which has no locator yet.
+//   API works out every place it stores or answers with (`locator.place` and the rest) in apps/api/src/domain/place.ts.
+//   The web app cannot import that file, so `placeOf` is a copy of its rules, for what the Reader shows with no place
+//   from the API: a passage picked or opened in the Reader, and a mark (ReadingMark carries no place). Both are checked
+//   against the places of fixtures/place-agreement.json (apps/web/test/file-parts.test.ts and the API's
+//   test/place-agreement.unit.test.ts), so the two cannot drift apart.
 //
 // Names and text in the map come from the file: data, never instructions. They are shown as text, never as HTML.
 import type { FilePartKind, FileReading, Place, ReadingBlock, ReadingLayout, ReadingPart, RevisionOriginal } from '@poii/contracts';
@@ -158,14 +161,15 @@ function cellAt(part: ReadingPart, text: string, offset: number): [number, numbe
 const CELL_RANGE = /^[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?$/;
 
 /**
- * ADR-0025 §3: the place of [start, end) in a file, from its map, by the rules the API stores on evidence with: the
+ * ADR-0025 §3: the place of [start, end) in a file, from its map, by the rules of the API's domain/place.ts: the
  * first and last page or slide the span touches (`notes` when it lies wholly in notes); on one sheet, the block of
  * cells from the cell under its first character to the cell under its last; in a file with no pages, sheets or slides
- * (Word), its paragraphs under the last heading at or before it. Null for a text source, a span outside every part,
- * and a span from one sheet into another. White space at the span's edges names no cell or paragraph of its own.
+ * (Word, with or without headings: a Word file with none has an empty map), its paragraphs under the last heading at or
+ * before it. Null for a text source (no map), a span outside every part, and a span from one sheet into another. White
+ * space at the span's edges names no cell or paragraph of its own.
  */
 export function placeOf(parts: readonly ReadingPart[] | null | undefined, text: string, start: number, end: number): Place | null {
-  if (!parts || !parts.length || !(end > start)) return null;
+  if (!parts || !(end > start)) return null;
   let place: Place | null = null;
   if (!parts.some(isBlock)) {
     const [s, e] = trimmed(text, start, end);
