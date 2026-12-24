@@ -9,7 +9,8 @@
 // email), a sign-in user exists for each person who accepted an invitation (modules/people). Such a user signs in as
 // its own person actor, only while that person's membership is active: a session is never created otherwise, and
 // common/membership.ts refuses every request of a removed member. Only the owner's user is ever re-attached after a
-// restore, and only it may connect AccessLobby.
+// restore, and only it may connect AccessLobby unless team sign-in is on (ADR-0016 Amendment 1, part C): then invited
+// people connect it too, or join with it, which makes a user without a password.
 // ADR-0015 §13: with POII_CONNECTOR_ENABLED=true, the oauth-provider plugin (modules/connector/connector-oauth.ts) makes
 // the same instance an OAuth 2.1 authorisation server for the connector; its authorize, token and revoke endpoints (and
 // register, with open registration) join the HTTP allowlist, and only they accept a Basic client authentication header.
@@ -20,26 +21,28 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api';
 import { toNodeHandler } from 'better-auth/node';
 import { username } from 'better-auth/plugins/username';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { Settings } from '../config.js';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '../auth/settings.js';
 import { AppError } from '../common/errors.js';
 import { notAMember } from '../common/membership.js';
 import { newId } from '../common/util.js';
 import type { Db } from '../db/client.js';
-import { actor, auditEvent, authAccount, authUser, betterAuthSchema, oauthAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
-import type { ActorRow, WorkspaceRow } from '../db/types.js';
+import { actor, auditEvent, authAccount, authUser, betterAuthSchema, identityLink, oauthAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
+import type { ActorRow, Exec, WorkspaceRow } from '../db/types.js';
 import type { IdentityPort, IdentityRequest, ResolvedIdentity } from '../ports/identity.js';
 import { assertNotCrossSite, clientAddress, header, originOf } from './identity-secrets.js';
 import { bootstrapOwnerWorkspace, isLoopbackUrl } from './local-owner.identity.js';
 // #17 AccessLobby OIDC
-import { ACCESSLOBBY_AUTH_PATHS, accessLobbyPlugin } from './accesslobby-oidc.auth-plugin.js';
+import { ACCESSLOBBY_AUTH_PATHS, accessLobbyPlugin, type AccessLobbyTeam } from './accesslobby-oidc.auth-plugin.js';
 import { AccessLobbyClient } from './accesslobby-oidc.identity.js';
 import { AccessLobbySessions } from './accesslobby-oidc.auth-sessions.js';
+// ADR-0016 Amendment 1, part C: joining with AccessLobby
+import { assertUsable, findInvitation, invitationDigest, joinByInvitation } from '../modules/people/join.js';
 // ADR-0015 §13 connector
 import { CLIENT_AUTHENTICATION_PATHS, connectorAuthPaths, connectorOAuthPlugin } from '../modules/connector/connector-oauth.js';
 
-type SignInSettings = Pick<Settings, 'ownerDisplayName' | 'webBaseUrl' | 'auth'> & Partial<Pick<Settings, 'accesslobby' | 'connector'>>; // #17, ADR-0015 §13
+type SignInSettings = Pick<Settings, 'ownerDisplayName' | 'webBaseUrl' | 'auth'> & Partial<Pick<Settings, 'accesslobby' | 'connector' | 'teamSignIn'>>; // #17, ADR-0015 §13
 type Owner = { actor: ActorRow; workspace: WorkspaceRow };
 type Log = (event: Record<string, unknown>) => void;
 type NodeMiddleware = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void;
@@ -90,13 +93,16 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
   log: Log;
   /** ADR-0012 Amendment 1: present when AccessLobby is configured. */
   accessLobbySessions: AccessLobbySessions | undefined;
+  hasPassword: (userId: string) => Promise<boolean>;
+  /** ADR-0016 Amendment 1, part C: undefined while team sign-in is off. */
+  accessLobbyTeam: AccessLobbyTeam | undefined;
 }) {
   const webOrigin = originOf(settings.webBaseUrl);
   // #17 AccessLobby OIDC: its plugin and HTTP paths only when POII_ACCESSLOBBY_ISSUER is configured.
   const accessLobby = hooks.accessLobbySessions
     ? accessLobbyPlugin({
       db, client: hooks.accessLobbySessions.client, sessions: hooks.accessLobbySessions,
-      audit: hooks.auditOwner, log: hooks.log, isOwnerUser: hooks.isOwnerUser,
+      audit: hooks.auditOwner, log: hooks.log, isOwnerUser: hooks.isOwnerUser, hasPassword: hooks.hasPassword, team: hooks.accessLobbyTeam,
     })
     : undefined;
   // ADR-0015 §13 connector: the authorisation server, only when POII_CONNECTOR_ENABLED=true.
@@ -256,6 +262,8 @@ export class BetterAuthIdentity implements IdentityPort {
       auditOwner: (action, details, userId) => this.auditOwner(action, details, userId), // #17
       log: this.log,
       accessLobbySessions: this.accessLobbySessions,
+      hasPassword: userId => this.hasPassword(userId),
+      accessLobbyTeam: settings.teamSignIn ? this.accessLobbyTeam() : undefined,
     });
   }
 
@@ -282,7 +290,8 @@ export class BetterAuthIdentity implements IdentityPort {
     assertNotCrossSite(request, this.trustedOrigins);
     // ADR-0012 Amendment 1: a session that came from AccessLobby is followed through its receipt (401 when it ended,
     // 503 during an AccessLobby outage past the grace, and for every write that cannot be rechecked).
-    await this.accessLobbySessions?.check(found.session.id, found.user.id, request.method);
+    await this.accessLobbySessions?.check(found.session.id, found.user.id, request.method,
+      this.settings.teamSignIn === true || found.user.email === SYNTHETIC_OWNER_EMAIL);
     const owner = await this.actorOf(found.user.id, found.user.actorId ?? null, found.user.email);
     return { ...owner, via: 'session' };
   }
@@ -362,6 +371,55 @@ export class BetterAuthIdentity implements IdentityPort {
       }
       throw error;
     }
+  }
+
+  /** Whether this sign-in user has a password (not when they joined with AccessLobby). */
+  private async hasPassword(userId: string): Promise<boolean> {
+    return (await this.db.orm.select({ id: authAccount.id }).from(authAccount)
+      .where(and(eq(authAccount.userId, userId), eq(authAccount.providerId, 'credential'), isNotNull(authAccount.password))).limit(1)).length > 0;
+  }
+
+  /** ADR-0016 Amendment 1, part C: what the AccessLobby plugin needs so that an invited person can join with it. */
+  private accessLobbyTeam(): AccessLobbyTeam {
+    /** Drops this AccessLobby identity's link to someone no longer in (removed, or gone in a restore); never the owner's. */
+    const release = async (exec: Exec, issuer: string, subject: string, personId: string): Promise<void> => {
+      const removed = exec.select({ id: authUser.id }).from(authUser)
+        .leftJoin(workspaceMember, eq(workspaceMember.actorId, authUser.actorId))
+        .where(and(ne(authUser.email, SYNTHETIC_OWNER_EMAIL), or(isNull(workspaceMember.id), isNotNull(workspaceMember.removedAt))));
+      await exec.delete(identityLink).where(and(
+        or(and(eq(identityLink.issuer, issuer), eq(identityLink.subject, subject)), eq(identityLink.personId, personId)),
+        inArray(identityLink.authUserId, removed),
+      ));
+    };
+    return {
+      checkInvitation: async secret => {
+        const digest = invitationDigest(secret);
+        assertUsable(await findInvitation(this.db.orm, digest));
+        return digest!;
+      },
+      releaseRemoved: (issuer, subject, personId) => release(this.db.orm, issuer, subject, personId),
+      join: async ({ invitation, displayName, issuer, subject, personId }) => {
+        const email = syntheticMemberEmail(newId());
+        const context = await this.auth.$context;
+        // Better Auth creates the user, as for a password sign-up, but with no login and no credential account.
+        const user = await invitedSignUp.run({ email }, () => context.internalAdapter.createUser({ name: displayName, email, emailVerified: false }, { method: 'sso-oidc', sso: { providerId: 'accesslobby' } }));
+        try {
+          return await this.db.orm.transaction(async tx => {
+            await release(tx, issuer, subject, personId);
+            const { ctx } = await joinByInvitation(tx, { digest: invitation, userId: user.id, displayName });
+            // The unique indexes decide, so an account that is already someone's here cannot join a second time.
+            await tx.insert(identityLink).values({ id: newId(), issuer, subject, personId, authUserId: user.id, actorId: ctx.actor.id });
+            return { userId: user.id };
+          });
+        } catch (error) {
+          await this.discardUser(user.id).catch(() => undefined);
+          const cause = (error as { cause?: { code?: string; constraint?: string } }).cause ?? (error as { code?: string; constraint?: string });
+          if (cause.code === '23505' && cause.constraint === 'identity_link_issuer_subject_unique') return { refused: 'IDENTITY_ALREADY_LINKED' };
+          if (cause.code === '23505' && cause.constraint === 'identity_link_person_unique') return { refused: 'PERSON_ALREADY_LINKED' };
+          throw error;
+        }
+      },
+    };
   }
 
   /**

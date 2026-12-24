@@ -70,7 +70,7 @@ describe('AccessLobby OIDC with explicit linking (integration; AccessLobby MOCKE
   test('status is public; the authorization request is code + PKCE S256 with state, nonce, scope openid email and the exact redirect URI', async () => {
     const status = await session(api.base).get('/v1/auth/accesslobby/status');
     assert.equal(status.status, 200);
-    assert.deepEqual(status.body, { enabled: true, signedIn: false, link: null, sessionVia: null, verifyEmailUrl: null });
+    assert.deepEqual(status.body, { enabled: true, signedIn: false, link: null, sessionVia: null, verifyEmailUrl: null, teamSignIn: false });
     const started = await session(api.base).post('/v1/auth/accesslobby/sign-in', { next: '/records' });
     assert.equal(started.status, 200);
     const url = new URL(started.body.url);

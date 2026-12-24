@@ -100,6 +100,7 @@ Each is off by default and only the API reads it; while off, its routes answer 4
 | `POII_MEANING_SEARCH_ENABLED` | `false` | Yes | Search by meaning with a small model on the server; raise POII_API_MEMORY_LIMIT to 1536m |
 | `POII_AUDIT_LOG_ENABLED` | `false` | Yes | The owner reads and exports the audit log |
 | `POII_TEAM_ADMIN_ENABLED` | `false` | Yes | The admin role, changing roles and ending sign-ins |
+| `POII_TEAM_SIGNIN_ENABLED` | `false` | Yes | Invited people join and sign in with AccessLobby; needs AccessLobby sign-in on |
 
 ## Storage, uploads and search
 
