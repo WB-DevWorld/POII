@@ -32,7 +32,7 @@ What was last seen on each is in [LIVE-ENVIRONMENT-FACTS.md](../../LIVE-ENVIRONM
 | What happened | The containers' output. POII's own events are JSON lines; an error answer carries a request id to look for | The deploy tool's log view |
 | Who did what | `audit_event` in the database | — |
 
-Still to be proven: one alert from start to end ([KI-10](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-10)). How long container logs are kept is not recorded.
+Still to be proven: one alert from start to end ([KI-10](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-10)). Container logs are kept by size, not by age: at most 100 MB for each container, and only until the next release replaces it ([limits](../runbooks/staging-deploy.md#the-compose-service)).
 
 ## Regular work
 

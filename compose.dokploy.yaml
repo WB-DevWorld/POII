@@ -12,13 +12,22 @@
 # environment in Dokploy's Environment tab (docs/runbooks/staging-deploy.md lists them). Plain `docker compose up`,
 # which is how Dokploy runs a Compose service of type Docker Compose, enforces mem_limit, cpus and shm_size; the Stack
 # type (Docker Swarm) would ignore them.
+#
+# Restart: db, api and web use `always`, not `unless-stopped`. When Docker itself crashes and its containers live on, it
+# stops them as it comes back and notes each as stopped by hand; `unless-stopped` then leaves them down, `always` starts
+# them (docs/runbooks/staging-deploy.md, "Restart"). The two jobs run once per deploy and never restart.
+#
+# Logs: every service keeps at most five files of 20 MB (json-file, Docker's usual driver), so a container's output
+# cannot fill the disk; the oldest lines go first. Without this Docker keeps all of it for as long as the container
+# exists. The line is written out on every service, not shared through a YAML anchor, because Dokploy parses and
+# rewrites this file before it runs it.
 services:
   db:
     # PostgreSQL 17.12 on Debian trixie: tag 17.12-trixie, multi-arch index digest read on 2026-11-30 with
     # `docker buildx imagetools inspect` (the same digest as docker.io/library/postgres:17.12-trixie). Stay on the
     # Debian variant within 17: alpine or another Debian release can sort text differently under existing indexes.
     image: public.ecr.aws/docker/library/postgres:17.12-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-    restart: unless-stopped
+    restart: always
     environment:
       POSTGRES_DB: poii
       POSTGRES_USER: poii
@@ -31,6 +40,7 @@ services:
     shm_size: ${POII_DB_SHM_SIZE:-256m}
     mem_limit: ${POII_DB_MEMORY_LIMIT:-1g}
     cpus: ${POII_DB_CPUS:-1.0}
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U poii -d poii"]
       interval: 10s
@@ -52,6 +62,7 @@ services:
     volumes: [poii_storage:/data/storage]
     mem_limit: ${POII_JOB_MEMORY_LIMIT:-256m}
     cpus: ${POII_JOB_CPUS:-0.5}
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
 
   migrate:
     image: ${API_IMAGE:?pin qualified image digest}
@@ -64,12 +75,13 @@ services:
     networks: [backend]
     mem_limit: ${POII_JOB_MEMORY_LIMIT:-256m}
     cpus: ${POII_JOB_CPUS:-0.5}
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     depends_on:
       db: { condition: service_healthy }
 
   api:
     image: ${API_IMAGE:?pin qualified image digest}
-    restart: unless-stopped
+    restart: always
     environment:
       DATABASE_URL: postgres://poii@poii-db-internal:5432/poii
       # The database password is passed separately (libpq/node-postgres read PGPASSWORD) so it never sits inside a URL.
@@ -196,13 +208,14 @@ services:
         aliases: [poii-api-internal]
     mem_limit: ${POII_API_MEMORY_LIMIT:-1g}
     cpus: ${POII_API_CPUS:-1.0}
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     depends_on:
       storage-init: { condition: service_completed_successfully }
       migrate: { condition: service_completed_successfully }
 
   web:
     image: ${WEB_IMAGE:?pin qualified image digest}
-    restart: unless-stopped
+    restart: always
     environment:
       HOSTNAME: 0.0.0.0
       PORT: "3000"
@@ -222,6 +235,7 @@ services:
     # and serialised again in one server action, and Node gives itself about half of the limit as heap.
     mem_limit: ${POII_WEB_MEMORY_LIMIT:-768m}
     cpus: ${POII_WEB_CPUS:-1.0}
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
     depends_on:
       api: { condition: service_started }
 

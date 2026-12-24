@@ -26,6 +26,7 @@ INERT_LABELS = {
     'api': {'poii.origin-pull'} | {f'poii.origin-pull.api-{slot}' for slot in range(2, API_ORIGIN_PULL_SLOTS + 1)},
 }
 APP_UID = '1000'
+MAX_LOG_MB = 100
 ERROR_TRACKING_KEYS = ('POII_ERROR_TRACKING_DSN', 'POII_ERROR_TRACKING_ENVIRONMENT')
 # ADR-0015 §13 connector: the settings the API reads (apps/api/src/auth/settings.ts), each passed to the API alone.
 ACCESSLOBBY_KEYS = ('POII_ACCESSLOBBY_ISSUER', 'POII_ACCESSLOBBY_CLIENT_ID', 'POII_ACCESSLOBBY_API_URL', 'POII_ACCESSLOBBY_WEB_URL',
@@ -141,6 +142,21 @@ def main(argv):
         check(float(service.get('cpus') or 0) > 0, f'{name} has no CPU limit (cpus)')
     check(int(services['db'].get('shm_size') or 0) > 64 * 1024 * 1024, 'db needs shm_size above the 64 MB default')
 
+    # Restart: the long-running services come back after a crash of Docker itself, which unless-stopped does not do; the
+    # jobs run once per deploy.
+    for name, policy in {'db': 'always', 'api': 'always', 'web': 'always', 'storage-init': 'no', 'migrate': 'no'}.items():
+        check(services[name].get('restart') == policy, f'{name} must have restart: {policy}')
+
+    # Logs: every service writes to Docker's own files and has a size limit; without one they grow until the disk is full.
+    for name, service in services.items():
+        logging = service.get('logging') or {}
+        options = logging.get('options') or {}
+        check(logging.get('driver') == 'json-file', f'{name} must log with the json-file driver, which docker logs and Dokploy read')
+        size = re.fullmatch(r'([1-9]\d*)m', str(options.get('max-size') or ''))
+        files = re.fullmatch(r'[1-9]\d*', str(options.get('max-file') or ''))
+        if check(size and files, f'{name} has no log limit (logging options max-size in megabytes, like 20m, and max-file)'):
+            check(int(size.group(1)) * int(files.group(0)) <= MAX_LOG_MB, f'{name} may keep more than {MAX_LOG_MB} MB of logs')
+
     # Names: unique aliases on the private network; internal URLs use them, never the plain service names.
     for name, alias in ALIASES.items():
         networks = services[name].get('networks') or {}
@@ -240,5 +256,5 @@ if __name__ == '__main__':
             print(f'Compose check failed: {message}', file=sys.stderr)
         sys.exit(1)
     print('Compose: internal network only, no host ports, digest-pinned images (PostgreSQL too), app containers as a '
-          'normal user, memory and CPU limits on every service, unique internal names, AI, the connector and the Cloudflare '
+          'normal user, memory, CPU and log limits on every service, a restart after a Docker crash, unique internal names, AI, the connector and the Cloudflare '
           'settings off by default, metrics token only on the API, error tracking off by default and only on the API and the web app, AccessLobby sign-in off by default and only on the API, the ADR-0027 features off by default and only on the API')
