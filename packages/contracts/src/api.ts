@@ -3977,6 +3977,11 @@ export const ReaderQuery = z.strictObject({
   find: z.string().max(200).optional(),
   addTo: Id.optional(),
   details: z.enum(['0', '1']).default('0'),
+  /**
+   * `0`: Details' source leaves out the newest version's text when that is the version read (`details.textLeftOut`),
+   * because the Reader has it from `GET /v1/sources/:id/reading` (owner's page budget: the text once a page).
+   */
+  text: z.enum(['0', '1']).default('1'),
   pictureShown: z.coerce.number().int().min(0).max(10).default(3),
   nearby: z.coerce.number().int().min(1).max(50).default(30),
   /** Details' "Link to another source": words to find one by (its title, and the text by search), or the one chosen. */
@@ -4028,6 +4033,8 @@ export const ReaderContextResponse = z.object({
     replaceable: z.array(z.object({ id: Id, title: z.string(), kind: RecordKind })),
     /** Everyone "Write a record" may name as having said it (`GET /v1/actors`). */
     actors: z.array(ActorView),
+    /** With `text=0` when the version read is the newest: `source.currentRevision.contentText` is empty; it is the reading's text. */
+    textLeftOut: z.boolean(),
   }).nullable(),
   /**
    * With `linkq`: the sources whose title holds its words (`GET /v1/sources?archived=all&title=`, LINK_FIND_TITLES) and
