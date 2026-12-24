@@ -2,6 +2,7 @@
 // each answers 404. docs/api.md, "Work apps (ADR-0027)". No reply ever holds a key.
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post } from '@nestjs/common';
 import { CreateWorkAppRequest, UpdateWorkAppRequest, type WorkAppsResponse, type WorkAppView } from '@poii/contracts';
+import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
@@ -19,11 +20,13 @@ export class ConnectorAppsController {
   /** Signs in to the app and checks every place before anything is stored. */
   @Post()
   create(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<WorkAppView> {
+    requireCapability(ctx.actor, 'manage_work_apps'); // before the body is read: anyone else gets 403, never a 400
     return this.apps.create(ctx, parse(CreateWorkAppRequest, body));
   }
 
   @Patch(':id')
   update(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<WorkAppView> {
+    requireCapability(ctx.actor, 'manage_work_apps');
     return this.apps.update(ctx, parseId(id), parse(UpdateWorkAppRequest, body));
   }
 
