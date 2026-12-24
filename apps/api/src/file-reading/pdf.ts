@@ -21,7 +21,7 @@
 //
 // The rules that make the text (part of version 1):
 // - A file that does not start with `%PDF-` within its first 1,024 bytes is not a PDF: `damaged`. One that does not end
-//   with `%%EOF` within its last 1,024 bytes was cut off: `damaged`.
+//   with `%%EOF` within its last 1,024 bytes, padding (NUL bytes and white space) after it aside, was cut off: `damaged`.
 // - Each page's text is PDF.js's text items in order, each followed by a line break where PDF.js says a line ends
 //   (`hasEOL`); every line loses its trailing spaces, more than one blank line in a row becomes one, and blank lines at
 //   the start and the end of the page go. A page left with no text is `no_text` (a picture of a page, a blank page).
@@ -57,9 +57,14 @@ function startsLikePdf(bytes: Uint8Array): boolean {
   return Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, WINDOW)).indexOf(PDF_START) !== -1;
 }
 
+/** NUL and white space, which some programs pad a finished file with. */
+const isPadding = (byte: number) => byte === 0x00 || byte === 0x09 || byte === 0x0a || byte === 0x0c || byte === 0x0d || byte === 0x20;
+
 function endsLikePdf(bytes: Uint8Array): boolean {
-  const from = Math.max(0, bytes.length - WINDOW);
-  return Buffer.from(bytes.buffer, bytes.byteOffset + from, bytes.length - from).indexOf(PDF_END) !== -1;
+  let end = bytes.length;
+  while (end > 0 && isPadding(bytes[end - 1]!)) end--;
+  const from = Math.max(0, end - WINDOW);
+  return Buffer.from(bytes.buffer, bytes.byteOffset + from, end - from).indexOf(PDF_END) !== -1;
 }
 
 /** A page's text by the rules above. */
