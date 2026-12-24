@@ -12,6 +12,7 @@ import {
 import { chat, chatCitation, chatMaterial, chatProposal, chatTurn } from '../../db/schema/index.js'; // ADR-0020 Ask POII
 import { captureChat, captureMessage } from '../../db/schema/index.js'; // ADR-0026 saving chats from connected tools
 import type { Exec } from '../../db/types.js';
+import { originalStorageKey } from '../sources/originals.service.js'; // ADR-0023 §8
 
 /** The `restored` counts of v1 (RestoreResponse), so v1 and v2 restores report the same way. */
 export type V1CountKey =
@@ -39,6 +40,19 @@ export interface BackupTable {
   keyColumns?: readonly string[];
   /** The column holding a storage key of original bytes (written once per SHA-256 in the backup). */
   originalKey?: string;
+  /**
+   * The column that, when a row fills it, names the SHA-256 its original must have: a held original the text was made
+   * from (ADR-0023 §8, a conversation's raw export). Its bytes are carried only when they are in storage and hash to
+   * it; otherwise the row goes without an original, as it stands. A row that leaves the column empty is its own
+   * original: when its stored bytes are missing, the row's text is carried in their place, as before.
+   */
+  originalSha256?: string;
+  /**
+   * Where a row's held original must be kept: its content address, from the row's own values (for a revision,
+   * `sources/<its source>/originals/<originalSha256>`). A restore refuses a held original named under any other key,
+   * and refuses a row without one that would write into that folder, so a content address always holds its content.
+   */
+  heldOriginalKey?: (row: Record<string, unknown>) => string;
   /** Rows can be large (a source's whole text): fetched in batches of about this many bytes, measured by this SQL. */
   rowBytes?: SQL;
 }
@@ -77,7 +91,8 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   { name: 'source', table: source, label: 'sources', scope: ofWorkspace(source.workspaceId), v1Key: 'sources', hasWorkspaceId: true },
   {
     name: 'source_revision', table: sourceRevision, label: 'source texts and originals', v1Key: 'revisions', hasWorkspaceId: false,
-    scope: (exec, ws) => inArray(sourceRevision.sourceId, sourcesOf(exec, ws)), originalKey: 'storageKey',
+    scope: (exec, ws) => inArray(sourceRevision.sourceId, sourcesOf(exec, ws)), originalKey: 'storageKey', originalSha256: 'originalSha256',
+    heldOriginalKey: row => originalStorageKey(String(row.sourceId), String(row.originalSha256)),
     rowBytes: sourceRevisionBytes(),
   },
   { name: 'source_tombstone', table: sourceTombstone, label: 'notes of deleted sources', scope: ofWorkspace(sourceTombstone.workspaceId), v1Key: 'tombstones', hasWorkspaceId: true },

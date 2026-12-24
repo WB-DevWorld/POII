@@ -17,7 +17,7 @@
 | `PoiiApiDown` | `up` is 0 for 2 minutes | critical |
 | `PoiiMetricsMissing` | no `up` for `job="poii-api"` has arrived for 10 minutes (the agent or its sending is down; nothing else can fire then) | warning |
 | `PoiiHighErrorRate` | more than 1% of answers were 5xx over 5 minutes | critical |
-| `PoiiSlowResponses` | the 95th percentile of response time is above 1.5 s over 10 minutes. Left out by the `kind` label the API puts on every request (`ai`, `import`, `transfer`), because they move whole files or wait for a provider by design: AI preview, execute and run (`/v1/ai/run` too), uploads and their parts, conversation imports, restore, backup and its download, and exports and their files | warning |
+| `PoiiSlowResponses` | the 95th percentile of response time is above 1.5 s over 10 minutes. Left out by the `kind` label the API puts on every request (`ai`, `import`, `transfer`), because they move whole files or wait for a provider by design: AI preview, execute and run (`/v1/ai/run` too), uploads and their parts, conversation imports, restore, backup and its download, exports and their files, and a source's held original (ADR-0023 §8) | warning |
 | `PoiiBackupMissing` | no scheduled backup has succeeded for 26 hours (also when none ever has) | critical |
 | `PoiiBackupFailed` | the newest scheduled backup run failed | critical |
 | `PoiiDiskFilling` | the storage disk is more than 75% full for 5 minutes (the same figure as `/health/disk`) | warning |
@@ -73,7 +73,7 @@ All labels come from a small fixed set. None carries a path, an id, a title, a q
 | `poii_build_info` | gauge, always 1 | `version` (the commit) |
 | `process_*`, `nodejs_*` | Node's default metrics: CPU, resident memory, heap, event loop lag and use, GC, handles | as the library sets them |
 
-`kind` says which ADR-0015 target a request belongs to: `ai` (AI preview and run) and `import` (conversation imports, uploads, import batches, restore) are left out of the API speed target; `transfer` (backup and export downloads) counts; `monitoring` (`/metrics`, `/health/*`, page timing reports) is nobody's request; `standard` is every other route. The list is `ROUTE_KINDS` in `apps/api/src/metrics/metrics.ts`, and `metrics.api.test.ts` checks that every route named there exists.
+`kind` says which ADR-0015 target a request belongs to: `ai` (AI preview and run) and `import` (conversation imports, uploads, import batches, the raw-export backfill, restore) are left out of the API speed target; `transfer` (backup and export downloads, and a source's held original) counts; `monitoring` (`/metrics`, `/health/*`, page timing reports) is nobody's request; `standard` is every other route. The list is `ROUTE_KINDS` in `apps/api/src/metrics/metrics.ts`, and `metrics.api.test.ts` checks that every route named there exists.
 
 Times are Unix timestamps rather than ages, so they stay right however long a scrape is delayed; an age is `time() - <metric>`.
 

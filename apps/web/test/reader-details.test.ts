@@ -33,6 +33,7 @@ test('origin entries are listed as the details page lists them: every entry with
 test('versions are listed newest first, the newest and the one being read named', () => {
   const revision = (id: string, revisionNo: number, note: string | null): RevisionMeta => ({
     id, revisionNo, note, contentSha256: 'a'.repeat(64), byteLength: 10, lineCount: 1, createdAt: `2026-03-0${revisionNo}T09:00:00.000Z`, createdByActorId: 'actor',
+    original: null, textMadeBy: null,
   });
   const rows = versionRows([revision('r1', 1, null), revision('r3', 3, 'Corrected the price'), revision('r2', 2, null)], 'r3', 'r1');
   assert.deepEqual(rows.map(r => [r.no, r.newest, r.reading, r.note]), [

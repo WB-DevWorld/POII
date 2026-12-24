@@ -4,7 +4,7 @@
 // like jobs and uploads (work.ts): workspace and actor ids without foreign keys to workspace data, never part of a
 // backup. What it imports becomes ordinary sources, which are.
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, check, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 export const importBatchStatus = pgEnum('import_batch_status', ['reading', 'ready', 'failed']);
 export const importItemKind = pgEnum('import_item_kind', ['conversation', 'document']);
@@ -54,6 +54,15 @@ export const importItem = pgTable('import_item', {
   preview: text('preview').notNull(),
   /** The raw conversation (JSON) or the document text, kept unchanged in storage until the batch is removed. */
   storageKey: text('storage_key').notNull(),
+  /**
+   * ADR-0023 §8, a conversation only: where its bytes sat in the upload it was read from, so the import can say so on
+   * the raw original it keeps. The upload's SHA-256, the archive member (null when the upload is the JSON file itself)
+   * and the byte range inside that member or file, uncompressed. Null for items read before this was recorded.
+   */
+  uploadSha256: text('upload_sha256'),
+  uploadMember: text('upload_member'),
+  rawByteStart: bigint('raw_byte_start', { mode: 'number' }),
+  rawByteEnd: bigint('raw_byte_end', { mode: 'number' }),
   /** How it relates to what the workspace held when the batch was read: new, unchanged, changed, older, deleted. */
   existingState: text('existing_state').notNull(),
   existingSourceId: uuid('existing_source_id'),

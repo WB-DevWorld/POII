@@ -429,7 +429,8 @@ async function verifyFixtures(base: string, state: DrillState): Promise<void> {
 const DIGESTS: Record<string, { from: string; columns: string; order: string }> = {
   source: { from: 'source', columns: "id::text || ':' || ai_allowed || ':' || title", order: 'id' },
   'source never-send': { from: 'source WHERE NOT ai_allowed', columns: 'id::text', order: 'id' },
-  source_revision: { from: 'source_revision', columns: "id::text || ':' || content_sha256 || ':' || byte_length || ':' || coalesce(storage_key, '')", order: 'id' },
+  // ADR-0023 §8: a revision's held original (a conversation's raw export) is compared by its SHA-256 too.
+  source_revision: { from: 'source_revision', columns: "id::text || ':' || content_sha256 || ':' || byte_length || ':' || coalesce(storage_key, '') || ':' || coalesce(original_sha256, '')", order: 'id' },
   source_arrival: { from: 'source_arrival', columns: "id::text || ':' || ai_allowed_requested || ':' || content_sha256", order: 'id' },
   record: { from: 'record', columns: "id::text || ':' || ai_allowed || ':' || review_state", order: 'id' },
   'record never-send': { from: 'record WHERE NOT ai_allowed', columns: 'id::text', order: 'id' },
@@ -492,8 +493,9 @@ async function compare(srcUrl: string, dstUrl: string, base: string, srcStorage:
     let originals = 0;
     let bytes = 0;
     for (let after = '00000000-0000-0000-0000-000000000000'; ;) {
+      // The size of what is stored: a held original's own size (ADR-0023 §8), otherwise the text's.
       const page = (await db.query<{ id: string; storage_key: string; byte_length: number }>(
-        'SELECT id, storage_key, byte_length FROM source_revision WHERE storage_key IS NOT NULL AND id > $1 ORDER BY id LIMIT 500', [after],
+        'SELECT id, storage_key, coalesce(original_byte_length, byte_length) AS byte_length FROM source_revision WHERE storage_key IS NOT NULL AND id > $1 ORDER BY id LIMIT 500', [after],
       )).rows;
       if (!page.length) break;
       for (const r of page) {
