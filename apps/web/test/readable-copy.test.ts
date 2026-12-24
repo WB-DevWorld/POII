@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ReadingView, TextMadeBy } from '@poii/contracts';
-import { backView, marksCount, readableAgain, readableAgainOf, readableCopyJobHref, readableCopyPath, readerHref, reanchoredRows } from '../src/lib/readable-copy';
+import { backView, marksCount, readableAgain, readableAgainOf, readableCopyJobHref, readableCopyPath, readableCopyProblem, readerHref, reanchoredRows } from '../src/lib/readable-copy';
+import { problemWords } from '../src/lib/format';
 
 // When the Reader offers a new readable copy of a conversation from its raw export (ADR-0023 §8), and the addresses
 // and words of the page that asks first. The pages themselves: test/readable-copy.spec.ts.
@@ -59,4 +60,20 @@ test('what became of the marks: the anchor results with any, in order', () => {
   assert.deepEqual(reanchoredRows({ exact: 1, moved: 1, lost: 1 }).map(r => r.code), ['exact', 'moved', 'lost']);
   assert.equal(marksCount(1), '1 mark');
   assert.equal(marksCount(3), '3 marks');
+});
+
+test("the page's own refusals say what they mean in plain words; any other problem keeps the words every page has", () => {
+  const codes = [
+    'readable_copy_current', 'raw_export_not_held', 'not_a_conversation_import', 'original_missing', 'original_changed', 'original_unreadable',
+    'revision_content_exists', 'revision_changed',
+  ];
+  for (const code of codes) {
+    const words = problemWords(readableCopyProblem({ code, message: 'from the API', status: 409 }));
+    assert.equal(words.explained, true, code);
+    assert.match(words.what, /nothing (was|is|to)\b/i, code);
+    assert.doesNotMatch(words.what, /[a-z]_[a-z]/, code);
+  }
+  const role = { code: 'role_not_allowed', message: 'from the API', status: 403 };
+  assert.deepEqual(readableCopyProblem(role), role);
+  assert.match(problemWords(readableCopyProblem(role)).what, /workspace owner can do it/);
 });
