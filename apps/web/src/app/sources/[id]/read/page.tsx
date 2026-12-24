@@ -18,7 +18,7 @@ import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ReaderDetails } from '@/components/ReaderDetails';
 import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
-import { RawExportView, RawViewsBar, rawLayoutClass, rawTextClass } from '@/components/RawExportViews';
+import { RawExportView, RawViewsBar, askRawExport, dropRawExport, openRawExport, rawLayoutClass, rawTextClass } from '@/components/RawExportViews';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { ReviewBar } from '@/components/ReviewBar';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
@@ -43,7 +43,7 @@ import { addToParam, first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
-import { rawViewsOf } from '@/lib/raw-views';
+import { rawViewsOf, viewParam } from '@/lib/raw-views';
 import { readableAgainOf, readableCopyPath } from '@/lib/readable-copy';
 import { replacedStateOf } from '@/lib/replacing';
 import { detailsParam, versionRows, withReadingText, type VersionRow } from '@/lib/reader-details';
@@ -145,6 +145,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const panelAsked = panelParam(first(sp.panel));
   const addToAsked = addToParam(sp.addTo);
   const detailsLikely = panelAsked === 'details' || (!panelAsked && !picked && !markId && !addToAsked && detailsParam(first(sp.details)));
+  // Raw, Structure and Side by side read the raw export too: asked for beside them, and drawn further down.
+  const asking = askRawExport(viewParam(first(sp.view)), id, revisionId);
   const [reading, context] = await Promise.all([
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`),
     apiTry<ReaderContextResponse>(`/v1/sources/${encodeURIComponent(id)}/reader${apiQuery({
@@ -164,6 +166,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   ]);
 
   if (!reading.ok) {
+    dropRawExport(asking);
     const gone = reading.problem.status === 404;
     return (
       <section>
@@ -188,6 +191,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const show = filterParam(first(sp.show));
   // ADR-0023 §8: Read, Structure, Raw and Side by side for a conversation whose raw export is held (`?view=`).
   const rawViews = rawViewsOf(view, sp, base);
+  const original = openRawExport(asking, rawViews, view.source.id, view.revision);
   /**
    * A link within this reading view. The filter carries over unless `show` names another one (null: every mark).
    * `select` picks a passage, as selecting it does (the "Mark this passage" card).
@@ -920,7 +924,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               </nav>
             ) : null}
           </article>}
-          <RawExportView views={rawViews} sourceId={view.source.id} revision={view.revision} />
+          <RawExportView views={rawViews} revision={view.revision} original={original} />
           {canPropose && view.marks.length ? (
             // How marking works (steps 3 to 5), under the text, once something is marked.
             <p className={s.howTo} data-testid="reader-how">

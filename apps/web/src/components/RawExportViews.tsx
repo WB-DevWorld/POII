@@ -5,6 +5,7 @@ import { codeTitle, jsonKindTerms, labelOf, rawExportStateTerms, readerViewTerms
 import {
   JsonShapeError, STRUCTURE_MAX_BYTES, STRUCTURE_PAGE, decodeRaw, isPart, rawPageAt, rawPageOf, rawPageWindow, readWindow, readerViews, structureOf,
   type RawViews, type StructureRow, type ViewPlace,
+  type ReaderView,
 } from '@/lib/raw-views';
 import { ProblemNotice } from './ProblemNotice';
 import v from './RawExportViews.module.css';
@@ -85,15 +86,17 @@ export function RawViewsBar({ views, again }: { views: RawViews; again?: Readabl
   );
 }
 
-type Opened = { ok: true; body: ReadableStream<Uint8Array> } | { ok: false; problem: Problem };
+type Revision = ReadingView['revision'];
 
-/** The held original of the version being read, as a stream; the person's own session reads it. */
-async function openOriginal(sourceId: string, revisionId: string): Promise<Opened> {
+type Opened = { ok: true; body: ReadableStream<Uint8Array>; sha256: string | null } | { ok: false; problem: Problem };
+
+/** The held original of a version (the newest when none is named), as a stream; the person's own session reads it. */
+async function openOriginal(sourceId: string, revisionId: string | undefined): Promise<Opened> {
   try {
-    const response = await apiRaw(`/v1/sources/${encodeURIComponent(sourceId)}/original?revisionId=${encodeURIComponent(revisionId)}`, {
+    const response = await apiRaw(`/v1/sources/${encodeURIComponent(sourceId)}/original${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ''}`, {
       headers: { accept: '*/*' },
     });
-    if (response.ok && response.body) return { ok: true, body: response.body };
+    if (response.ok && response.body) return { ok: true, body: response.body, sha256: response.headers.get('x-poii-sha256') };
     const text = await response.text().catch(() => '');
     let body: unknown;
     try {
@@ -105,6 +108,44 @@ async function openOriginal(sourceId: string, revisionId: string): Promise<Opene
   } catch (error) {
     return { ok: false, problem: toProblem(error) };
   }
+}
+
+/**
+ * Asks for the original as soon as the address names a view that shows it (`?view=`), beside the Reader's own calls and
+ * not after them (docs/quality/page-budgets.md: at most two rounds). `openRawExport` then says whether it is used.
+ */
+export function askRawExport(asked: ReaderView | null | undefined, sourceId: string, revisionId: string | undefined): Promise<Opened> | null {
+  return asked && asked !== 'read' ? openOriginal(sourceId, revisionId) : null;
+}
+
+/**
+ * The original for the view open, from what `askRawExport` asked for; null when the view needs no bytes. The address may
+ * name no version, so the bytes are used only when they are those of the version being read (by SHA-256): a version
+ * added in between is not shown under this one's name, and this one's bytes are asked for instead.
+ */
+export function openRawExport(asking: Promise<Opened> | null, views: RawViews, sourceId: string, revision: Revision): Promise<Opened> | null {
+  const original = views.state === 'held' ? revision.original : null;
+  const needed = original && views.view !== 'read' && !(views.view === 'structure' && original.byteLength > STRUCTURE_MAX_BYTES);
+  if (!needed) {
+    dropRawExport(asking);
+    return null;
+  }
+  if (!asking) return openOriginal(sourceId, revision.id);
+  return asking.then(opened => {
+    if (!opened.ok || opened.sha256 === original.sha256) return opened;
+    letGo(opened);
+    return openOriginal(sourceId, revision.id);
+  });
+}
+
+/** Asked for, but the page does not show it. */
+export function dropRawExport(asking: Promise<Opened> | null) {
+  void asking?.then(letGo);
+}
+
+/** Stops reading an answer that is not used. */
+function letGo(opened: Opened) {
+  if (opened.ok) void opened.body.cancel().catch(() => undefined);
 }
 
 /** What went wrong reading the original, in plain words: missing bytes get a sentence of their own. */
@@ -120,13 +161,11 @@ function OriginalProblem({ problem }: { problem: Problem }) {
   return <ProblemNotice problem={problem} title="The raw export could not be read." />;
 }
 
-type Revision = ReadingView['revision'];
-
 /** Raw or Structure in place of the readable text, or Raw beside it (Side by side); nothing for Read. */
-export async function RawExportView({ views, sourceId, revision }: { views: RawViews; sourceId: string; revision: Revision }) {
+export async function RawExportView({ views, revision, original }: { views: RawViews; revision: Revision; original: ReturnType<typeof openRawExport> }) {
   if (views.view === 'read' || views.state !== 'held' || !revision.original) return null;
-  if (views.view === 'structure') return <StructurePanel views={views} sourceId={sourceId} revision={revision} />;
-  return <RawPanel views={views} sourceId={sourceId} revision={revision} />;
+  if (views.view === 'structure') return <StructurePanel views={views} revision={revision} opening={original} />;
+  return original ? <RawPanel views={views} revision={revision} opening={original} /> : null;
 }
 
 /** Side by side: the Reader's text column holds the readable text and Raw, side by side in it from 1100 px. */
@@ -134,10 +173,10 @@ export function rawTextClass(views: RawViews): string {
   return views.wide ? v.sideBySideText! : '';
 }
 
-async function RawPanel({ views, sourceId, revision }: { views: RawViews; sourceId: string; revision: Revision }) {
+async function RawPanel({ views, revision, opening }: { views: RawViews; revision: Revision; opening: Promise<Opened> }) {
   const original = revision.original!;
   const { from, to } = rawPageWindow(views.rawPage, original.byteLength);
-  const opened = await openOriginal(sourceId, revision.id);
+  const opened = await opening;
   const page = opened.ok ? rawPageOf(await readWindow(opened.body, from, to), from, views.rawPage, original.byteLength) : null;
   const decoded = page ? decodeRaw(page.bytes) : null;
   const pageHref = (n: number) => views.href({ view: views.view === 'side_by_side' ? 'side_by_side' : 'raw', rawPage: n });
@@ -285,14 +324,14 @@ function Row({ row, depth, open }: { row: StructureRow; depth: number; open: Ope
   );
 }
 
-async function StructurePanel({ views, sourceId, revision }: { views: RawViews; sourceId: string; revision: Revision }) {
+async function StructurePanel({ views, revision, opening }: { views: RawViews; revision: Revision; opening: Promise<Opened> | null }) {
   const original = revision.original!;
   const lead = (
     <p className={v.lead}>
       The raw export read as JSON: its fields and lists in the order the export writes them. Open a part to see what it holds.
     </p>
   );
-  if (original.byteLength > STRUCTURE_MAX_BYTES) {
+  if (!opening) {
     return (
       <section className={v.panel} id="raw-view" aria-labelledby="raw-view-title" data-testid="structure-view">
         <h2 id="raw-view-title" className={v.title}>Structure</h2>
@@ -305,7 +344,7 @@ async function StructurePanel({ views, sourceId, revision }: { views: RawViews; 
       </section>
     );
   }
-  const opened = await openOriginal(sourceId, revision.id);
+  const opened = await opening;
   let problem: Problem | null = opened.ok ? null : opened.problem;
   let text = '';
   let replaced = false;

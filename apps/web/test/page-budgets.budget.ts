@@ -5,7 +5,9 @@
 // redirects is measured up to its redirect; where it leads is a page of its own. A page fails too when it answers
 // other than it should, or when the API answers one of its calls with 500 or above. Not checked yet: that the number
 // of calls stays the same with ten times as many rows (docs/quality/page-budgets.md). The table goes to the job summary.
-import { appendFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { brokenAnswer, rounds, type BudgetCall } from './budget-rounds';
 import { SCREEN_PAGES, screenSeed, type ScreenSeed } from './screens';
@@ -48,4 +50,32 @@ test('every page renders within its API budget: calls, rounds and JSON', async (
   console.log(table);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n`);
   expect(over, 'pages over the budget').toEqual([]);
+});
+
+// ADR-0023 §8: Raw, Structure and Side by side also read the held raw export, which is not JSON for the page but the
+// conversation's own bytes (Structure parses up to 4 MB on the server; what reaches the browser is weighed in
+// raw-views.spec.ts). It counts as a call and in the rounds, and is left out of the JSON.
+test('the views of a raw export render within the calls and rounds', async ({ baseURL }) => {
+  const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
+  const [fixture] = JSON.parse(readFileSync(join(__dirname, '..', '..', '..', 'fixtures', 'exports', 'chatgpt-conversations.json'), 'utf8')) as Array<Record<string, unknown>>;
+  const id = randomUUID();
+  const imported = await fetch(`${api}/v1/imports/conversations`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ fileText: JSON.stringify([{ ...fixture, id, conversation_id: id, title: `Budget ${id}` }]), fileName: 'conversations.json', conversationIds: [id] }),
+  });
+  const [result] = ((await imported.json()) as { results: Array<{ sourceId: string; rawExport: string }> }).results;
+  expect(result!.rawExport).toBe('held');
+  for (const view of ['read', 'structure', 'raw', 'side_by_side']) {
+    await fetch(`${proxy}/__budget/mark`);
+    const page = await fetch(`${baseURL}/sources/${result!.sourceId}/read?view=${view}`);
+    expect(page.status, view).toBe(200);
+    await page.arrayBuffer();
+    const calls = (await (await fetch(`${proxy}/__budget/calls`)).json()) as BudgetCall[];
+    const originals = calls.filter(c => c.path.endsWith('/original'));
+    console.log(`${view}: ${calls.length} calls, ${Math.max(...rounds(calls))} rounds`);
+    expect(originals.length, `${view}: reads of the raw export`).toBe(view === 'read' ? 0 : 1);
+    expect(calls.length, `${view}: calls`).toBeLessThanOrEqual(CALLS);
+    expect(Math.max(...rounds(calls)), `${view}: rounds`).toBeLessThanOrEqual(ROUNDS);
+    expect(calls.filter(c => !originals.includes(c)).reduce((n, c) => n + c.bytes, 0) / 1024, `${view}: KB of JSON`).toBeLessThanOrEqual(JSON_KB);
+  }
 });
