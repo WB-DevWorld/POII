@@ -26,6 +26,7 @@ import type { Exec, SourceRow } from '../../db/types.js';
 import { computeLocator, DELETED_EXCERPT, reanchor } from '../../domain/locator.js';
 import { normalisedSha256 } from '../../domain/normalise.js';
 import { crossesSheets, placeOf, type MapPart } from '../../domain/place.js'; // ADR-0025 §3
+import { passageContext, type PassageContext } from '../../domain/passage-context.js';
 import { readingLayout } from '../../domain/reading-layout.js';
 import { countLines } from '../../domain/text.js';
 import type { Extraction, ExtractorInfo } from '../../file-reading/extractor.js'; // ADR-0025
@@ -445,6 +446,21 @@ export class SourcesService {
       // ADR-0023 §8: whether the raw export this conversation was read from is held.
       rawExport: await this.originals.describeRawExport(this.db.orm, row, current.id),
     };
+  }
+
+  /**
+   * One passage where it sits: the words around it and, in a conversation, the message it is in (ChatEvidenceView). What
+   * `reading` would show there, without sending the whole text. For a person only; null when the source or the place is gone.
+   */
+  async passageAround(ctx: RequestContext, at: { sourceId: string; revisionId: string; startChar: number; endChar: number }): Promise<(PassageContext & { sourceTitle: string }) | null> {
+    requireCapability(ctx.actor, 'read');
+    const row = (await this.db.orm.select({ title: source.title, origin: source.origin, text: sourceRevision.contentText, readState: sourceRevision.readState })
+      .from(sourceRevision).innerJoin(source, eq(source.id, sourceRevision.sourceId))
+      .where(and(eq(sourceRevision.id, at.revisionId), eq(source.id, at.sourceId), eq(source.workspaceId, ctx.workspace.id))))[0];
+    if (!row) return null;
+    const parts = row.readState === null ? undefined : await revisionPartsOf(this.db.orm, ctx.workspace.id, at.revisionId);
+    const context = passageContext(row.text, readingLayout(row.text, row.origin, parts).blocks, at.startChar, at.endChar);
+    return context && { ...context, sourceTitle: row.title };
   }
 
   /**

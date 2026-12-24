@@ -16,7 +16,7 @@
 // nothing) and `POST` to the same address (the person's choice: 202 with the job that goes on; ids only).
 import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import {
-  AddChatAttachmentRequest, AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, ChatRoundChoiceRequest, CreateModelChatRequest,
+  AddChatAttachmentRequest, AddChatTurnRequest, AI_CONTEXT_HEADER, CHAT_MAX_TURNS, ChatDetailQuery, ChatRoundChoiceRequest, ChatTurnQuery, CreateModelChatRequest,
   CreateRecordsChatRequest, ListChatsQuery, ProposeChatProposalRequest, SendChatTurnRequest, SetChatInstructionsRequest, SetChatScopeRequest,
   UpdateChatRequest, WITHHELD_HEADER,
   type ChatAttachmentAcceptedResponse, type ChatAttachmentSavedResponse, type ChatCreatedResponse, type ChatDetail,
@@ -121,10 +121,11 @@ export class ChatsController {
 
   @Get(':id/turns/:n')
   turn(
-    @Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string, @Headers(AI_CONTEXT_HEADER) aiContext?: string,
+    @Ctx() ctx: RequestContext, @Param('id') id: string, @Param('n') n: string, @Query() query: unknown,
+    @Headers(AI_CONTEXT_HEADER) aiContext?: string,
   ): Promise<ChatTurnView> {
     requireCapability(ctx.actor, 'read');
-    return this.chats.turn(ctx, parseId(id), parseTurnNo(n), aiContextRequested(aiContext));
+    return this.chats.turn(ctx, parseId(id), parseTurnNo(n), aiContextRequested(aiContext), parse(ChatTurnQuery, query).include === 'sent');
   }
 
   /** ADR-0024 §11: the rounds and the reads of a turn of "Work with a model", in order. Never a text or a never-send title. */
