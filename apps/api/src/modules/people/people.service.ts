@@ -21,11 +21,12 @@ import type { PoiiRequest, RequestContext } from '../../common/request-context.j
 import { DB, IDENTITY_PORT } from '../../common/tokens.js';
 import { iso, newId } from '../../common/util.js';
 import type { Db } from '../../db/client.js';
-import { actor, authSession, authUser, invitation, ownerToken, workspace, workspaceMember, type InvitationRow } from '../../db/schema/index.js';
+import { actor, authSession, authUser, invitation, ownerToken, workspaceMember, type InvitationRow } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
 import type { IdentityPort } from '../../ports/identity.js';
 import { revokeLinksCreatedBy } from '../sharing/share-links.service.js';
 import { allowanceViews } from './ai-allowance.service.js';
+import { assertUsable, findInvitation, invitationDigest, invitationView, joinByInvitation, type Joined } from './join.js';
 
 type CreateInvitation = z.output<typeof CreateInvitationRequest>;
 type AcceptInvitation = z.output<typeof AcceptInvitationRequest>;
@@ -34,14 +35,12 @@ type AcceptInvitation = z.output<typeof AcceptInvitationRequest>;
 export const INVITATION_DAYS = 7;
 /** The link's secret: a recognisable prefix and 32 random bytes, base64url. Never the shape of an owner-token secret. */
 export const INVITATION_PREFIX = 'poii_inv_';
-const INVITATION_PATTERN = /^poii_inv_[A-Za-z0-9_-]{43}$/;
 export const newInvitationSecret = (): string => `${INVITATION_PREFIX}${randomBytes(32).toString('base64url')}`;
 /** Where the web app shows an invitation (the only place the secret is ever written). */
 export const invitationPath = (secret: string) => `/invitations/${secret}`;
 
 const needLocalSignin = () => new AppError(409, 'invitations_need_local_signin',
   'Invitations need password sign-in (POII_IDENTITY_ADAPTER=local-signin): an invited person signs in with a login and password');
-const invitationNotFound = () => new AppError(404, 'invitation_not_found', 'This invitation link is not valid');
 
 export function toInvitationView(row: InvitationRow): InvitationView {
   return {
@@ -51,14 +50,6 @@ export function toInvitationView(row: InvitationRow): InvitationView {
     expiresAt: iso(row.expiresAt),
     createdByActorId: row.createdByActorId,
   };
-}
-
-/** Throws the reason an invitation cannot be used (404 unknown; 410 used, revoked or expired). */
-function assertUsable(row: InvitationRow | undefined, now = new Date()): asserts row is InvitationRow {
-  if (!row) throw invitationNotFound();
-  if (row.usedAt) throw new AppError(410, 'invitation_used', 'This invitation was already used');
-  if (row.revokedAt) throw new AppError(410, 'invitation_revoked', 'This invitation was withdrawn');
-  if (row.expiresAt.getTime() <= now.getTime()) throw new AppError(410, 'invitation_expired', 'This invitation has expired; ask for a new one');
 }
 
 /** Withdraws every open invitation `actorId` made, each one audited; how many there were. */
@@ -182,9 +173,9 @@ export class PeopleService {
   /** Public: whether a link can be used, and for which role. Nothing about the workspace. */
   async check(secret: string): Promise<InvitationCheck> {
     this.signIn();
-    const row = await this.find(this.db.orm, secret);
+    const row = await findInvitation(this.db.orm, invitationDigest(secret));
     assertUsable(row);
-    return { role: row.role === 'viewer' ? 'viewer' : 'approver', expiresAt: iso(row.expiresAt) };
+    return invitationView(row);
   }
 
   /**
@@ -196,37 +187,14 @@ export class PeopleService {
   async accept(secret: string, input: AcceptInvitation, request: PoiiRequest): Promise<{ body: AcceptInvitationResponse; setCookie: string[] }> {
     const signIn = this.signIn();
     signIn.assertSameSite(request);
-    assertUsable(await this.find(this.db.orm, secret));
+    assertUsable(await findInvitation(this.db.orm, invitationDigest(secret)));
     if (await signIn.loginTaken(input.login)) throw new AppError(409, 'login_taken', 'This login is already in use; choose another');
     const userId = await signIn.createMemberUser(input);
-    let joined: { ctx: RequestContext; role: 'approver' | 'viewer' };
+    let joined: Joined;
     try {
-      joined = await this.db.orm.transaction(async tx => {
-        const row = await this.find(tx, secret, true);
-        assertUsable(row);
-        const role = row.role === 'viewer' ? 'viewer' as const : 'approver' as const;
-        const ws = (await tx.select({ id: workspace.id, name: workspace.name }).from(workspace).where(eq(workspace.id, row.workspaceId)))[0]!;
-        const person = (await tx.insert(actor).values({
-          id: newId(), workspaceId: ws.id, kind: 'person', displayName: input.displayName,
-          // No authority on the actor row: the role lives only in the membership (an approver's approvals are recorded
-          // as `delegated` from the role, authorization.ts). This also keeps an older API image, which decided by this
-          // column, from giving an invited person anything if the release is ever rolled back.
-          authority: null, details: {},
-        }).returning())[0]!;
-        await tx.insert(workspaceMember).values({
-          id: newId(), workspaceId: ws.id, actorId: person.id, role, invitedByActorId: row.createdByActorId, joinedAt: new Date(),
-          createdByActorId: person.id,
-        });
-        await tx.update(invitation).set({ usedAt: new Date(), usedByActorId: person.id }).where(eq(invitation.id, row.id));
-        const attached = await tx.update(authUser).set({ actorId: person.id })
-          .where(and(eq(authUser.id, userId), isNull(authUser.actorId))).returning({ id: authUser.id });
-        if (attached.length !== 1) throw new AppError(409, 'conflict', 'The new sign-in user changed while it was being set up');
-        const ctx: RequestContext = { actor: { ...person, role }, workspace: ws, requestId: request.requestId ?? newId() };
-        await audit(tx, ctx, 'invitation.used', 'invitation', row.id, { role });
-        await audit(tx, ctx, 'member.joined', 'actor', person.id, { role, invitedByActorId: row.createdByActorId, invitationId: row.id });
-        await audit(tx, ctx, 'member.role_set', 'actor', person.id, { role, previousRole: null });
-        return { ctx, role };
-      });
+      joined = await this.db.orm.transaction(tx => joinByInvitation(tx, {
+        digest: invitationDigest(secret), userId, displayName: input.displayName, ...(request.requestId ? { requestId: request.requestId } : {}),
+      }));
     } catch (error) {
       await signIn.discardUser(userId).catch(() => undefined);
       throw error;
@@ -242,12 +210,5 @@ export class PeopleService {
     // As Better Auth's after hook audits a password sign-in over HTTP (this one is server-side, so it does not).
     if (signedIn) await audit(this.db.orm, joined.ctx, 'auth.signed_in', 'actor', joined.ctx.actor.id, { via: 'invitation' }).catch(() => undefined);
     return { body: { actorId: joined.ctx.actor.id, displayName: input.displayName, role: joined.role, signedIn }, setCookie };
-  }
-
-  /** The invitation a link names, by the SHA-256 of its secret; a secret of the wrong shape names none. */
-  private async find(exec: Exec, secret: string, lock = false): Promise<InvitationRow | undefined> {
-    if (!INVITATION_PATTERN.test(secret)) return undefined;
-    const query = exec.select().from(invitation).where(eq(invitation.secretSha256, sha256(secret)));
-    return (await (lock ? query.for('update') : query))[0];
   }
 }

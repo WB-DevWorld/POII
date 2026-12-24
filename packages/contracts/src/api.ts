@@ -2440,6 +2440,11 @@ export const AccessLobbyStatus = z.object({
    * no parameters), or null when POII_ACCESSLOBBY_WEB_URL is not set.
    */
   verifyEmailUrl: z.url().nullable(),
+  /** ADR-0016 Amendment 1, part C: whether invited people join and sign in with AccessLobby too. Absent from an older API. */
+  teamSignIn: z.boolean().optional(),
+  /** With a session: whether this person may connect AccessLobby, and whether they have a POII password. */
+  canConnect: z.boolean().optional(),
+  hasPassword: z.boolean().optional(),
 });
 export type AccessLobbyStatus = z.infer<typeof AccessLobbyStatus>;
 
@@ -2450,7 +2455,14 @@ export type AccessLobbyStatus = z.infer<typeof AccessLobbyStatus>;
 export const AccessLobbySignInRequest = z.object({ next: z.string().max(512).optional(), fresh: z.boolean().optional() });
 export type AccessLobbySignInRequest = z.infer<typeof AccessLobbySignInRequest>;
 
-/** Reply of `/sign-in` and `/link`: AccessLobby's authorization URL and the browser binding (keep it in an HttpOnly cookie). */
+/**
+ * `POST /v1/auth/accesslobby/join` (ADR-0016 Amendment 1, part C): starts joining by an invitation with an AccessLobby
+ * account in place of a login and password. Only while team sign-in is on.
+ */
+export const AccessLobbyJoinRequest = z.strictObject({ secret: z.string().min(1).max(128), displayName: z.string().trim().min(1).max(200) });
+export type AccessLobbyJoinRequest = z.infer<typeof AccessLobbyJoinRequest>;
+
+/** Reply of `/sign-in`, `/join` and `/link`: AccessLobby's authorization URL and the browser binding (keep it in an HttpOnly cookie). */
 export const AccessLobbyFlowStarted = z.object({ url: z.url(), binding: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 export type AccessLobbyFlowStarted = z.infer<typeof AccessLobbyFlowStarted>;
 
@@ -2468,6 +2480,8 @@ export type AccessLobbyCallbackRequest = z.infer<typeof AccessLobbyCallbackReque
 export const AccessLobbyCallbackResponse = z.discriminatedUnion('intent', [
   z.object({ intent: z.literal('signin'), next: z.string() }),
   z.object({ intent: z.literal('link') }),
+  /** Joined and signed in, with the session in `Set-Cookie`. */
+  z.object({ intent: z.literal('join') }),
 ]);
 export type AccessLobbyCallbackResponse = z.infer<typeof AccessLobbyCallbackResponse>;
 
@@ -3840,7 +3854,7 @@ export const TeamResponse = z.object({
   members: z.array(TeamMemberView),
   total: z.number().int().min(0),
   openInvitations: z.number().int().min(0),
-  features: z.object({ passwordSignIn: z.boolean(), accessLobby: z.boolean(), auditLog: z.boolean(), connector: z.boolean(), ai: z.boolean() }),
+  features: z.object({ passwordSignIn: z.boolean(), accessLobby: z.boolean(), teamSignIn: z.boolean(), auditLog: z.boolean(), connector: z.boolean(), ai: z.boolean() }),
 });
 export type TeamResponse = z.infer<typeof TeamResponse>;
 

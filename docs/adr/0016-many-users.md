@@ -119,3 +119,14 @@ Status: proposed · 2026-12-23. The owner asked on 2026-12-23 for the team featu
 - **Leaving a role takes what came with it.** An approver's AI allowance ends; an admin's unused invitations are withdrawn, also when the admin is removed.
 - One value is added to `member_role`. PostgreSQL cannot take a value out of an enum again, so going back is: switch the setting off (admins count as approvers at once) or set the last admins to another role. The unused value does no harm, and an older API image gives a stored admin no access at all.
 - Not built: groups, per-project authority, organisation-wide policies and several workspaces.
+
+### C. Team sign-in: invited people use AccessLobby
+
+- `POII_TEAM_SIGNIN_ENABLED=true` lets an invited person join with their AccessLobby account, or connect it later, and sign in with it. It needs AccessLobby sign-in to be set up. Off: AccessLobby stays the owner's alone and nothing changes.
+- **This is the later decision ADR-0012 Amendment 1 left open** ("Members linking, and Join"). Its default 3 stands: members come after the owner's own AccessLobby test has passed, which is why this is switched on by hand and not with AccessLobby.
+- **An invitation is still the only way in.** AccessLobby proves who someone is; the invitation decides that they may be here and as what. An AccessLobby account without an invitation or a link gets nothing. Accounts are never matched by email, and the address is not read or kept.
+- **Joining asks for a fresh AccessLobby sign-in**, so a link opened in a shared browser never joins whoever was signed in there.
+- **A person who joined this way has no POII password.** They cannot unlink AccessLobby, and while AccessLobby is down they cannot sign in. The owner's password is unaffected. Switching team sign-in off shuts these people out until it is on again; the Team admin page shows who has no password.
+- **Back-channel logout is narrowed**, as ADR-0012 said it would be: only the sessions from the AccessLobby sign-in that ended. This holds for the owner too while the setting is on.
+- No migration. AccessLobby must admit each person to POII (its client `poii-staging` admits only people who were granted entry).
+- Not built: requiring AccessLobby (no passwords at all), creating accounts from a directory (SCIM), and other identity providers.
