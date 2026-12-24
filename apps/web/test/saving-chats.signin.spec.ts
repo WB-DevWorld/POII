@@ -366,6 +366,17 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
     await chat.getByRole('button', { name: 'Show the newest messages now', exact: true }).click();
     await expect(connectionById(p, id).getByTestId('capture-chat').getByTestId('capture-waiting')).toHaveCount(0);
 
+    // The Reader says it too, and shows them there (ADR-0026 §2).
+    expect((await hook(secret, chatId, [prompt('t3', 'Shown from the Reader.')])).status).toBe(200);
+    await p.goto(address);
+    await connectionById(p, id).getByTestId('capture-chat').getByRole('link').first().click();
+    await expect(p.getByTestId('reader-fidelity')).toHaveText('Saved word for word');
+    await expect(p.getByTestId('reader-waiting-messages')).toContainText('1 newer message is saved and will show by');
+    await expect(p.getByText('Shown from the Reader.')).toHaveCount(0);
+    await p.getByTestId('reader-settle-form').getByRole('button').click();
+    await expect(p.getByText('Shown from the Reader.').first()).toBeVisible();
+    await expect(p.getByTestId('reader-waiting-messages')).toHaveCount(0);
+
     // The page lists a connection's five newest chats; the rest are a link away.
     for (let i = 1; i <= 5; i++) expect((await hook(secret, `${chatId}-${i}`, [prompt('t1', `Chat ${i}.`)])).status).toBe(200);
     await p.goto(address);

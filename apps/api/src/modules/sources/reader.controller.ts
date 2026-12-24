@@ -5,7 +5,7 @@
 // pane); the suggestions, then every actor to name who made them; and the open mark's record, the record a passage is
 // added to, the label choices, a search and the Details' parts when asked. `GET /v1/sources/:id/reader` reads them at
 // once on the server and sends only what the Reader shows.
-import { Controller, Get, Headers, Inject, Param, Query } from '@nestjs/common';
+import { Controller, Get, Headers, Inject, Optional, Param, Query } from '@nestjs/common';
 import {
   AI_CONTEXT_HEADER, BrowseQuery, ChangesQuery, LINK_FIND_TITLES, ListAssignmentsQuery, ListSourcesQuery, ListLabelsQuery, ListLinksQuery, ListRecordsQuery, ListSuggestionsQuery, ReaderQuery,
   RecognitionQuery,
@@ -22,6 +22,8 @@ import { DB } from '../../common/tokens.js';
 import { parse } from '../../common/util.js';
 import type { Db } from '../../db/client.js';
 import { actor, record as recordTable, recordEvidence, sourceRevision } from '../../db/schema/index.js';
+import { savedChatOf } from '../connector/capture-reader.js';
+import { CaptureService } from '../connector/capture.service.js';
 import { IdentityService } from '../identity/identity.service.js';
 import { excerptOf, LabelsService } from '../labels/labels.service.js';
 import { SuggestionsService } from '../labels/suggestions.service.js';
@@ -99,6 +101,8 @@ export class ReaderController {
     @Inject(IdentityService) private readonly identity: IdentityService,
     @Inject(LinksService) private readonly links: LinksService,
     @Inject(RecognitionService) private readonly recognition: RecognitionService,
+    /** There only while saving chats is on (ADR-0026). */
+    @Optional() @Inject(CaptureService) private readonly capture?: CaptureService,
   ) {}
 
   @Get(':id/reader')
@@ -119,7 +123,7 @@ export class ReaderController {
       : undefined;
     const place = placeOf(filing);
     const weekAgo = new Date(Date.now() - WEEK_MS).toISOString();
-    const [links, recognition, nearby, assignments, suggested, current, questions, changes, record, labels, found, addTo, source, quoting, confirmed, everyone, byTitle, byText, linkTo] = await Promise.all([
+    const [links, recognition, nearby, assignments, suggested, current, questions, changes, record, labels, found, addTo, source, quoting, confirmed, everyone, byTitle, byText, linkTo, savedChat] = await Promise.all([
       this.links.forSource(ctx, id, parse(ListLinksQuery, {}), false).then(r => r.items),
       orProblem(this.recognition.recognise(ctx, id, parse(RecognitionQuery, { revisionId: q.revisionId }), false)),
       place ? this.organise.browse(ctx, parse(BrowseQuery, { ...place, limit: q.nearby }), false).then(({ withheld: _w, ...view }) => view) : null,
@@ -139,6 +143,7 @@ export class ReaderController {
       q.linkq && !q.linkTo ? this.sources.list(ctx, parse(ListSourcesQuery, { archived: 'all', title: q.linkq, limit: LINK_FIND_TITLES })) : null,
       q.linkq && !q.linkTo ? orProblem(this.search.search(ctx, parse(SearchQuery, { q: q.linkq, limit: 20 }), false)) : null,
       q.linkTo ? this.sources.list(ctx, parse(ListSourcesQuery, { archived: 'all', ids: q.linkTo })).then(r => r[0] ?? null) : null,
+      savedChatOf(this.db.orm, ctx.workspace.id, id, !!this.capture),
     ]);
     const { withheld: _w, ...suggestions } = suggested;
 
@@ -191,6 +196,7 @@ export class ReaderController {
         : null,
       linkFind: byTitle && byText ? { byTitle, byText } : null,
       linkTo,
+      savedChat,
     };
   }
 

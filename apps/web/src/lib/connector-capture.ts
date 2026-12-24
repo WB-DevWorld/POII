@@ -192,9 +192,9 @@ export function chatSummary(chat: CaptureChatView, when: (iso: string) => string
 }
 
 /** "3 newer messages are saved and will show by 14:40"; null when none waits. */
-export function waitingWords(chat: CaptureChatView, when: (iso: string) => string): string | null {
+export function waitingWords(chat: Pick<CaptureChatView, 'waiting' | 'settlesBy'>, when: (iso: string) => string): string | null {
   if (chat.waiting <= 0) return null;
-  const by = chat.settlesBy ? ` and will show by ${when(chat.settlesBy)}` : ' and will show soon';
+  const by = chat.settlesBy ? ` and will show by ${when(chat.settlesBy)}` : ' and will show once saving chats is on again';
   return `${chat.waiting === 1 ? '1 newer message is' : `${chat.waiting} newer messages are`} saved${by}.`;
 }
 

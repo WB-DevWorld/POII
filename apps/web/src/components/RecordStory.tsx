@@ -1,3 +1,4 @@
+import { RetoldTag } from '@/components/Badges';
 import type { RecordDetail, RecordSummary } from '@poii/contracts';
 import { actorName, formatTime } from '@/lib/format';
 import { placeWords } from '@/lib/file-parts';
@@ -77,6 +78,7 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
                 Said by {record.statedByDisplayName ? actorName(record.statedByDisplayName) : labelOf(statedRoleTerms, record.statedRole)}
                 {e.sourceTitle ? ` in “${e.sourceTitle}”` : ''}
                 {e.locator.place ? `, ${placeWords(e.locator.place)}` : ''}
+                {e.retold ? <> <RetoldTag /></> : null}
                 {read ? (
                   <>
                     {' · '}
