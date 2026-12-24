@@ -27,7 +27,7 @@ Tests use `node --test` and Playwright. Test data is made up ([fixtures](../../f
 - One browser file: `pnpm --filter @poii/web exec playwright test test/home.spec.ts`.
 - The sign-in run needs `POII_OWNER_BOOTSTRAP_PASSWORD` and `POII_SESSION_SECRET`. [ci.yml](../../.github/workflows/ci.yml) shows the full set.
 
-**VERIFIED 2026-12-24**, on `a5994aa` plus this documentation, with Node 24.24.0 in a clean Linux container: type check, build and page weight passed; API 838 of 838 tests, web units 619 of 619, MCP 15 of 15. `policy:check` passed 279 of 289, skipped 1, and 9 failed because that container's network does not allow the download of the scanner image. The browser suites were not run there; they run in CI on every pull request.
+**VERIFIED 2026-12-24**, on `a5994aa` plus this documentation, with Node 24.24.0 in a clean Linux container: type check, build and page weight passed; API 838 of 838 tests, web units 620 of 620 (these on `27ba85c`), MCP 15 of 15. `policy:check` passed 279 of 289, skipped 1, and 9 failed because that container's network does not allow the download of the scanner image. The browser suites were not run there; they run in CI on every pull request.
 
 ## What a change needs
 

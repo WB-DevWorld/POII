@@ -27,13 +27,18 @@ function files(dir: string, accept: RegExp): string[] {
 /** The text without fenced code, where a link is an example; line count kept. */
 const prose = (text: string) => text.replace(/^( *)(```|~~~)[\s\S]*?^\1\2\s*$/gm, block => block.replace(/[^\n]/g, ''));
 
+/** What a heading shows: a link's text, the words of a code span as they are, and no HTML tag. Read once, left to right. */
+function headingWords(heading: string): string {
+  const pieces = heading.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').matchAll(/`([^`]*)`|<[^<>]*>|([^`<]+|[`<])/g);
+  return [...pieces].map(([, code, words]) => code ?? words ?? '').join('');
+}
+
 /** GitHub's anchor for each heading (repeats get -1, -2, …) and every id written by hand. */
 function anchors(text: string): Set<string> {
   const found = new Set<string>();
   const seen = new Map<string, number>();
   for (const [, heading] of prose(text).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
-    const words = heading!.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]*>/g, '').replace(/[`*]/g, '');
-    const slug = words.toLowerCase().replace(/[^\p{L}\p{N}\p{M} _-]/gu, '').replace(/ /g, '-');
+    const slug = headingWords(heading!).toLowerCase().replace(/[^\p{L}\p{N}\p{M} _-]/gu, '').replace(/ /g, '-');
     const count = seen.get(slug) ?? 0;
     seen.set(slug, count + 1);
     found.add(count === 0 ? slug : `${slug}-${count}`);
@@ -58,6 +63,11 @@ function target(from: string, link: string): { path: string; anchor: string } {
   const path = file === '' ? from : slashes(relative(root, resolve(root, dirname(from), decodeURIComponent(file))));
   return { path, anchor };
 }
+
+test('a heading\'s anchor is the one GitHub makes', () => {
+  const text = ['# Two *plain* words', '## `GET /v1/items/<id>`, read', '## The <b>bold</b> one', '## A <<b>nested</b> tag', '## [A link](x.md) & more', '## Again', '## Again'].join('\n');
+  assert.deepEqual([...anchors(text)], ['two-plain-words', 'get-v1itemsid-read', 'the-bold-one', 'a-nested-tag', 'a-link--more', 'again', 'again-1']);
+});
 
 test('every relative link in the documents leads to a file, a folder or a heading that exists', () => {
   const broken: string[] = [];
