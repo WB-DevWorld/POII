@@ -27,10 +27,19 @@ import type {
   AssignmentMadeBy,
   AssignmentState,
   AssignmentView,
+  ChatChatsScopeKind,
+  ChatCitationLabel,
   ChatCoverage,
+  ChatFilesScopeKind,
   ChatItemLabel,
+  ChatMode,
+  ChatReadKind,
+  ChatReadOutcome,
+  ChatReadRefusal,
   ChatScopeKind,
+  ChatStatementBasis,
   ChatTurnState,
+  ChatTurnStopCode,
   ConnectorClientView,
   ConnectorGrantState,
   ConnectorScope,
@@ -578,6 +587,10 @@ export const aiTaskTerms: Vocabulary<AiTask> = {
   find_decisions: { label: 'Finding decisions', meaning: 'Drafts candidate facts, requirements, decisions and questions from a part of one source.' },
   ask: { label: 'Ask POII', meaning: 'Answers a question from confirmed records first, citing each statement. It never confirms anything.' },
   organise: { label: 'Organising', meaning: 'Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one.' },
+  work: {
+    label: 'Work with a model',
+    meaning: 'Answers in an Ask POII chat while the model asks POII to read files and earlier chats inside what you allowed. Every read is listed. It never confirms anything.',
+  },
 };
 
 /** ADR-0021 §3: which passages of a source an organising request sends (`scope`). */
@@ -655,6 +668,10 @@ export const aiConsentScopeTerms: Vocabulary<AiConsentScopeReason> = {
     label: 'Over the approval’s limit',
     meaning: 'What the approval has spent, plus the most this request could cost, would pass the approval’s own spending limit.',
   },
+  scope: {
+    label: 'More to read than approved',
+    meaning: 'The chat may now read more than when you approved: a file, folder or chat was added to what it may read, or its limit per question was raised. Narrowing it never asks again.',
+  },
 };
 
 /** ADR-0019 §9: why an approval still in force would make POII ask again (`needsRenewal`). */
@@ -714,6 +731,14 @@ export const chatTurnStateTerms: Vocabulary<ChatTurnState> = {
   answered: { label: 'Answered', meaning: 'The AI answered. Every statement kept points to a checked source; nothing was confirmed.' },
   answered_without_ai: { label: 'Answered without AI', meaning: 'POII answered by itself with what it found, labelled, at no cost. Nothing was sent to AI.' },
   failed: { label: 'No answer', meaning: 'There is no answer, for the reason shown. Send again to try once more.' },
+  to_check: {
+    label: 'Waiting for you to check',
+    meaning: 'The model asked to read more. Under Ask every time POII shows what it asked for and sends nothing until you choose.',
+  },
+  stopped: {
+    label: 'Stopped at a limit',
+    meaning: 'The question reached a limit before the model answered, for the reason shown. Nothing more was sent; what it read stays in the chat.',
+  },
 };
 
 /** ADR-0020 §4: how far an answer covers the question (`coverage`). */
@@ -736,6 +761,88 @@ export const chatLeftOutTerms: Record<'left_out', Term> = {
   left_out: {
     label: 'No longer available to this chat',
     meaning: 'It is marked never send to AI now, so POII no longer sends it, or the answers that used it, in this chat.',
+  },
+};
+
+/** ADR-0024 §1: how a chat works (`mode`), chosen when it starts and never changed. */
+export const chatModeTerms: Vocabulary<ChatMode> = {
+  records: { label: 'From my records', meaning: 'Answers come from your confirmed records first, each statement citing a checked source.' },
+  model: {
+    label: 'Work with a model',
+    meaning: 'The model asks POII to read files and earlier chats inside what you allowed, and may answer in its own words, labelled. Every read is listed.',
+  },
+};
+
+/** ADR-0024 §3: which files the model may ask to read in a chat (`scope.files.kind`). Never-send is never read. */
+export const chatFilesScopeTerms: Vocabulary<ChatFilesScopeKind> = {
+  named: { label: 'Only what I attach or name', meaning: 'The model may read only the files you attach to a message or name, up to 20.' },
+  folder: { label: 'This folder', meaning: 'The model may read every file in one folder, as it is at each read: files added later are included.' },
+  project: { label: 'This project', meaning: 'The model may read every file in one project, as it is at each read: files added later are included.' },
+  workspace: { label: 'Everything except never-send', meaning: 'The model may list and read every file in the workspace, except what is marked never send to AI.' },
+};
+
+/** ADR-0024 §7: which earlier chats the model may ask to read (`scope.chats.kind`). Only your own, never by search. */
+export const chatChatsScopeTerms: Vocabulary<ChatChatsScopeKind> = {
+  none: { label: 'No earlier chats', meaning: 'The model cannot read any earlier chat.' },
+  named: { label: 'The chats I name', meaning: 'The model may read the earlier chats of yours that you name, up to 10.' },
+  mine: { label: 'All my chats', meaning: 'The model may read any chat you started, except one that holds material marked never send to AI.' },
+};
+
+/** ADR-0024 §9: what a statement of an answer rests on (`basis`), shown on the statement itself. */
+export const chatStatementBasisTerms: Vocabulary<ChatStatementBasis> = {
+  records: { label: 'From your records', meaning: 'The statement cites what the model read, and POII checked each quote against the text.' },
+  model: { label: 'From the model, not from your records', meaning: 'The model’s own reasoning or knowledge. No source backs it; read it as a suggestion.' },
+};
+
+/** ADR-0024 §7: what a citation points to (`label` of a citation), strongest first. An earlier chat is never a record. */
+export const chatCitationLabelTerms: Vocabulary<ChatCitationLabel> = {
+  ...chatItemLabelTerms,
+  earlier_answer: {
+    label: 'From an earlier answer, not a record',
+    meaning: 'Something a model said in an earlier chat. It is an answer, not a record; cite a record or a source for anything that matters.',
+  },
+  earlier_message: { label: 'You wrote this in an earlier chat', meaning: 'Your own words in an earlier chat. Nobody has confirmed them.' },
+};
+
+/** ADR-0024 §2 and §6: what one read of a question was (`kind` of a read), each listed under What was sent. */
+export const chatReadKindTerms: Vocabulary<ChatReadKind> = {
+  attachment: { label: 'Attached by you', meaning: 'A file you attached to your message, sent with it from its beginning.' },
+  list: { label: 'Listed files', meaning: 'The model asked what it may read here: titles, lengths and dates of files in scope, never their text.' },
+  read_file: { label: 'Read a file', meaning: 'The model asked to read a file in scope, from a place it named.' },
+  search: { label: 'Searched', meaning: 'The model searched inside what you allowed, with POII’s own search. Never-send material is left out.' },
+  read_chat: { label: 'Read an earlier chat', meaning: 'The model asked to read an earlier chat of yours that you allowed, each part labelled by who said it.' },
+};
+
+/** ADR-0024 §2: how much of a read was sent (`outcome` of a read). */
+export const chatReadOutcomeTerms: Vocabulary<ChatReadOutcome> = {
+  whole: { label: 'Sent whole', meaning: 'All of it was sent.' },
+  part: { label: 'Sent in part', meaning: 'Part of it was sent; POII says which characters. The model can ask for the rest.' },
+  refused: { label: 'Not sent', meaning: 'Nothing of it was sent, for the reason shown.' },
+};
+
+/**
+ * ADR-0024 §2: why a read was not sent (`reason` of a read). The model gets one line for the first three alike, so it
+ * cannot learn that a never-send file exists; you see which it was.
+ */
+export const chatReadRefusalTerms: Vocabulary<ChatReadRefusal> = {
+  out_of_scope: { label: 'Not sent: outside what you allowed', meaning: 'The model asked for something outside this chat’s scope, or by a key POII never gave it.' },
+  never_send: { label: 'Not sent: marked never send to AI', meaning: 'It is marked never send to AI, so POII did not send it or say that it exists.' },
+  gone: { label: 'Not sent: no longer there', meaning: 'It was deleted, or you may no longer read it.' },
+  no_text: { label: 'Not sent: POII has no text for it', meaning: 'POII kept this file but could not read its text, so the model cannot read it either.' },
+  limit: { label: 'Not sent: this turn’s limit', meaning: 'The question had reached its limit of reads, characters or money, so the model was told to answer from what it had.' },
+  person_refused: { label: 'Not sent: you chose not to send it', meaning: 'Under Ask every time you chose Answer without them.' },
+  not_understood: { label: 'Not sent: the request was not understood', meaning: 'The model asked in a way POII does not take, so nothing was read.' },
+};
+
+/** ADR-0024 §4: why a question stopped without an answer (`failureCode` of a stopped turn). */
+export const chatTurnStopTerms: Vocabulary<ChatTurnStopCode> = {
+  work_round_limit: {
+    label: 'Did not finish in its steps',
+    meaning: 'The model still asked to read after the last step POII allows for one question. Nothing more was sent; Go on asks it to continue.',
+  },
+  work_turn_limit: {
+    label: 'Reached its limit in money',
+    meaning: 'The next step would have passed this question’s limit in money. Nothing more was sent; the cost so far is shown.',
   },
 };
 
@@ -935,6 +1042,15 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Ask POII: how far an answer covers it', field: 'coverage', terms: chatCoverageTerms },
   { heading: 'Ask POII: what an answer drew on', field: 'label (chat items)', terms: chatItemLabelTerms },
   { heading: 'Ask POII: no longer sent', field: 'leftOut', terms: chatLeftOutTerms },
+  { heading: 'Ask POII: how a chat works', field: 'mode (chats)', terms: chatModeTerms },
+  { heading: 'Ask POII: files the model may read', field: 'scope.files.kind (chats)', terms: chatFilesScopeTerms },
+  { heading: 'Ask POII: earlier chats the model may read', field: 'scope.chats.kind (chats)', terms: chatChatsScopeTerms },
+  { heading: 'Ask POII: what a statement rests on', field: 'basis (chat statements)', terms: chatStatementBasisTerms },
+  { heading: 'Ask POII: what a citation points to', field: 'label (chat citations)', terms: chatCitationLabelTerms },
+  { heading: 'Ask POII: what the model read', field: 'kind (chat reads)', terms: chatReadKindTerms },
+  { heading: 'Ask POII: how much of a read was sent', field: 'outcome (chat reads)', terms: chatReadOutcomeTerms },
+  { heading: 'Ask POII: why a read was not sent', field: 'reason (chat reads)', terms: chatReadRefusalTerms },
+  { heading: 'Ask POII: why a question stopped', field: 'failureCode (stopped chat turns)', terms: chatTurnStopTerms },
   { heading: 'AI for approvers', field: 'state (AI allowance)', terms: aiAllowanceStateTerms },
   { heading: 'AI limits: whose', field: 'scope (cap_reached)', terms: aiCapScopeTerms },
   { heading: 'Assistants: what they may do', field: 'scopes (connector)', terms: connectorScopeTerms },

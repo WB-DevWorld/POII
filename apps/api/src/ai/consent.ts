@@ -67,6 +67,8 @@ const SCOPE_WORDS: Record<AiConsentScopeReason, string> = {
   price_version: 'the AI prices changed since the approval',
   subject: 'it includes material outside what the approval covers',
   ceiling: 'it would pass the approval’s spending limit',
+  // ADR-0024 §3: raised only for chats that work with a model, from ADR-0024 §15 PR 4 on.
+  scope: 'the chat may now read more than when you approved, or its limit per question was raised',
 };
 
 /** 409 consent_out_of_scope: the request is outside the consent's scope. `details.reason` names which part (ADR-0019 §2). */
