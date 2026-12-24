@@ -321,6 +321,15 @@ test('after a file is brought in, the Reader opens with the notice that fits', (
   assert.equal(broughtInNotice({ ...base, outcome: 'same_content', deduplicated: true, neverSendTightened: true }), 'deduplicated-never-send');
   assert.equal(broughtInNotice({ ...base, outcome: 'revision_added' }, true), 'file-revision');
   assert.equal(broughtInNotice({ ...base, outcome: 'same_content', deduplicated: true }, true), 'file-same');
+  // Added from a project's page: filed there once read; a never-send project says so; a project gone meanwhile says the
+  // file was saved but not filed, as for text added there (createSourceAction).
+  assert.equal(broughtInNotice({ ...base, filing: { filed: true, neverSendTightened: false } }), 'file-read');
+  assert.equal(broughtInNotice({ ...base, filing: { filed: true, neverSendTightened: true } }), 'filed-never-send');
+  assert.equal(broughtInNotice({ ...base, filing: { filed: false, neverSendTightened: false } }), 'created-not-filed');
+  assert.equal(
+    broughtInNotice({ ...base, outcome: 'same_content', deduplicated: true, neverSendTightened: true, filing: { filed: true, neverSendTightened: false } }),
+    'deduplicated-never-send',
+  );
 });
 
 test('ADR-0025 §4: the Reader lays a file out with exactly the API\'s blocks, so every screen reads its "# " lines as text', () => {

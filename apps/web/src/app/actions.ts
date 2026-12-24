@@ -181,8 +181,11 @@ export async function createSourceAction(_state: ActionState, fd: FormData): Pro
     if (upload?.bytes) {
       // ADR-0025: a PDF, an office file, a picture: kept unchanged and read by a job, which the next page waits on. The
       // form sent it whole (up to its 64 MB limit); with JavaScript the browser sends it in parts instead.
+      // Added from a project's page: the job files it there once it has brought it in.
       const uploadId = await uploadBytes(upload.bytes, upload.fileName, upload.mediaType);
-      const jobId = await bringInUpload(uploadId, { title: trimmed(fd, 'title') || undefined, aiAllowed: fd.get('neverSendToAi') !== 'on' });
+      const jobId = await bringInUpload(uploadId, {
+        title: trimmed(fd, 'title') || undefined, aiAllowed: fd.get('neverSendToAi') !== 'on', projectId: idOrUndefined(trimmed(fd, 'projectId')),
+      });
       next = readingHref(jobId);
     } else {
       // A textarea cannot carry the clipboard's original line endings (browsers submit CRLF), so pasted text is
@@ -211,7 +214,7 @@ export async function createSourceAction(_state: ActionState, fd: FormData): Pro
       });
       // Added from a project's page: filed in that project, as its home unless the content was already in POII (an
       // existing source keeps the home it has). The source is saved either way; a filing that fails says so. A file
-      // brought in by a job above is not filed here: its source does not exist until the job has read it.
+      // brought in by a job above is filed by the job, the same way, once it has read it.
       const projectId = idOrUndefined(trimmed(fd, 'projectId'));
       let filed: 'no' | 'yes' | 'tightened' | 'failed' = 'no';
       if (projectId) {
@@ -253,16 +256,19 @@ export async function startFileBringInAction(input: {
   neverSendToAi?: boolean;
   sourceId?: string;
   note?: string;
+  /** Added from a project's page: the job files the new source there. */
+  projectId?: string;
 }): Promise<{ ok: true; href: string } | { ok: false; problem: Problem }> {
   try {
     if (!UUID.test(input.uploadId) || (input.sourceId !== undefined && !UUID.test(input.sourceId))) throw new InputProblem('Reload the page and try again.');
+    if (input.projectId !== undefined && !UUID.test(input.projectId)) throw new InputProblem('Reload the page and try again.');
     const title = (input.title ?? '').trim().slice(0, 500);
     const note = (input.note ?? '').trim().slice(0, 2000);
     if (input.sourceId) {
       const jobId = await addFileRevision(input.sourceId, input.uploadId, note || undefined);
       return { ok: true, href: readingHref(jobId, input.sourceId) };
     }
-    const jobId = await bringInUpload(input.uploadId, { title: title || undefined, aiAllowed: !input.neverSendToAi });
+    const jobId = await bringInUpload(input.uploadId, { title: title || undefined, aiAllowed: !input.neverSendToAi, projectId: input.projectId });
     return { ok: true, href: readingHref(jobId) };
   } catch (error) {
     const state = failure(error);
