@@ -6,6 +6,7 @@ import { ErrorReporter, reportProcessErrors } from './error-tracking/reporter.js
 import { JobRunner } from './jobs/job-runner.js';
 import { AiResultExpiry } from './modules/ai/ai-result-expiry.service.js';
 import { CaptureSettler } from './modules/connector/capture-settler.js';
+import { DeletionsList } from './ops/deletions-list.js';
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 
 // A wrong AccessLobby setting turns AccessLobby off instead of keeping POII from starting (config.ts, ConfigOptions).
@@ -32,6 +33,8 @@ void app.get(PassageIndexer).start();
 app.get(AiResultExpiry).start();
 // ADR-0026 §2: saved chats' waiting messages go into their readable copy when due; swept now, then once a minute.
 if (settings.capture) app.get(CaptureSettler).start();
+// docs/runbooks/deletions-list.md: deletions and never-send marks, listed beside the backups; nothing while it is off.
+app.get(DeletionsList).start();
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, async () => { await app.close(); await shutdown(); process.exit(0); });
 }

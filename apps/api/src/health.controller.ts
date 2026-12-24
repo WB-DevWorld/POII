@@ -7,6 +7,7 @@ type Response = { setHeader(name: string, value: string): unknown; status(code: 
 import type { Settings } from './config.js';
 import type { Db } from './db/client.js';
 import { opsBackupRun } from './db/schema/index.js';
+import { DeletionsList } from './ops/deletions-list.js';
 import { buildInfo, type BuildInfo } from './ops/ops-config.js';
 
 const migrationName = (file: string) => file.replace(/\.sql$/, '');
@@ -41,6 +42,7 @@ export class HealthController {
   constructor(
     @Inject('SETTINGS') private readonly settings: Settings,
     @Inject('DB') private readonly db: Db,
+    @Inject(DeletionsList) private readonly deletionsList: DeletionsList,
   ) {}
 
   /** no-store like every other answer here: /health is public, and behind the Cloudflare proxy nothing of it is cached. */
@@ -118,6 +120,8 @@ export class HealthController {
       backup: await this.lastBackup(),
       // AccessLobby sign-in: off (not set), on, or refused with the reason (the setting's name, never its value).
       accesslobby: this.settings.accesslobby ? 'on' : this.settings.accesslobbyRefused ? { refused: this.settings.accesslobbyRefused } : 'off',
+      // The list of deletions beside the backups (docs/runbooks/deletions-list.md): off, on or failing.
+      deletionsList: this.deletionsList.state,
     });
   }
 

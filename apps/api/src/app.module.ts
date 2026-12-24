@@ -117,6 +117,7 @@ import { CaptureSettler } from './modules/connector/capture-settler.js';
 // "Was this already ruled out, and why?" (ADR-0027): only while POII_RULED_OUT_ENABLED=true; otherwise its route does not exist (404).
 import { RuledOutController } from './modules/ruled-out/ruled-out.controller.js';
 import { RuledOutService } from './modules/ruled-out/ruled-out.service.js';
+import { DeletionsList } from './ops/deletions-list.js'; // docs/runbooks/deletions-list.md
 import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
 import { ChatsService } from './modules/chats/chats.service.js';
 
@@ -197,6 +198,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       LabelsService, RulesService, // ADR-0015 §6
       SuggestionsService, // ADR-0021 organising suggestions
       BackupJobs, // ADR-0015 §8 backups at any size
+      DeletionsList, // does nothing unless POII_DELETIONS_LIST_ENABLED=true
       ApiMetrics, // ADR-0015 §8 monitoring
       PeopleService, // ADR-0016 slice 1
       AiAllowanceService, // ADR-0022 the approver's own AI allowance

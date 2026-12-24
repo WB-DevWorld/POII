@@ -95,6 +95,7 @@ Start with the [operations guide](docs/operations/OPERATIONS.md) and [security a
 | Deploy to staging | [staging-deploy](docs/runbooks/staging-deploy.md) | Yes, on most merges since 2026-11-24 |
 | Deploy to production | [production-deploy](docs/runbooks/production-deploy.md) | **Never** |
 | Roll back, or restore data | [rollback-and-restore](docs/runbooks/rollback-and-restore.md) | The restore steps, in drills. No recorded real use |
+| Do deletions again after a restore, from the list kept outside the database | [deletions-list](docs/runbooks/deletions-list.md) | In tests only. Off by default |
 | Back up, and practise restoring | [backup-and-restore-drill](docs/runbooks/backup-and-restore-drill.md) | Yes: in CI, at full size locally, and on staging |
 | Rebuild on a new server | [rebuild-on-new-server](docs/runbooks/rebuild-on-new-server.md) | **Never rehearsed** |
 | Monitoring and errors | [monitoring](docs/runbooks/monitoring.md), [error-tracking](docs/runbooks/error-tracking.md), [uptime-and-disk-alert](docs/runbooks/uptime-and-disk-alert.md), [rules and metrics](infra/monitoring/README.md) | Staging only |

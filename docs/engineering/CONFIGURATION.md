@@ -128,6 +128,7 @@ All reach the server. [Runbook](../runbooks/backup-and-restore-drill.md).
 | `POII_BACKUP_S3_ENDPOINT`, `POII_BACKUP_S3_BUCKET`, `POII_BACKUP_S3_REGION`, `POII_BACKUP_S3_PREFIX` | prefix `poii/` | The bucket |
 | `POII_BACKUP_S3_ACCESS_KEY`, `POII_BACKUP_S3_SECRET_KEY` | none | |
 | `POII_BACKUP_S3_TIMEOUT_MS` | 600000 for uploads, 60000 otherwise | |
+| `POII_DELETIONS_LIST_ENABLED` | `false` | `true` also keeps [the list of deletions](../runbooks/deletions-list.md) at that target, by id only |
 
 ## Watching
 

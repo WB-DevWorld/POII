@@ -62,6 +62,11 @@ export interface Settings {
    * POII_RULED_OUT_ENABLED=true; while off, the route does not exist (404) and the tool is not offered.
    */
   ruledOutEnabled: boolean;
+  /**
+   * POII_DELETIONS_LIST_ENABLED: deletions and never-send marks are also listed, by id, at the backup target, so that they
+   * can be done again after a restore (docs/runbooks/deletions-list.md). Off unless true.
+   */
+  deletionsListEnabled: boolean;
   /** ADR-0017: how often the job runner looks for work. */
   jobs: { pollMs: number };
   /** ADR-0017: resumable uploads. */
@@ -142,6 +147,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
     capture: captureSettings(env), // ADR-0026, read in auth/settings.ts
     ruledOutEnabled: flagSetting(env, 'POII_RULED_OUT_ENABLED'),
+    deletionsListEnabled: flagSetting(env, 'POII_DELETIONS_LIST_ENABLED'),
   };
 }
 

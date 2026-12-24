@@ -1475,6 +1475,8 @@ export const HealthVersion = z.object({
     lastTarget: z.enum(['local', 's3']),
     lastStatus: z.enum(['running', 'succeeded', 'failed']),
   }).nullable(),
+  /** The list of deletions and never-send marks kept beside the backups. Absent from older APIs. */
+  deletionsList: z.enum(['off', 'on', 'failing']).optional(),
 });
 export type HealthVersion = z.infer<typeof HealthVersion>;
 // #14 auth and tokens (ADR-0009) ----------------------------------------------------------------------

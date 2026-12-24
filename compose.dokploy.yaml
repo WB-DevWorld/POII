@@ -184,6 +184,9 @@ services:
       POII_BACKUP_S3_SECRET_KEY: ${POII_BACKUP_S3_SECRET_KEY:-}
       POII_BACKUP_S3_REGION: ${POII_BACKUP_S3_REGION:-}
       POII_BACKUP_S3_PREFIX: ${POII_BACKUP_S3_PREFIX:-poii/}
+      # Lists deletions and never-send marks, by id only, at that same target, to do them again after a restore
+      # (docs/runbooks/deletions-list.md). Off until an environment sets it to true.
+      POII_DELETIONS_LIST_ENABLED: ${POII_DELETIONS_LIST_ENABLED:-false}
       POII_BACKUP_S3_TIMEOUT_MS: ${POII_BACKUP_S3_TIMEOUT_MS:-}
     volumes: [poii_storage:/data/storage]
     expose: ["3001"]
