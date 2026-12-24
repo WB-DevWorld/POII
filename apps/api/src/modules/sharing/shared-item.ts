@@ -233,7 +233,8 @@ export async function buildSharedItem(
       }
       marks.sort((a, b) => a.first - b.first || a.recordedAt.localeCompare(b.recordedAt));
       // Laid out as the reading view lays it out: a file that is not text (ADR-0025 §4) from its map, so its text is
-      // never read as Markdown or as a conversation. The map itself is not sent.
+      // never read as Markdown or as a conversation. The map goes with it, so a guest reads the text under its pages,
+      // sheets and slides (ADR-0025 §7: a link shows the text layer with its places). Nothing of the original goes.
       const parts = current.readState === null ? undefined : await revisionPartsOf(exec, workspaceId, current.id);
       return {
         kind: 'conversation',
@@ -242,6 +243,7 @@ export async function buildSharedItem(
         revision: { revisionNo: current.revisionNo, createdAt: iso(current.createdAt), contentText: text },
         layout: readingLayout(text, src.origin, parts),
         marks: marks.map(({ first: _first, recordedAt: _recordedAt, ...mark }) => mark),
+        ...(parts ? { parts } : {}),
       };
     }
 
