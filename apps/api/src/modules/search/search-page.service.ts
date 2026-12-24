@@ -42,8 +42,9 @@ export class SearchPageService {
     requireCapability(ctx.actor, 'read');
     const ws = ctx.workspace.id;
     const search = await this.searchService.search(ctx, query, ai);
-    const sourceHits = search.hits.filter(h => h.type === 'source');
-    const recordIds = search.hits.filter(h => h.type === 'record').map(h => h.id);
+    const shown = [...search.hits, ...(search.byMeaning?.hits ?? [])];
+    const sourceHits = shown.filter(h => h.type === 'source');
+    const recordIds = shown.filter(h => h.type === 'record').map(h => h.id);
 
     const [sources, records] = await Promise.all([
       this.sources(ws, sourceHits.map(h => ({ id: h.id, revisionId: h.passage?.revisionId ?? null }))),

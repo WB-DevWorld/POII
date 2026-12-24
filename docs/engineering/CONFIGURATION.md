@@ -94,6 +94,7 @@ Each is off by default and only the API reads it; while off, its routes answer 4
 | `POII_REVIEWS_ENABLED` | `false` | Yes | Checking records again: outcomes, review dates, what is due |
 | `POII_VOTES_ENABLED` | `false` | Yes | Group proposals and votes on records waiting for review |
 | `POII_RELATED_RECORDS_ENABLED` | `false` | Yes | The view of how records relate around one record |
+| `POII_MEANING_SEARCH_ENABLED` | `false` | Yes | Search by meaning with a small model on the server; raise POII_API_MEMORY_LIMIT to 1536m |
 
 ## Storage, uploads and search
 

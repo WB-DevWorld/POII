@@ -33,6 +33,7 @@ Every decision record, and what became of it. The records in [docs/adr/](../adr/
 | [ADR-0025](../adr/0025-files-that-are-not-text.md) | Files that are not text | [#283](https://github.com/WB-DevWorld/POII/pull/283) | The locked-down reader only. No format yet |
 | [ADR-0026](../adr/0026-capture-from-connected-tools.md) | Saving chats from connected tools | [#305](https://github.com/WB-DevWorld/POII/pull/305) | Claude Code is built, off by default; Claude and ChatGPT are not yet |
 | [ADR-0027](../adr/0027-features-beyond-release-one-off-by-default.md) | Features beyond release one are built now, each off by default; release one is accepted with all of them off | [#403](https://github.com/WB-DevWorld/POII/pull/403) | The rule only. The features are open pull requests |
+| [ADR-0028](../adr/0028-search-by-meaning.md) | Search by meaning beside the search by words, with a small model on the server | [#409](https://github.com/WB-DevWorld/POII/pull/409) | Built, off by default (`POII_MEANING_SEARCH_ENABLED`) |
 
 Records 0028 and 0029 exist only on open pull requests: search by meaning ([#409](https://github.com/WB-DevWorld/POII/pull/409)), and meetings and past chats ([#415](https://github.com/WB-DevWorld/POII/pull/415)).
 
