@@ -27,6 +27,7 @@ import type { StoragePort } from '../../ports/storage.js';
 import { CHAT_ORIGIN_KEY_PREFIX } from '../chats/chat-text.js'; // ADR-0020 Ask POII
 import { changeRecord, keepNeverSendFlags, toSummaries } from '../records/records.repository.js';
 import { writePassages } from './passages.js';
+import { OriginalsService } from './originals.service.js'; // ADR-0023 §8
 import { findSource, revisionMetaColumns, revisionsOf, toRevisionMeta, toSourceViews } from './sources.repository.js';
 
 type CreateSource = z.output<typeof CreateSourceRequest>;
@@ -65,6 +66,7 @@ export class SourcesService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
+    @Inject(OriginalsService) private readonly originals: OriginalsService,
   ) {}
 
   /**
@@ -275,6 +277,8 @@ export class SourcesService {
       ...view!,
       revisions: revisions.map(toRevisionMeta),
       currentRevision: { ...toRevisionMeta(current), contentText: text.contentText },
+      // ADR-0023 §8: whether the raw export this conversation was read from is held.
+      rawExport: await this.originals.describeRawExport(this.db.orm, row, current.id),
     };
   }
 
@@ -537,7 +541,11 @@ export class SourcesService {
     return rows.map(r => r.recordId);
   }
 
-  /** Hard delete: content, revisions, originals and search entries go; a tombstone stays; evidence becomes unavailable. */
+  /**
+   * Hard delete: content, revisions, originals and search entries go; a tombstone stays; evidence becomes unavailable.
+   * ADR-0023 §8: a held original (the raw export of an imported conversation) is a revision's stored original like any
+   * other and goes here with it; it sits in the source's own folder, so no other source shares it.
+   */
   async remove(ctx: RequestContext, id: string, input: DeleteSource): Promise<void> {
     requireCapability(ctx.actor, 'delete');
     const keys = await this.db.orm.transaction(async tx => {
@@ -568,8 +576,10 @@ export class SourcesService {
       }
       await audit(tx, ctx, 'source.deleted', 'source', id, {
         reason: input.reason ?? null, revisionCount: revisions.length, affectedRecordIds: recordIds,
+        heldOriginalCount: revisions.filter(r => r.originalSha256 !== null).length,
       });
-      return revisions.map(r => r.storageKey).filter((k): k is string => !!k);
+      // Revisions made from the same held bytes name one object: each key once.
+      return [...new Set(revisions.map(r => r.storageKey).filter((k): k is string => !!k))];
     });
     for (const key of keys) await this.storage.delete(key).catch(() => undefined);
   }
