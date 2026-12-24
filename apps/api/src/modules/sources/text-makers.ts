@@ -1,7 +1,7 @@
 // What makes a revision's text from a held original, and which version of it this POII runs now (ADR-0023 §8).
 //
 // A revision whose text was made from held bytes names what made it and its version (`text_made_by`,
-// `text_made_by_version`, migration 0024). When the importer changes, its version goes up here; nothing stored is
+// `text_made_by_version`, migration 0025). When the importer changes, its version goes up here; nothing stored is
 // rewritten by itself. A person can then ask for a new readable copy from the same original
 // (RevisionFromOriginalService), and every revision says which version made its text and which one runs now.
 //
