@@ -86,7 +86,6 @@ test('a form with drafts is used only on the pages chosen, never on sign-in, acc
     'app/home/HomeScreen.tsx',
     'app/records/[id]/page.tsx',
     'app/records/[id]/supersede/page.tsx',
-    'app/sources/[id]/page.tsx',
     'app/sources/[id]/read/page.tsx',
     'app/sources/new/page.tsx',
     'components/CandidateForm.tsx',
@@ -101,8 +100,8 @@ test('a form with drafts is used only on the pages chosen, never on sign-in, acc
     const text = readFileSync(path, 'utf8');
     assert.doesNotMatch(text, /DraftForm|offline-drafts|CandidateForm/, rel);
   }
-  // The candidate form is a draft form only where the source page says so.
-  assert.match(read('src', 'app', 'sources', '[id]', 'page.tsx'), /draft=\{draft\('source-record'\)\}/);
+  // The candidate form is a draft form only where the Reader says so, and never for a never-send source.
+  assert.match(read('src', 'app', 'sources', '[id]', 'read', 'page.tsx'), /draftSpec\(person, 'source-record', .*neverSendSource\)/);
 });
 
 test('the service worker and the offline copies never see drafts', () => {

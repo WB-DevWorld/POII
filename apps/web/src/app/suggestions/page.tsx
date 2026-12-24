@@ -139,7 +139,7 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
           {place.source ? (
             <li className={s.chip}>
               Source:{' '}
-              {sourceResult?.ok ? <a href={`/sources/${place.source}`}>{sourceResult.data.title || 'Untitled source'}</a> : 'a source that could not be loaded'}{' '}
+              {sourceResult?.ok ? <a href={`/sources/${place.source}/read`}>{sourceResult.data.title || 'Untitled source'}</a> : 'a source that could not be loaded'}{' '}
               <a className={s.clear} href={suggestionsHref({ ...place, source: undefined, offset: undefined })}>
                 Show every source
               </a>

@@ -113,7 +113,7 @@ export function filesHref(place: FilesPlace, notice?: string): string {
  * details at "Add evidence" for that record, as the folded sources list did.
  */
 export function openHref(sourceId: string, place: Pick<FilesPlace, 'addTo'>): string {
-  return place.addTo ? `/sources/${sourceId}?addTo=${place.addTo}#add-evidence` : `/sources/${sourceId}/read`;
+  return place.addTo ? `/sources/${sourceId}/read?addTo=${place.addTo}#add-evidence` : `/sources/${sourceId}/read`;
 }
 
 /** The browse API's query for a place (GET /v1/browse). */

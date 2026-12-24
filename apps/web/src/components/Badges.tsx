@@ -121,7 +121,7 @@ export function TimeValue({
                   {sourceId ? (
                     <>
                       {' · source: '}
-                      <a href={`/sources/${sourceId}`} data-testid="conflict-source">
+                      <a href={`/sources/${sourceId}/read`} data-testid="conflict-source">
                         {sources.find(s => s.id === sourceId)?.title ?? `not cited by this record (…${sourceId.slice(-8)})`}
                       </a>
                     </>

@@ -1,4 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
@@ -46,39 +47,40 @@ const ID = '[0-9a-f-]{36}';
 
 // ----- page helpers (same approach as smoke.spec.ts) ----------------------------------------------
 
-/** Raw offsets of `needle`, read from the rendered chunks (each carries its raw offset in data-o). */
-async function spanOf(page: Page, needle: string): Promise<{ start: number; end: number }> {
-  return page.locator('#source-text').evaluate((pre, text) => {
-    for (const chunk of Array.from(pre.querySelectorAll<HTMLElement>('[data-o]'))) {
-      const at = (chunk.textContent ?? '').indexOf(text);
-      if (at >= 0) {
-        const start = Number(chunk.dataset.o) + at;
-        return { start, end: start + text.length };
-      }
+/**
+ * Finds `needle` in the Reader's text, whose words sit in chunks that each carry their raw offset (`data-o`): words in
+ * bold are a chunk of their own, so a passage may run over several. With `select`, selects it as a person would.
+ */
+async function findText(page: Page, needle: string, select: boolean): Promise<{ start: number; end: number }> {
+  return page.locator('#reading-text').evaluate((root, { text, select }) => {
+    const points: Array<{ node: Text; at: number; offset: number }> = [];
+    let all = '';
+    for (const chunk of Array.from(root.querySelectorAll<HTMLElement>('[data-o]'))) {
+      const node = chunk.firstChild;
+      if (!(node instanceof Text)) continue;
+      for (let i = 0; i < node.data.length; i++) points.push({ node, at: i, offset: Number(chunk.dataset.o) + i });
+      all += node.data;
     }
-    throw new Error(`not found: ${text}`);
-  }, needle);
+    const found = all.indexOf(text);
+    const first = points[found];
+    const last = points[found + text.length - 1];
+    if (found < 0 || !first || !last || last.offset - first.offset !== text.length - 1) throw new Error(`not found: ${text}`);
+    if (select) {
+      const range = document.createRange();
+      range.setStart(first.node, first.at);
+      range.setEnd(last.node, last.at + 1);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    return { start: first.offset, end: last.offset + 1 };
+  }, { text: needle, select });
 }
 
-/** Selects `needle` inside the source text the way a person would, through the DOM selection. */
-async function selectText(page: Page, needle: string) {
-  await page.locator('#source-text').evaluate((pre, text) => {
-    for (const chunk of Array.from(pre.querySelectorAll<HTMLElement>('[data-o]'))) {
-      const node = chunk.firstChild;
-      const at = (node?.textContent ?? '').indexOf(text);
-      if (node && at >= 0) {
-        const range = document.createRange();
-        range.setStart(node, at);
-        range.setEnd(node, at + text.length);
-        const selection = window.getSelection()!;
-        selection.removeAllRanges();
-        selection.addRange(range);
-        return;
-      }
-    }
-    throw new Error(`not found: ${text}`);
-  }, needle);
-}
+/** Raw offsets of `needle` in the source. */
+const spanOf = (page: Page, needle: string) => findText(page, needle, false);
+/** Selects `needle` inside the source text, through the DOM selection. */
+const selectText = (page: Page, needle: string) => findText(page, needle, true);
 
 // How long a submit may take to redirect. Generous on purpose: on a busy machine the first requests of a run have
 // been seen to wait some 20 s before the browser sent them; a correct but slow answer is not a failure.
@@ -112,6 +114,12 @@ const statusTag = (scope: Page | Locator) => scope.getByTestId('lifecycle-status
 /** The list row (records list, or "records citing this source") that links to the record. */
 const rowFor = (list: Locator, recordId: string) => list.locator('li').filter({ has: list.page().locator(`a[href="/records/${recordId}"]`) });
 
+/** The Reader's Details with "Records that quote it" open. */
+async function openCiting(page: Page, sourceId: string) {
+  await page.goto(`/sources/${sourceId}/read?panel=details`);
+  await page.getByTestId('details-citing-fold').locator('summary').first().click();
+}
+
 async function addSource(page: Page, title: string, content: string): Promise<string> {
   await page.goto('/sources/new');
   await page.locator('#src-title').fill(title);
@@ -119,7 +127,7 @@ async function addSource(page: Page, title: string, content: string): Promise<st
   // Saving opens the reading view (first-use findings, ADR-0015 step 9); this journey goes on from the source page.
   await submit(page, 'Save source', new RegExp(`/sources/${ID}/read\\?notice=created-read`));
   const id = idFrom(page, 'sources');
-  await page.goto(`/sources/${id}`);
+  await page.goto(`/sources/${id}/read`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
   return id;
 }
@@ -138,7 +146,7 @@ type Candidate = {
 
 /** Creates a candidate on the source page from a real selection of `needle`; ends on the new record's page. */
 async function createCandidate(page: Page, sourceId: string, candidate: Candidate): Promise<string> {
-  await page.goto(`/sources/${sourceId}`);
+  await page.goto(`/sources/${sourceId}/read?panel=details&fold=write`);
   await expect(page.getByRole('button', { name: 'Use current selection' })).toBeVisible();
   const span = await spanOf(page, candidate.needle);
   await selectText(page, candidate.needle);
@@ -282,7 +290,7 @@ test('intent and observed: lifecycle status set on the record page shows on the 
   await expect(rowFor(list, observedId)).toHaveCount(0);
 
   // The source shows intent and observed reality side by side: both records, each with its kind and status.
-  await page.goto(`/sources/${sourceId}`);
+  await openCiting(page, sourceId);
   const citing = page.getByTestId('citing-records');
   await expect(citing.locator('li')).toHaveCount(2);
   await expect(rowFor(citing, intentId)).toContainText(intentTitle);
@@ -349,7 +357,7 @@ test('price conflict: both prices stay visible with their sources, and which one
   }
 
   // The source lists all three: both prices (one confirmed, one still a candidate) and the decision.
-  await page.goto(`/sources/${sourceId}`);
+  await openCiting(page, sourceId);
   const citing = page.getByTestId('citing-records');
   await expect(citing.locator('li')).toHaveCount(3);
   await expect(rowFor(citing, emailId)).toContainText('EUR 12.40');
@@ -395,7 +403,7 @@ test('one record cites several passages: two kept at creation, more added from t
   const limitId = await addSource(page, limitTitle, fixture('intent-vs-observed', 'spans'));
 
   // Two passages at creation: keep the first span, then select the second. The title stays what was typed.
-  await page.goto(`/sources/${pricesId}`);
+  await page.goto(`/sources/${pricesId}/read?panel=details&fold=write`);
   const candidateForm = page.getByTestId('candidate-form');
   await expect(candidateForm.getByRole('button', { name: 'Use current selection' })).toBeVisible();
   await expect(page.getByTestId('keep-span')).toBeDisabled();
@@ -425,7 +433,7 @@ test('one record cites several passages: two kept at creation, more added from t
   const cite = page.getByTestId('cite-another');
   await expect(cite.getByRole('link')).toHaveText([pricesTitle, 'Another source…']);
   await cite.getByRole('link', { name: pricesTitle }).click();
-  await page.waitForURL(new RegExp(`/sources/${pricesId}\\?addTo=${recordId}`));
+  await page.waitForURL(new RegExp(`/sources/${pricesId}/read\\?addTo=${recordId}`));
   const addForm = page.getByTestId('add-evidence-form');
   await expect(page.getByTestId('add-evidence-record')).toContainText(recordTitle);
   await expect(addForm.getByRole('button', { name: 'Use current selection' })).toBeVisible();
@@ -446,13 +454,14 @@ test('one record cites several passages: two kept at creation, more added from t
   await page.waitForURL(new RegExp(`/files\\?addTo=${recordId}`));
   await expect(page.getByTestId('picking-source')).toContainText(recordTitle);
   await page.getByTestId('files-list').getByRole('link', { name: limitTitle, exact: true }).click();
-  await page.waitForURL(new RegExp(`/sources/${limitId}\\?addTo=${recordId}`));
+  await page.waitForURL(new RegExp(`/sources/${limitId}/read\\?addTo=${recordId}`));
   await expect(page.getByTestId('add-evidence-record')).toContainText(recordTitle);
   await expect(addForm.getByRole('button', { name: 'Use current selection' })).toBeVisible();
+  await page.getByTestId('ev-position').locator('summary').click();
   await page.locator('#ev-start').fill('9');
   await page.locator('#ev-end').fill('4');
   await page.getByRole('button', { name: 'Add as evidence', exact: true }).click();
-  await expect(addForm.getByTestId('problem')).toContainText('the end offset must be after the start offset');
+  await expect(addForm.getByTestId('problem')).toContainText('its end must come after its start');
   await selectText(page, LIMIT_LOG);
   await expect(page.getByTestId('add-evidence-excerpt').locator('blockquote')).toHaveText(LIMIT_LOG);
   // Not through submit(): the refusal above is still on the page, and submit() would read it as a new one.
@@ -469,12 +478,12 @@ test('one record cites several passages: two kept at creation, more added from t
     .poll(() => page.getByTestId('mark-tag').evaluateAll(tags => tags.map(t => t.getAttribute('aria-label') ?? '')))
     .toContainEqual(expect.stringContaining(recordTitle));
   // The second source's page now lists the record, with the way back in to cite more of it.
-  await page.goto(`/sources/${limitId}`);
+  await openCiting(page, limitId);
   const citing = page.getByTestId('citing-records');
   await expect(rowFor(citing, recordId)).toContainText(recordTitle);
   await expect(rowFor(citing, recordId).getByRole('link', { name: 'Add another passage from this source' })).toHaveAttribute(
     'href',
-    new RegExp(`/sources/${limitId}\\?addTo=${recordId}#add-evidence$`),
+    new RegExp(`/sources/${limitId}/read\\?addTo=${recordId}#add-evidence$`),
   );
 
   // A citation added by mistake can be removed; the history keeps both steps.
@@ -507,7 +516,7 @@ test('conflicting dates: a value without a date, and the source each value comes
   };
 
   // The dated e-mail against the catalogue page that carries no date. The candidate form offers this source as [1].
-  await page.goto(`/sources/${sourceId}`);
+  await page.goto(`/sources/${sourceId}/read?panel=details&fold=write`);
   await expect(page.getByTestId('cand-effective-conflict-sources')).toContainText(`[1] ${sourceTitle}`);
   const recordId = await createCandidate(page, sourceId, {
     needle: PRICE_CATALOGUE, title: recordTitle, kind: 'fact', effective: { conflicting: '2026-07-08 supplier e-mail [1]\nno date catalogue page' },
@@ -517,7 +526,7 @@ test('conflicting dates: a value without a date, and the source each value comes
   await expect(effective.getByTestId('time-status')).toHaveAttribute('data-code', 'conflicting');
   await expect(effective.getByTestId('time-status')).not.toHaveClass(/\bdanger\b/);
   await expect(effective.locator('li')).toHaveText([`2026-07-08 00:00 UTC (supplier e-mail) · source: ${sourceTitle}`, 'no date (catalogue page)']);
-  await expect(effective.getByTestId('conflict-source')).toHaveAttribute('href', `/sources/${sourceId}`);
+  await expect(effective.getByTestId('conflict-source')).toHaveAttribute('href', `/sources/${sourceId}/read`);
   expect((await storedRecord()).timeConflicts).toEqual([
     { value: '2026-07-08T00:00:00.000Z', sourceId, note: 'effective: supplier e-mail' },
     { value: null, note: 'effective: catalogue page' },
@@ -578,7 +587,7 @@ test('conflicting dates: a value without a date, and the source each value comes
   expect(patched.ok(), await patched.text()).toBeTruthy();
   await page.goto(`/records/${recordId}`);
   await expect(effective.locator('li').first()).toContainText(`source: not cited by this record (…${otherId.slice(-8)})`);
-  await expect(effective.getByTestId('conflict-source').first()).toHaveAttribute('href', `/sources/${otherId}`);
+  await expect(effective.getByTestId('conflict-source').first()).toHaveAttribute('href', `/sources/${otherId}/read`);
   await page.locator('details.edit > summary').click();
   await expect(lines).toHaveValue('2026-07-08 00:00 supplier e-mail [2]\nno date catalogue page [1]');
   await expect(page.getByTestId('edit-effective-conflict-sources').locator('li')).toHaveText([
@@ -904,9 +913,11 @@ test('restore into a clean install reproduces the source, the record, its approv
   await expect.poll(() => passageAt(page)).toBe(LIMIT_DESIGN);
   await expect(page.getByTestId('reading-text')).toContainText(`Journey run ${runId} (restore).`);
   // The source's page holds the whole original, to the character.
-  await page.goto(`${clean}/sources/${seed.sourceId}`);
-  await expect(page.locator('#source-text')).toHaveAttribute('data-length', String(seed.content.length));
-  await expect(page.locator('#source-text')).toContainText(`Journey run ${runId} (restore).`);
+  await page.goto(`${clean}/sources/${seed.sourceId}/read?panel=details`);
+  await page.getByTestId('details-technical').locator('summary').first().click();
+  await expect(page.getByTestId('details-size')).toContainText(`${Buffer.byteLength(seed.content)} bytes`);
+  await expect(page.getByTestId('details-sha')).toHaveText(createHash('sha256').update(seed.content).digest('hex'));
+  await expect(page.locator('#reading-text')).toContainText(`Journey run ${runId} (restore).`);
   // The derived views work on the restored data: current decisions and search.
   await page.goto(`${clean}/decisions`);
   await expect(page.locator(`[data-testid="decision"] [data-testid="record-row-title"][href="/records/${seed.recordId}"]`)).toHaveText(seed.recordTitle);

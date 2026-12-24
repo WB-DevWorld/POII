@@ -27,8 +27,7 @@ import { expect, test } from './security-guard';
 //   Delete (a reason, the check box)                     Details, fold "Delete", with what is lost and what stays
 //   the passage marking form without JavaScript          "Write a record" takes the characters typed, as before
 //
-// The details page still answers at its address: moving every link to it here (a redirect that keeps the query) is
-// the next step. These tests drive each function from the Reader, against the real built API and web app.
+// The details page's address leads here with its query (lib/folds.ts sourceFold; the last tests below). These tests drive each function from the Reader, against the real built API and web app.
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 let seeded = 0;
@@ -204,6 +203,41 @@ test('delete: what is lost and what stays are said first; the box must be ticked
   expect([404, 410], 'the source is gone').toContain((await request.get(`${api}/v1/sources/${source.id}`)).status());
 });
 
+test('the old address leads to the Reader with its query, by a temporary redirect, and the browser keeps the part after #', async ({ page, request, baseURL }) => {
+  const source = await seedSource(request);
+  const old = `/sources/${source.id}`;
+  const cases: Array<[query: string, to: string]> = [
+    ['', '?panel=details'],
+    ['?start=3&end=9', '?start=3&end=9'],
+    [`?addTo=${source.id}`, `?addTo=${source.id}`],
+    ['?linkq=rota', '?panel=details&linkq=rota'],
+    ['?notice=updated', '?panel=details&notice=updated'],
+  ];
+  for (const [query, to] of cases) {
+    const r = await request.get(`${baseURL}${old}${query}`, { maxRedirects: 0 });
+    expect(r.status(), query).toBe(307);
+    const landed = new URL(r.headers()['location']!, baseURL);
+    expect(landed.pathname + landed.search, query).toBe(`${old}/read${to}`);
+  }
+  await page.goto(`${old}#labels`);
+  await expect(page).toHaveURL(`${baseURL}${old}/read?panel=details#labels`);
+  await expect(fold(page, 'details-labels-fold')).toHaveAttribute('open', '');
+});
+
+test('no position in characters shows unless asked for, and saving without a passage says what to do', async ({ page, request }) => {
+  const source = await seedSource(request);
+  await page.goto(`/sources/${source.id}/read?panel=details&fold=write#candidate`);
+  const write = fold(page, 'details-write-fold');
+  await expect(write).toHaveAttribute('open', '');
+  await expect(write.getByRole('button', { name: 'Use current selection' })).toBeVisible();
+  await expect(page.locator('#cand-start')).toBeHidden();
+  await page.locator('#cand-title').fill('Nothing picked');
+  await page.locator('#cand-kind').selectOption('fact');
+  await write.getByRole('button', { name: 'Save for review' }).click();
+  await expect(write.getByTestId('problem')).toContainText('Select the passage the record rests on');
+  await expect(page.locator('#cand-title')).toHaveValue('Nothing picked');
+});
+
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
@@ -215,6 +249,7 @@ test.describe('without JavaScript', () => {
     await expect(page.getByTestId('reader-never-send')).toBeVisible();
     const write = await openFold(page, 'details-write-fold');
     const at = source.content.indexOf('The gate opens at six.');
+    await write.getByTestId('cand-position').locator('summary').click();
     await write.locator('#cand-start').fill(String(at));
     await write.locator('#cand-end').fill(String(at + 'The gate opens at six.'.length));
     await page.locator('#cand-title').fill(`Gate opens at six (${runId})`);

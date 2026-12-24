@@ -2,11 +2,12 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { expectFocus, tabTo } from './focus';
 import { expectNoSeriousAxeFindings, expectSoundLayout, screenSeed } from './screens';
 import { expect, test } from './security-guard';
+import { formatTime } from '../src/lib/format';
 import { focusFaults, targetFaults } from './wcag';
 
 // The Reader's panel, its part "Details" (ADR-0023 §5: the details page /sources/<id> folds into the Reader). It
-// holds what the details page shows about a source, in folds, and its controls (reader-fold.spec.ts). The details
-// page still answers at its address, so the two are compared fact by fact. The panel's parts are links
+// holds what the details page showed about a source, in folds, and its controls (reader-fold.spec.ts); every fact is
+// compared with what the API holds. The panel's parts are links
 // (`?panel=details#reader-panel`): beside the text on a desktop, a sheet on a tablet (at the side) and on a phone (at
 // the bottom), closed by a link. Against the real built API and web app.
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
@@ -52,31 +53,30 @@ async function archive(request: APIRequestContext, sourceId: string) {
   expect(r.status(), await r.text()).toBe(200);
 }
 
-/** The facts as the details page shows them today. */
-async function detailsPageFacts(page: Page, sourceId: string) {
-  await page.goto(`/sources/${sourceId}`);
-  const meta = Object.fromEntries(
-    await page.locator('dl.meta > div').evaluateAll(divs => divs.map(d => [d.querySelector('dt')!.textContent!.trim(), d.querySelector('dd')!.textContent!.trim()])),
-  ) as Record<string, string>;
-  const tags = await page.locator('main p.row.tags').first().locator('.tag').allTextContents();
-  const revisions = await page
-    .getByRole('navigation', { name: 'Revisions' })
-    .getByRole('link')
-    .evaluateAll(links => links.map(a => ({ label: a.textContent!.trim(), title: a.getAttribute('title') ?? '', current: a.getAttribute('aria-current') === 'page' })));
-  const technical = (await page.locator('p.hint.mono').first().textContent())!.trim();
-  return { meta, tags, revisions, technical };
+/** The facts of a source, as the API holds them and in the words the old details page said them. */
+async function sourceFacts(request: APIRequestContext, sourceId: string) {
+  const source = await (await request.get(`${api}/v1/sources/${sourceId}`)).json();
+  const meta: Record<string, string> = {
+    Created: formatTime(source.createdAt), 'Media type': source.mediaType, Revisions: String(source.revisionCount), 'Records citing it': String(source.recordCount),
+  };
+  for (const [name, value] of Object.entries(source.origin ?? {})) {
+    if (value !== null && value !== undefined && value !== '') meta[`Origin ${name}`] = typeof value === 'string' ? value : JSON.stringify(value);
+  }
+  const revisions = (source.revisions as Array<{ revisionNo: number; createdAt: string; note: string | null }>)
+    .slice()
+    .sort((a, b) => b.revisionNo - a.revisionNo)
+    .map((r, i) => ({ label: i ? String(r.revisionNo) : `${r.revisionNo} (current)`, when: formatTime(r.createdAt), note: r.note }));
+  return { meta, revisions, kind: source.kind as string, archivedAt: source.archivedAt as string, current: source.currentRevision as { lineCount: number; byteLength: number; contentSha256: string } };
 }
 
-test('the Details panel shows each fact the details page shows, words first, and ids, hashes and codes only under "Technical details"', async ({ page, request }) => {
+test('the Details panel shows each fact of the source, words first, and ids, hashes and codes only under "Technical details"', async ({ page, request }) => {
   const source = await seedSource(request);
   await archive(request, source.id);
 
-  // What the details page says.
-  const old = await detailsPageFacts(page, source.id);
-  expect(old.tags[0], 'the details page shows the kind as its code').toBe('upload');
-  expect(old.tags[2]).toMatch(/^archived \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+  const old = await sourceFacts(request, source.id);
+  expect(old.kind).toBe('upload');
   expect(old.revisions.map(r => r.label)).toEqual(['2 (current)', '1']);
-  const [, lines, bytes, sha] = /^(\d+) lines · (\d+) bytes · sha256 ([0-9a-f]{16})…/.exec(old.technical)!;
+  const { lineCount: lines, byteLength: bytes, contentSha256: sha } = old.current;
 
   // The Reader: nothing of it until asked for; the link turns the panel to it and leads to it.
   await page.goto(`/sources/${source.id}/read`);
@@ -93,11 +93,11 @@ test('the Details panel shows each fact the details page shows, words first, and
   // The kind, as a plain-word tag that keeps its code.
   const kind = panel.getByTestId('details-kind');
   await expect(kind).toHaveText('Uploaded file');
-  await expect(kind).toHaveAttribute('data-code', old.tags[0]!);
-  // May it go to AI: the same tag as on the details page.
-  await expect(panel.locator('.tag[data-code="ai_allowed"]')).toHaveText(old.tags[1]!);
+  await expect(kind).toHaveAttribute('data-code', old.kind);
+  // May it go to AI.
+  await expect(panel.locator('.tag[data-code="ai_allowed"]')).toBeVisible();
   // Archived, since when.
-  await expect(panel.getByTestId('details-archived')).toHaveText(old.tags[2]!.replace(/^archived /, 'Archived since '));
+  await expect(panel.getByTestId('details-archived')).toHaveText(`Archived since ${formatTime(old.archivedAt)}`);
   // Created, the records that quote it, the versions.
   await expect(panel.getByTestId('details-created')).toHaveText(old.meta['Created']!);
   await expect(panel.getByTestId('details-records')).toHaveText(old.meta['Records citing it']!);
@@ -109,8 +109,7 @@ test('the Details panel shows each fact the details page shows, words first, and
   await expect(panel.getByTestId('details-format')).toHaveAttribute('data-code', old.meta['Media type']!);
   await expect(panel.getByTestId('details-from')).toHaveText(`An uploaded file, from Depot notes, file “${source.fileName}”`);
 
-  // The versions, newest first, each with its time and its note, as the details page's links carry them in their
-  // titles. Their fold starts closed while the newest version is read.
+  // The versions, newest first, each with its time and its note. Their fold starts closed while the newest version is read.
   const versionsFold = panel.getByTestId('details-versions-fold');
   await expect(versionsFold).not.toHaveAttribute('open');
   await versionsFold.locator('summary').first().click();
@@ -118,13 +117,13 @@ test('the Details panel shows each fact the details page shows, words first, and
   await expect(versions).toHaveCount(old.revisions.length);
   for (const [i, revision] of old.revisions.entries()) {
     const row = versions.nth(i);
-    const [when, note] = revision.title.split(' · ');
+    const { when, note } = revision;
     await expect(row.getByRole('link')).toHaveText(revision.label === '2 (current)' ? 'Version 2 (newest)' : `Version ${revision.label}`);
-    await expect(row).toContainText(when!);
+    await expect(row).toContainText(when);
     if (note) await expect(row).toContainText(`Note: ${note}`);
     else await expect(row).not.toContainText('Note:');
   }
-  expect(old.revisions[0]!.title).toContain(source.note);
+  expect(old.revisions[0]!.note).toBe(source.note);
   await expect(versions.nth(0).getByRole('link')).toHaveAttribute('aria-current', 'true');
   await expect(versions.nth(0)).toContainText('the one you are reading');
 
@@ -132,7 +131,7 @@ test('the Details panel shows each fact the details page shows, words first, and
   const technical = panel.getByTestId('details-technical');
   await expect(technical).not.toHaveAttribute('open');
   const shown = await panel.evaluate(el => (el as HTMLElement).innerText);
-  for (const code of [source.id, source.secondRevision, sha!, old.meta['Media type']!, 'Origin platform', 'north quay']) {
+  for (const code of [source.id, source.secondRevision, sha, old.meta['Media type']!, 'Origin platform', 'north quay']) {
     expect(shown, `not outside "Technical details": ${code}`).not.toContain(code);
   }
 
@@ -140,7 +139,7 @@ test('the Details panel shows each fact the details page shows, words first, and
   await technical.locator('summary').first().click();
   await expect(technical).toHaveAttribute('open', '');
   await expect(technical.getByTestId('details-size')).toHaveText(`${lines} lines · ${bytes} bytes`);
-  expect(await technical.getByTestId('details-sha').textContent()).toMatch(new RegExp(`^${sha}[0-9a-f]{48}$`));
+  await expect(technical.getByTestId('details-sha')).toHaveText(sha);
   await expect(technical.getByTestId('details-media-type')).toHaveText(old.meta['Media type']!);
   await expect(technical).toContainText(source.id);
   await expect(technical).toContainText(source.secondRevision);
@@ -166,9 +165,6 @@ test('the Details panel shows each fact the details page shows, words first, and
   await panel.getByTestId('details-technical').locator('summary').first().click();
   await expect(panel.getByTestId('details-sha')).toHaveText(firstVersion.contentSha256);
   await expect(panel.getByTestId('details-size')).toHaveText(`${firstVersion.lineCount} lines · ${firstVersion.byteLength} bytes`);
-  // And the details page agrees about that version too.
-  await page.goto(`/sources/${source.id}?revision=${source.firstRevision}`);
-  await expect(page.locator('p.hint.mono').first()).toContainText(`${firstVersion.lineCount} lines · ${firstVersion.byteLength} bytes · sha256 ${firstVersion.contentSha256.slice(0, 16)}…`);
 
   // Back in the Reader: the newest version again, then the panel's "Marks"; Details leaves nothing behind.
   await page.goto(`/sources/${source.id}/read?revision=${source.firstRevision}&panel=details`);

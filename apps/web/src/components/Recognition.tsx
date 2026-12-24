@@ -15,7 +15,7 @@ import s from './Recognition.module.css';
 // Read only: recognition links; it never merges, changes or deletes anything. Rendered on the server, whole.
 
 const sourceHref = (m: { sourceId: string; revisionId?: string; isCurrentRevision?: boolean }) =>
-  `/sources/${encodeURIComponent(m.sourceId)}${m.revisionId && m.isCurrentRevision === false ? `?revision=${encodeURIComponent(m.revisionId)}` : ''}`;
+  `/sources/${encodeURIComponent(m.sourceId)}/read${m.revisionId && m.isCurrentRevision === false ? `?revision=${encodeURIComponent(m.revisionId)}` : ''}`;
 
 function Matches({ matches, testId }: { matches: RecognitionMatch[]; testId: string }) {
   return (

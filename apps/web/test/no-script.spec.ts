@@ -58,9 +58,10 @@ test('without JavaScript, a source, its reading view and the records list show t
   await expectWhole(page, 'the source');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 
-  // Its reading view, reached by the link on the source.
-  await page.getByTestId('read-source').click();
-  await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read$`));
+  // The old address of its details leads to the Reader, its Details open.
+  await expect(page).toHaveURL(new RegExp(`/sources/${source.id}/read\\?panel=details$`));
+  await expect(page.getByTestId('reader-details')).toBeVisible();
+  await page.goto(`/sources/${source.id}/read`);
   await expectWhole(page, 'the reading view');
   await expect(page.getByTestId('reader')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
