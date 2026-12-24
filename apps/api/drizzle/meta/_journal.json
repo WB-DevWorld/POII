@@ -176,6 +176,13 @@
       "when": 1797183940195,
       "tag": "0024_held_originals",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797185579687,
+      "tag": "0025_files_not_text",
+      "breakpoints": true
     }
   ]
 }

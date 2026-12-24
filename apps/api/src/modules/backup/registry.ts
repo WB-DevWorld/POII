@@ -9,6 +9,7 @@ import {
   actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, label, labelAssignment, organisePassageDone, organiseRule, organiseSuggestion,
   personSetting, project, record, recordEvidence, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
 } from '../../db/schema/index.js';
+import { sourceRevisionPart } from '../../db/schema/index.js'; // ADR-0025 files that are not text
 import { chat, chatCitation, chatMaterial, chatProposal, chatTurn } from '../../db/schema/index.js'; // ADR-0020 Ask POII
 import type { Exec } from '../../db/types.js';
 import { originalStorageKey } from '../sources/originals.service.js'; // ADR-0023 §8
@@ -94,6 +95,13 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     heldOriginalKey: row => originalStorageKey(String(row.sourceId), String(row.originalSha256)),
     rowBytes: sourceRevisionBytes(),
   },
+  // ADR-0025 §3 and §9: the map of a file's text layer (where each page, sheet, slide, notes block and heading sits).
+  // Carried because it cannot always be made again: the extractor that made it may be gone, and a restore reads no file
+  // again. A read sheet's cell map can be large, so rows are fetched by size.
+  {
+    name: 'source_revision_part', table: sourceRevisionPart, label: 'pages, sheets and slides of files', v1Key: null, hasWorkspaceId: true,
+    scope: ofWorkspace(sourceRevisionPart.workspaceId), rowBytes: sourceRevisionPartBytes(),
+  },
   { name: 'source_tombstone', table: sourceTombstone, label: 'notes of deleted sources', scope: ofWorkspace(sourceTombstone.workspaceId), v1Key: 'tombstones', hasWorkspaceId: true },
   { name: 'source_arrival', table: sourceArrival, label: 'arrivals', scope: ofWorkspace(sourceArrival.workspaceId), v1Key: 'sourceArrivals', hasWorkspaceId: true },
   {
@@ -175,6 +183,11 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
 /** The bulk of a revision row: its text. */
 function sourceRevisionBytes(): SQL {
   return sql`octet_length(${sourceRevision.contentText})`;
+}
+
+/** The bulk of a part of a file's map: a sheet's cell map, and a sheet's name or a heading's words. */
+function sourceRevisionPartBytes(): SQL {
+  return sql`256 + coalesce(octet_length(${sourceRevisionPart.lineRuns}::text), 0) + coalesce(octet_length(${sourceRevisionPart.name}), 0)`;
 }
 
 /**

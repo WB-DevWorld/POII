@@ -63,6 +63,10 @@ Revisions stored before passages existed are indexed by a backfill: the API star
 
 `source_revision.search_vector`, the old whole-text index, is no longer read by search. A `tsvector` holds at most 1 MB, so it used to refuse a long text with many distinct words outright; since migration 0007 it is null for such a text instead (`poii_revision_tsvector`). It is removed by a later contract migration.
 
+### Files that are not text (ADR-0025, the data model only so far)
+
+A PDF or an office file will keep its original and have its text layer read from it; nothing brings one in yet. What exists is the model. A file's revision is an ordinary revision whose `content_text` is the text layer (only text from the file, parts joined by a blank line, empty when it was not read), so every locator, passage, search, mark and never-send rule works on it unchanged. The revision also names its original (`original_sha256`, size, media type, the file name it arrived under, kept under `sources/<source id>/originals/<sha256>`, the same columns and key as a conversation's raw export, ADR-0023 §8), how the text was made (`text_made_by`, its version and the libraries' versions) and `read_state` (`read`, `read_in_part`, `not_read`) with `read_reason` (`no_text`, `locked`, `damaged`, `too_large`, `type_not_read`, `stopped`). `source_revision_part` is its map: where each page, sheet, slide, notes block and heading sits in the text layer, with a sheet's cells. A locator (`Locator`, `packages/contracts`) has an optional `place`, computed from the map: `{ kind: "page", from, to }`, `{ kind: "sheet", sheet, range }` (`range` in A1 notation, a passage never runs from one sheet into another), `{ kind: "slide", from, to, notes }` or `{ kind: "paragraph", from, to, heading }`. A text source has no `place`. A file's revision will be unique in its source by its original, the extractor and version that read it, and its text, and every other revision by its text; until the contract migration that drops the old rule (`source_revision_hash_unique`), every revision is also unique by its text.
+
 ## Records
 
 | Method | Path | Body → Response | Notes |
