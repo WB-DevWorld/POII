@@ -6,6 +6,8 @@ packages:
   - tools/*
 allowBuilds:
   esbuild: true
+  # onnxruntime-web (ADR-0028) brings it; its install script only prints a version notice.
+  protobufjs: false
   sharp: true
 minimumReleaseAgeExclude:
   - '@types/node@24.19.2'
