@@ -118,6 +118,8 @@ export class HealthController {
       backup: await this.lastBackup(),
       // AccessLobby sign-in: off (not set), on, or refused with the reason (the setting's name, never its value).
       accesslobby: this.settings.accesslobby ? 'on' : this.settings.accesslobbyRefused ? { refused: this.settings.accesslobbyRefused } : 'off',
+      // ADR-0027 work apps, the same way.
+      workApps: this.settings.connectorApps ? 'on' : this.settings.connectorAppsRefused ? { refused: this.settings.connectorAppsRefused } : 'off',
     });
   }
 

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  accountNav, auditNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, settingsNav, sharingNav, showsMenu, spendingTodayNav, teamNav,
+  accountNav, auditNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, settingsNav, sharingNav, showsMenu, spendingTodayNav, teamNav, workAppsNav,
   waitingFigure, waitingNav, waitingWords,
   DEVICE_WIDTHS, menuWords,
 } from '../src/lib/navigation';
@@ -234,7 +234,7 @@ test('every box a table scrolls in is positioned, so a hidden column label canno
 });
 
 test('the menu: one label and one short word per item, the current page found from path and query', () => {
-  const items = [newChatNav, ...primaryNav, settingsNav, ...moreNav, peopleNav, teamNav, sharingNav, connectorNav, auditNav, accountNav];
+  const items = [newChatNav, ...primaryNav, settingsNav, ...moreNav, peopleNav, teamNav, sharingNav, connectorNav, workAppsNav, auditNav, accountNav];
   assert.equal(new Set(items.map(i => i.href)).size, items.length, 'no address listed twice');
   // Every label in the menu is used once: the fixed items, the search field's and the line with today's AI spending.
   const labels = [...items, searchNav, spendingTodayNav].map(i => i.label);
@@ -264,6 +264,7 @@ test('the menu: one label and one short word per item, the current page found fr
   assert.deepEqual(current('/settings/ai'), ['AI spending']);
   assert.deepEqual(current('/settings/connector'), ['Assistants']);
   assert.deepEqual(current('/settings/audit'), ['Audit log']);
+  assert.deepEqual(current('/settings/connector-apps'), ['Work apps']);
   assert.deepEqual(current('/sharing'), ['Shared links']);
   assert.deepEqual(current('/sharing/0b7a6c1e-2f3d-4a5b-8c9d-0e1f2a3b4c5d'), ['Shared links']);
   assert.deepEqual(current('/picture'), ['The current picture']);
@@ -291,8 +292,8 @@ test('the menu\'s order and words are the decided ones (ADR-0023 §4); five labe
   assert.equal(spendingTodayNav.label, 'AI spending today');
   assert.equal(spendingTodayNav.href, '/settings/ai');
   assert.deepEqual(
-    [settingsNav, ...moreNav, peopleNav, teamNav, sharingNav, connectorNav, auditNav, accountNav].map(i => i.label),
-    ['Settings', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Team admin', 'Shared links', 'Assistants', 'Audit log', 'Account'],
+    [settingsNav, ...moreNav, peopleNav, teamNav, sharingNav, connectorNav, workAppsNav, auditNav, accountNav].map(i => i.label),
+    ['Settings', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Team admin', 'Shared links', 'Assistants', 'Work apps', 'Audit log', 'Account'],
   );
   // The rail of a tablet shows New chat and the ways in under their short words: few enough to fit a short screen, each
   // a short word that is part of its label. Everything else is one press away, in the drawer the rail's button opens
@@ -348,7 +349,7 @@ test('the sign-in and invitation pages show no menu; every other page does', () 
 });
 
 test('each role is offered only the pages it can use: a viewer reads, an approver also asks and imports, the owner has the rest', () => {
-  const items = [newChatNav, ...primaryNav, spendingTodayNav, ...moreNav, peopleNav, teamNav, sharingNav, connectorNav, auditNav];
+  const items = [newChatNav, ...primaryNav, spendingTodayNav, ...moreNav, peopleNav, teamNav, sharingNav, connectorNav, workAppsNav, auditNav];
   const menu = (allowed: Parameters<typeof offered>[1]) => items.filter(i => offered(i, allowed)).map(i => i.label);
   const waysIn = ['Home', 'Waiting for review', 'The current picture', 'All files and folders'];
   const reading = [...waysIn, 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Export', 'Glossary'];
@@ -358,9 +359,9 @@ test('each role is offered only the pages it can use: a viewer reads, an approve
   // ADR-0022: an approver the owner allows AI also finds AI spending, with their own daily limits, and today's figure.
   assert.deepEqual(menu(['read', 'propose', 'confirm', 'ai_execute']), ['New chat', ...waysIn, 'AI spending today', ...reading.slice(4, 9), 'Import', 'Export', 'AI spending', 'Glossary']);
   const owner = menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps']);
-  // ADR-0015 §13, ADR-0016 §4: Assistants, Team admin and Audit log only while each is on, when /v1/me also offers the owner its capability.
-  assert.deepEqual(owner, items.filter(i => i !== connectorNav && i !== auditNav && i !== teamNav).map(i => i.label));
-  assert.deepEqual(menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'view_audit', 'manage_roles', 'manage_admins']), items.map(i => i.label));
+  // ADR-0015 §13, ADR-0016 §4, ADR-0027: Assistants, Work apps, Team admin and Audit log only while each is on, when /v1/me also offers the owner its capability.
+  assert.deepEqual(owner, items.filter(i => i !== connectorNav && i !== auditNav && i !== teamNav && i !== workAppsNav).map(i => i.label));
+  assert.deepEqual(menu(['read', 'propose', 'confirm', 'delete', 'ai_execute', 'backup', 'restore', 'manage_tokens', 'manage_people', 'oversee_work', 'manage_organising', 'share', 'manage_caps', 'manage_connectors', 'manage_work_apps', 'view_audit', 'manage_roles', 'manage_admins']), items.map(i => i.label));
   // ADR-0016 Amendment 1: an admin runs the team.
   assert.deepEqual(menu(['read', 'propose', 'confirm', 'manage_people', 'oversee_work', 'manage_organising', 'view_audit', 'manage_roles']),
     ['New chat', ...reading.slice(0, 9), 'Import', 'Export', 'Glossary', 'People', 'Team admin', 'Audit log']);

@@ -7,6 +7,7 @@ import { JobRunner } from './jobs/job-runner.js';
 import { AiResultExpiry } from './modules/ai/ai-result-expiry.service.js';
 import { CaptureSettler } from './modules/connector/capture-settler.js';
 import { MeaningIndexer } from './modules/search/meaning-indexer.service.js';
+import { ConnectorAppsService } from './modules/connector-apps/connector-apps.service.js';
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 
 // A wrong AccessLobby setting turns AccessLobby off instead of keeping POII from starting (config.ts, ConfigOptions).
@@ -35,6 +36,8 @@ app.get(MeaningIndexer).start();
 app.get(AiResultExpiry).start();
 // ADR-0026 §2: saved chats' waiting messages go into their readable copy when due; swept now, then once a minute.
 if (settings.capture) app.get(CaptureSettler).start();
+// ADR-0027: background reading of work apps, for the connections that have it on; only while work apps are on.
+if (settings.connectorApps) app.get(ConnectorAppsService).start();
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, async () => { await app.close(); await shutdown(); process.exit(0); });
 }

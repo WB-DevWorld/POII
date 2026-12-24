@@ -118,6 +118,10 @@ import { CAPTURE_MESSAGES_PATH, captureBodyLimit } from './modules/connector/cap
 import { CaptureController } from './modules/connector/capture.controller.js';
 import { CaptureService } from './modules/connector/capture.service.js';
 import { CaptureSettler } from './modules/connector/capture-settler.js';
+// ADR-0027 work apps: only while POII_WORK_APPS_ENABLED=true and its key is right; otherwise none of its routes exists (404).
+import { createConnectorApps, type ConnectorApps } from './adapters/connector-apps.js';
+import { ConnectorAppsController } from './modules/connector-apps/connector-apps.controller.js';
+import { CONNECTOR_APPS, ConnectorAppsService } from './modules/connector-apps/connector-apps.service.js';
 import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
 import { ChatsService } from './modules/chats/chats.service.js';
 // ADR-0016 §4 audit log: only while POII_AUDIT_LOG_ENABLED=true; otherwise its routes do not exist (404).
@@ -159,6 +163,8 @@ export interface Ports {
   embedding: EmbeddingPort | null;
   /** ADR-0029: absent or null while no transcription provider is set. */
   transcription?: TranscriptionPort | null;
+  /** ADR-0027: the work-app adapters; the real ones when left out. */
+  connectorApps?: ConnectorApps;
 }
 
 export function createPorts(settings: Settings, db: Db): Ports {
@@ -177,6 +183,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
   const reviews = settings.reviewsEnabled;
   const votes = settings.votesEnabled;
   const related = settings.relatedRecordsEnabled;
+  const connectorApps = settings.connectorApps !== null; // ADR-0027
   @Module({
     controllers: [
       HealthController, IdentityController, SourcesController, RecordsController, ViewsController, QuestionsController, ChangesController, SearchController,
@@ -208,6 +215,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(settings.teamAdmin ? [TeamController, MemberRolesController] : []), // ADR-0016 Amendment 1, part B
       ...(settings.meetingsEnabled ? [MeetingsController] : []), // ADR-0029
       ...(settings.pastChatsEnabled ? [PastChatsController] : []),
+      ...(connectorApps ? [ConnectorAppsController] : []), // ADR-0027
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -250,6 +258,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(settings.teamAdmin ? [TeamAdminService] : []), // ADR-0016 Amendment 1, part B
       { provide: AI_TRANSCRIPTION_PORT, useValue: ports.transcription ?? null }, ...(settings.meetingsEnabled ? [MeetingsService] : []), // ADR-0029
       ...(settings.pastChatsEnabled ? [PastChatsService] : []),
+      ...(connectorApps ? [ConnectorAppsService, { provide: CONNECTOR_APPS, useValue: ports.connectorApps ?? createConnectorApps() }] : []), // ADR-0027
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],

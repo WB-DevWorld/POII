@@ -24,6 +24,7 @@ Authorization goes through the identity port on every request, and every check a
 | `view_audit` (read and export the audit log; offered only while it is on) | yes | no | no | **no** | no |
 | `manage_roles` (change roles, end sign-ins, the Team admin page; offered only while team admin is on) | yes (an admin too) | no | no | **no** | no |
 | `manage_admins` (the same for an admin, and making or removing one) | yes | no | no | **no** | no |
+| `manage_work_apps` (connect, read, change and disconnect the apps POII reads from; offered only while work apps are on) | yes | no | no | **no** | no |
 
 An approver's `ai_execute` and `ai_top_tier` come from their AI allowance (ADR-0022, "People and invitations" below), read with the membership on every request and again under the provider's lock before a call's cost is reserved; it never brings `manage_caps` (no standing consent, no workspace caps). A person whose role does not hold the capability gets `403 role_not_allowed` with `details: { role, capability }` (for example `{ role: 'approver', capability: 'manage_organising' }` on `POST /v1/rules`). A viewer may still change their own display settings (`PATCH /v1/me/settings`), note a visit (`POST /v1/me/visit`, or `POST /v1/frame`, which notes it too), clear their own list of what they opened (`DELETE /v1/me/recent`), and use the read-class POSTs: context packs, the agent-instructions export and a conversation-import preview, which store an export record or nothing.
 
@@ -779,3 +780,30 @@ Off unless the API runs with `POII_RELATED_RECORDS_ENABLED=true` (ADR-0027); whi
 - A caller working for an AI (an AI assistant, or `X-POII-AI-Context: 1`) never sees a record quoting a never-send source; such a record itself answers 404.
 
 Two queries whatever the page. The page `/related?record=<id>` makes one call.
+
+## Work apps (ADR-0027)
+
+POII reads GitHub, Slack, Jira Cloud, Google Drive and a mailbox (IMAP) into sources, from the places the owner names. It is **off by default**: while `POII_WORK_APPS_ENABLED` is not `true`, every path in this section answers `404`, `/v1/me` does not offer `manage_work_apps`, and nothing is read. How the owner switches it on and gets each app's key: `docs/runbooks/work-apps.md`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `POII_WORK_APPS_ENABLED` | `false` | `true` switches work apps on. Anything but `true`, `false` or empty stops the start. |
+| `POII_WORK_APPS_ENCRYPTION_KEY` | unset | Needed when on: 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts each connection's key. Missing or wrong: work apps stay off, the API logs `config.connector_apps_refused` and `GET /health/version` says why in `workApps`; everything else works. Changing it means entering every app's key again. |
+
+| Method | Path | Body → reply | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/connector-apps` | → `WorkAppsResponse` `{ items, max }` | Every connection, newest first, at most 20, in one reply: all the page shows. Never a key. |
+| POST | `/v1/connector-apps` | `CreateWorkAppRequest` → `WorkAppView` | 201. POII signs in to the app and checks every place first; nothing is stored when the app refuses (`400 work_app_refused`), asks to wait (`503 work_app_busy`) or cannot be reached (`503 work_app_unavailable`). `409 work_apps_full` past 20. |
+| PATCH | `/v1/connector-apps/:id` | `UpdateWorkAppRequest` → `WorkAppView` | New `settings` need the `secret` again, so a stored key never goes to a server it was not given for. Another app: `400 work_app_differs`. |
+| POST | `/v1/connector-apps/:id/read` | → `WorkAppView` | 202. Reads now, as a background job (`jobId`); joins the one on its way. |
+| DELETE | `/v1/connector-apps/:id` | → 204 | Forgets the connection and its key and stops a reading. The sources stay. |
+
+All need `manage_work_apps` (the owner; never a token or an AI). Changes are audited (`work_app.connected`, `.updated`, `.disconnected`, `.read`), never with the key. None of these requests is stored for Idempotency-Key replay, not even as a hash.
+
+**What is read.** One issue, pull request, Slack thread, document or e-mail is one source of kind `import`, with its address and the connection in `origin` (`importedFrom: 'work-app'`). It is text to quote from, never instructions: the lines of what people wrote are quoted, so a message cannot pass for another speaker. A changed item is a new revision, an unchanged one leaves no trace, and one the owner deleted is not brought back. Reading never creates, confirms or changes a record. PDF and Office files, attachments and anything too large are left out and counted (`totals.leftOut`). The first reading goes back 30 days (`readFrom`).
+
+**AI.** `aiAllowed` is `false` unless the owner says otherwise. A connection made stricter makes a source never-send when its item next changes; a looser one never loosens a source already held.
+
+**Background reading** is off per connection until switched on (`background`, `everyMinutes` 60, 360 or 1440). A reading is a job (`work_app.read`) of at most about 90 seconds, followed by another when there is more. It runs as the person who connected the app, and fails once they no longer hold `manage_work_apps`. When an app refuses the key or a place, the connection is `needs_attention` and background reading stops until someone changes it; when an app asks POII to wait, it waits as long as asked.
+
+**The key** is sealed with AES-256-GCM under `POII_WORK_APPS_ENCRYPTION_KEY` and bound to its row. It is never in a reply, a log, an audit entry, an export or a POII backup file (the whole `connector_app` table is left out). A dump of the database itself holds it only sealed. POII only ever reads: each adapter sends `GET` requests, sign-ins, and IMAP commands on folders opened read-only.

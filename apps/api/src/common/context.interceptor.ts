@@ -29,11 +29,13 @@ const NOT_IDEMPOTENT_BY_KEY = new Set([
   '/v1/connector/clients', '/v1/connector/authorization',
   // ADR-0026: connecting Claude Code answers its capture token's secret, never stored either.
   '/v1/captures/connections',
+  // ADR-0027: connecting a work app carries its key, and the stored request hash would be a hash of it.
+  '/v1/connector-apps',
 ]);
 /** ADR-0022: turning an approver's AI allowance on carries the owner's password, so it is never stored either. */
 const AI_ALLOWANCE_ROUTE = /^\/v1\/people\/[^/]+\/ai-allowance$/;
 /** Routes with an id in their path whose reply must never be stored for replay (see NOT_IDEMPOTENT_BY_KEY). */
-const NOT_IDEMPOTENT_PATTERNS = [/^\/v1\/chats\/[^/]+\/turns\/[^/]+\/preview$/];
+const NOT_IDEMPOTENT_PATTERNS = [/^\/v1\/chats\/[^/]+\/turns\/[^/]+\/preview$/, /^\/v1\/connector-apps\/[^/]+$/];
 /**
  * Routes whose Idempotency-Key is claimed before the handler runs: a row is inserted first, on the key's primary key, so
  * that of two requests with the same key and body arriving together (a double press without JavaScript, a resend after
