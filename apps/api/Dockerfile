@@ -34,6 +34,11 @@ COPY apps/api/package.json apps/api/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/mcp-tools/package.json packages/mcp-tools/package.json
 RUN pnpm install --frozen-lockfile --prod --no-optional --filter "@poii/api..."
+# onnxruntime-web (ADR-0028, search by meaning) ships every browser build, 150 MB; the API loads three files of it.
+RUN cd "$(readlink -f apps/api/node_modules/onnxruntime-web)" && rm -rf docs lib \
+  && find dist -type f ! -name ort.wasm.bundle.min.mjs ! -name ort-wasm-simd-threaded.mjs ! -name ort-wasm-simd-threaded.wasm -delete \
+  && test -f dist/ort.wasm.bundle.min.mjs && test -f dist/ort-wasm-simd-threaded.mjs \
+  && test -f dist/ort-wasm-simd-threaded.wasm
 
 FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 # The image runs `node` and nothing else (compose.dokploy.yaml, the Dokploy backup schedule), so the package managers
