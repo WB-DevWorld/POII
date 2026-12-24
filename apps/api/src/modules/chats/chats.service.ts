@@ -55,7 +55,8 @@ import {
 } from '@poii/contracts';
 import { and, asc, count, desc, eq, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { answerBlockText, checkAnswer, parseAskAnswer, type CheckedAnswer } from '../../ai/ask-answer.js';
+import { answerBlockText, checkAnswer, parseAskAnswer, type AskCoverage, type CheckedProposal } from '../../ai/ask-answer.js';
+import { checkWorkAnswer, parseWorkAnswer, workAnswerBlockText } from '../../ai/work-answer-check.js';
 import { turnCosts } from '../../ai/ask-cost.js';
 import {
   assertChatMaySend, assertMessageMaySend, CHAT_NEVER_SEND_NOTE, chatState, LEFT_OUT_NOTE, leftOutNow, MESSAGE_NEVER_SEND, messageNeverSend,
@@ -95,7 +96,7 @@ import {
   workView, writeScope, type ModelScope,
 } from './chat-work.js';
 import { aiAnswerBlock, answerWithoutAi, type CitedItem } from './poii-answer.js';
-import { workAnswerBlock } from './work-answer.js';
+import { workAnswerBlock, type WorkCitedItem, type WorkCitedLabel } from './work-answer.js';
 import { workTaskInput } from '../../ai/work-turn.js';
 import {
   itemText, pinnedPassage, retrieve, searchWords, type FoundItem, type FoundPassage, type RetrievalScope,
@@ -215,6 +216,29 @@ function previewView(p: AiAskPreview): ChatTurnPreviewResponse {
     expiresAt: iso(p.expiresAt),
   };
 }
+
+/** A checked answer of either mode, as saved: the first mode's (ADR-0020 §4) or a work turn's (ADR-0024 §9). */
+interface AnswerToSave {
+  coverage: AskCoverage;
+  statements: Array<{
+    statementNo: number;
+    citations: Array<{
+      citationNo: number; itemKey: string; label: WorkCitedLabel; recordId: string | null; recordVersionNo: number | null; sourceId: string | null;
+      revisionId: string | null; startChar: number | null; endChar: number | null; quoteSha256: string;
+    }>;
+  }>;
+  statementsRemoved: number;
+  citationsRemoved: number;
+  proposals: CheckedProposal[];
+  proposalsDropped: number;
+  /** The answer block in the model's words, with each statement's keys (or its "(From the model)" mark). */
+  blockText: string;
+  /** A work turn's statements of the model's own; null for the first mode (which has none and audits no count). */
+  statementsModel: number | null;
+}
+
+/** The order of labels among a key's citations in POII's block: strongest first (ADR-0024 §7). */
+const CITED_ORDER: readonly WorkCitedLabel[] = ['confirmed', 'replaced', 'candidate', 'source', 'earlier_answer', 'earlier_message'];
 
 @Injectable()
 export class ChatsService implements OnModuleInit {
@@ -574,8 +598,11 @@ export class ChatsService implements OnModuleInit {
     }
     const checked = checkAnswer(parsed.answer, sent.items);
     const modelNotCovered = parsed.answer.coverage === 'not_covered';
-    const saved = await this.saveAnswer(ctx, turn, run.job.id, sent, checked, (found, current, cited) => aiAnswerBlock({
-      cited, statementsKept: checked.statements.length, statementsRemoved: checked.statementsRemoved, citationsRemoved: checked.citationsRemoved,
+    const toSave: AnswerToSave = { ...checked, blockText: answerBlockText(checked.statements), statementsModel: null };
+    const saved = await this.saveAnswer(ctx, turn, run.job.id, sent, toSave, (found, current, cited) => aiAnswerBlock({
+      // The first mode's citations carry its four labels only.
+      cited: cited.map(c => ({ key: c.key, label: c.label as CitedItem['label'], recordKind: c.recordKind })),
+      statementsKept: checked.statements.length, statementsRemoved: checked.statementsRemoved, citationsRemoved: checked.citationsRemoved,
       modelNotCovered,
       looked: {
         scope: found.chat.scopeKind as 'workspace' | 'source', words: current.searchWords, pinnedKey: null,
@@ -630,21 +657,25 @@ export class ChatsService implements OnModuleInit {
       await this.failTurn(ctx, turn, run.job.id, code);
       throw new JobFailed(code, sent.errors.join(' ') || 'The model gave no answer');
     }
-    const parsed = parseAskAnswer(sent.answerText);
+    // ADR-0024 §9: the answer format of the instructions the turn was sent with (version 2 has each statement's basis).
+    const parsed = parseWorkAnswer(sent.answerText, sent.instructionsVersion);
     if (!parsed.answer) {
       await this.failTurn(ctx, turn, run.job.id, 'malformed');
       throw new JobFailed('malformed', parsed.error ?? 'The model\'s answer is not in the answer format');
     }
-    const checked = checkAnswer(parsed.answer, sent.items);
+    const checked = checkWorkAnswer(parsed.answer, sent.items);
     const modelNotCovered = parsed.answer.coverage === 'not_covered';
-    const saved = await this.saveAnswer(ctx, turn, run.job.id, sent, checked, (_found, _current, cited) => workAnswerBlock({
-      cited, statementsKept: checked.statements.length, statementsRemoved: checked.statementsRemoved, citationsRemoved: checked.citationsRemoved,
-      modelNotCovered, reads: { whole: sent.reads.whole, part: sent.reads.part, refused: sent.reads.refused }, rounds: sent.rounds,
+    const toSave: AnswerToSave = { ...checked, blockText: workAnswerBlockText(checked.statements), statementsModel: checked.statementsModel };
+    const saved = await this.saveAnswer(ctx, turn, run.job.id, sent, toSave, (_found, _current, cited) => workAnswerBlock({
+      cited, statementsKept: checked.statements.length, statementsModel: checked.statementsModel, statementsEarlier: checked.statementsEarlier,
+      statementsRemoved: checked.statementsRemoved, citationsRemoved: checked.citationsRemoved, modelNotCovered,
+      reads: { whole: sent.reads.whole, part: sent.reads.part, refused: sent.reads.refused }, rounds: sent.rounds,
     }));
     if (!saved) throw new JobFailed('turn_not_waiting', 'The turn stopped waiting while the model answered; the answer was not saved');
     return {
-      ...base, state: 'answered', coverage: checked.coverage, statementsKept: checked.statements.length, statementsRemoved: checked.statementsRemoved,
-      citationsRemoved: checked.citationsRemoved, proposals: checked.proposals.length,
+      ...base, state: 'answered', coverage: checked.coverage, statementsKept: checked.statements.length, statementsModel: checked.statementsModel,
+      statementsRemoved: checked.statementsRemoved, citationsRemoved: checked.citationsRemoved, proposals: checked.proposals.length,
+      proposalsDropped: checked.proposalsDropped,
     };
   }
 
@@ -686,14 +717,15 @@ export class ChatsService implements OnModuleInit {
 
   /**
    * ADR-0020 §4: the checked answer saved as one revision. With kept statements: the answer block (the statements in the
-   * model's words, each with its checked keys), attributed to the AI actor of the provider and model, then POII's block.
-   * With none (the model said nothing covers it, or no statement survived the check): POII's reply alone, by POII.
-   * The checked citations and the proposals (drafts, only beside kept statements) are kept with the turn. Nothing is
-   * confirmed or created as a record. False when the turn no longer waits for this job (nothing is saved then).
+   * model's words, each with its checked keys; ADR-0024 §9: one of the model's own marked as such), attributed to the AI
+   * actor of the provider and model, then POII's block. With none (the model said nothing covers it, or no statement
+   * survived the check): POII's reply alone, by POII. The checked citations and the proposals (drafts, only beside kept
+   * statements) are kept with the turn. Nothing is confirmed or created as a record. False when the turn no longer waits
+   * for this job (nothing is saved then).
    */
   private async saveAnswer(
-    ctx: RequestContext, turn: ChatTurnRow, jobId: string, sent: Pick<AiAskSent, 'items' | 'provider' | 'model'>, checked: CheckedAnswer,
-    poiiBlock: (found: ChatWithSource, current: ChatTurnRow, cited: CitedItem[]) => { text: string },
+    ctx: RequestContext, turn: ChatTurnRow, jobId: string, sent: Pick<AiAskSent, 'items' | 'provider' | 'model'>, checked: AnswerToSave,
+    poiiBlock: (found: ChatWithSource, current: ChatTurnRow, cited: WorkCitedItem[]) => { text: string },
   ): Promise<boolean> {
     return this.db.orm.transaction(async tx => {
       const found = (await chatWithSource(tx).where(and(eq(chat.sourceId, turn.chatId), eq(chat.workspaceId, ctx.workspace.id)))
@@ -703,9 +735,17 @@ export class ChatsService implements OnModuleInit {
       if (!current || current.state !== 'waiting' || current.jobId !== jobId) return false;
       const itemBy = new Map(sent.items.map(i => [i.key, i]));
       const keyNo = (key: string) => Number(key.slice(1));
-      const cited: CitedItem[] = [...new Set(checked.statements.flatMap(st => st.citations.map(c => c.itemKey)))]
-        .sort((a, b) => keyNo(a) - keyNo(b) || a.localeCompare(b))
-        .map(key => ({ key, label: itemBy.get(key)!.label, recordKind: itemBy.get(key)!.record?.kind ?? null }));
+      // Each key with each label its checked citations carry (a read of an earlier chat may carry two), in key order.
+      const pairs = new Map<string, WorkCitedItem>();
+      for (const c of checked.statements.flatMap(st => st.citations)) {
+        const item = itemBy.get(c.itemKey)!;
+        pairs.set(`${c.itemKey}:${c.label}`, {
+          key: c.itemKey, label: c.label, recordKind: item.record?.kind ?? null,
+          ...(c.itemKey.startsWith('R') ? { read: item.chat ? 'chat' as const : 'file' as const } : {}),
+        });
+      }
+      const cited = [...pairs.values()].sort((a, b) => keyNo(a.key) - keyNo(b.key) || a.key.localeCompare(b.key)
+        || CITED_ORDER.indexOf(a.label) - CITED_ORDER.indexOf(b.label));
       const citationsKept = checked.statements.reduce((n, st) => n + st.citations.length, 0);
       const poii = poiiBlock(found, current, cited);
       const now = new Date();
@@ -714,7 +754,7 @@ export class ChatsService implements OnModuleInit {
       const assistant = kept ? await aiAssistantActor(tx, ctx, sent.provider, sent.model) : null;
       const author = assistant ?? await this.systemActor(tx, ctx);
       const blocks: ChatBlock[] = [
-        ...(assistant ? [{ role: 'assistant' as const, speaker: assistant.displayName, at: now, text: answerBlockText(checked.statements) }] : []),
+        ...(assistant ? [{ role: 'assistant' as const, speaker: assistant.displayName, at: now, text: checked.blockText }] : []),
         { role: 'assistant', speaker: POII_SPEAKER, at: now, text: poii.text },
       ];
       const { revision, placed } = await this.append(tx, ctx, found.source, blocks, author.id);
@@ -738,8 +778,8 @@ export class ChatsService implements OnModuleInit {
         state: 'answered', failureCode: null, answeredByActorId: author.id, answerRevisionId: revision.id,
         answerStartChar: answerPlace?.bodyStart ?? null, answerEndChar: answerPlace?.bodyEnd ?? null,
         poiiStartChar: poiiPlace.bodyStart, poiiEndChar: poiiPlace.bodyEnd, coverage: checked.coverage,
-        statementsKept: checked.statements.length, statementsRemoved: checked.statementsRemoved, citationsKept,
-        citationsRemoved: checked.citationsRemoved, answeredAt: now,
+        statementsKept: checked.statements.length, statementsModel: checked.statementsModel ?? 0, statementsRemoved: checked.statementsRemoved,
+        citationsKept, citationsRemoved: checked.citationsRemoved, answeredAt: now,
       }).where(eq(chatTurn.id, turn.id));
       await tx.update(chat).set({ updatedAt: now }).where(eq(chat.sourceId, turn.chatId));
       // ADR-0020 §8: the new answer's flag, from everything its request held, and the chat's kept flag.
@@ -747,9 +787,11 @@ export class ChatsService implements OnModuleInit {
       // No text: the counts, the keys and the ids only.
       await audit(tx, ctx, 'chat.turn_answered', 'source', turn.chatId, {
         turnNo: turn.turnNo, state: 'answered', revisionId: revision.id, previewId: turn.previewId, jobId, answeredBy: kept ? 'ai' : 'poii',
-        coverage: checked.coverage, statementsKept: checked.statements.length, statementsRemoved: checked.statementsRemoved, citationsKept,
+        coverage: checked.coverage, statementsKept: checked.statements.length,
+        ...(checked.statementsModel === null ? {} : { statementsModel: checked.statementsModel }),
+        statementsRemoved: checked.statementsRemoved, citationsKept,
         citationsRemoved: checked.citationsRemoved, proposals: proposals.length, proposalsDropped: checked.proposalsDropped + (checked.proposals.length - proposals.length),
-        citedKeys: cited.map(c => c.key),
+        citedKeys: [...new Set(cited.map(c => c.key))],
       });
       return true;
     });

@@ -7,8 +7,8 @@
 // An answer is shown, never recorded as a record; a proposal becomes a candidate only when a person presses; nothing
 // here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
 import type {
-  AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView,
-  ChatTurnPreviewResponse, ChatTurnView, ReadingBlock,
+  AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationLabel, ChatCitationView, ChatScopeKind, ChatTurnCounts,
+  ChatTurnItemView, ChatTurnPreviewResponse, ChatTurnView, ReadingBlock,
 } from '@poii/contracts';
 import { formatUsd } from './ai-spending';
 import { formatDay, modelName } from './format';
@@ -606,9 +606,13 @@ export function removedWords(counts: Pick<ChatTurnCounts, 'statementsRemoved' | 
   return `POII removed ${parts.join(' and ')} it could not check against what was sent: it never shows a statement it cannot point to.`;
 }
 
-/** ADR-0020 §4: an answer with no checked citation to a confirmed record starts with "Not from confirmed records". */
-export function notFromConfirmed(statements: ReadonlyArray<{ citations: ReadonlyArray<{ label: ChatItemLabel }> }>): boolean {
-  return statements.length > 0 && !statements.some(st => st.citations.some(c => c.label === 'confirmed'));
+/**
+ * ADR-0020 §4: an answer with no checked citation to a confirmed record starts with "Not from confirmed records".
+ * ADR-0024 §9: only its cited statements count; one of the model's own cites nothing and carries its own label.
+ */
+export function notFromConfirmed(statements: ReadonlyArray<{ citations: ReadonlyArray<{ label: ChatCitationLabel }> }>): boolean {
+  const cited = statements.filter(st => st.citations.length > 0);
+  return cited.length > 0 && !cited.some(st => st.citations.some(c => c.label === 'confirmed'));
 }
 
 /**
@@ -761,7 +765,7 @@ export type NumberedPlace = {
   key: string;
   href: string | null;
   name: string;
-  label: ChatItemLabel;
+  label: ChatCitationLabel;
   quote: string | null;
   /** The statements that cite it, by number. */
   statements: number[];
