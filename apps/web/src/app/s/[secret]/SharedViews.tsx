@@ -1,14 +1,15 @@
 import type { SharedApproval, SharedEvidence, SharedItem, SharedRecord } from '@poii/contracts';
 import { AnchorBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
 import { LayoutPreview } from '@/components/LayoutPreview';
-import { sourceKindWords, sourceTextName } from '@/lib/file-parts';
+import { placeWords, sourceKindWords, sourceTextName } from '@/lib/file-parts';
 import { formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, changeKindTerms, evidenceRoleTerms, sourceKindTerms, stalenessTerms } from '@/lib/labels';
 import s from './shared.module.css';
 
 // What a guest reads on a shared page (ADR-0016 slice 2), one view per kind. Only what the API sent: no ids, no links
 // into POII (the guest has no account), people by name. Who said something stays apart from who confirmed it, as on
-// every other page. Everything is drawn as text, never as HTML.
+// every other page. Everything is drawn as text, never as HTML. A passage of a file that is not text names its place
+// ("page 4", "sheet Prices, B2:D9"), as the API sent it (ADR-0025 §3, §7); a text source's passage shows as before.
 // ADR-0023 §6: a row leads with its words (the title, or the quoted passage), then the date; its kind and state come
 // after, as tags.
 // A shared source is named as the Reader names it: a conversation, a file by its kind ("PDF"), or a document. A file
@@ -46,6 +47,7 @@ function Evidence({ evidence }: { evidence: SharedEvidence }) {
       {evidence.available ? <blockquote>{evidence.excerpt}</blockquote> : <p className="hint">{evidence.excerpt}</p>}
       <p className="row tags">
         <strong>{evidence.sourceTitle ?? 'A source'}</strong>
+        {evidence.place ? <span className="hint" data-testid="shared-evidence-place">{placeWords(evidence.place)}</span> : null}
         <span className="hint">{lineRange(evidence.startLine, evidence.endLine)}</span>
         {evidence.revisionNo ? <span className="hint">version {evidence.revisionNo}</span> : null}
         <CodeTag terms={evidenceRoleTerms} code={evidence.role} />
@@ -91,7 +93,10 @@ export function SharedConversationView({ item }: { item: Conversation }) {
               </p>
               {mark.approval ? <p><Approval approval={mark.approval} /></p> : null}
               {mark.spans.map((span, j) => (
-                <div key={j} className="excerpt"><blockquote>{item.revision.contentText.slice(span.startChar, span.endChar)}</blockquote></div>
+                <div key={j} className="excerpt">
+                  {span.place ? <p className="hint" data-testid="shared-mark-place">{placeWords(span.place)}</p> : null}
+                  <blockquote>{item.revision.contentText.slice(span.startChar, span.endChar)}</blockquote>
+                </div>
               ))}
             </li>
           ))}
