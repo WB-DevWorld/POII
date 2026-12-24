@@ -13,6 +13,12 @@
 // organising." makes that answer wait a few seconds, so a browser test can stop a run while it goes. A request whose
 // key is not the test key is refused by throwing, which the adapter records as no answer: a real key never gets a real
 // call through this file.
+//
+// A request of "Work with a model" (ADR-0024 §2: it carries read requests' definitions, `tools`; Anthropic only) is
+// played as a model that reads: a message with an attached file is answered from it; otherwise the first step lists
+// what it may read (`poii_list`), the next reads the first file listed that was not attached (`poii_read_file`), and the next answers, citing
+// the read with a quote (basis `records`) and adding one statement of its own (basis `model`). A read that was not sent
+// gets "Nothing covers this"; a question that says "keep reading" lists again at every step, so it stops at the limit.
 const PROVIDER_HOSTS = ['https://api.anthropic.com/', 'https://api.openai.com/'];
 export const TEST_AI_KEY = 'test-not-a-real-key';
 
@@ -130,6 +136,77 @@ function answer(provider, model, prompt, ask) {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 }
 
+/** The text of a message's content: a string, or its text and tool_result blocks joined. */
+function contentText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map(block => (typeof block?.content === 'string' ? block.content : typeof block?.text === 'string' ? block.text : '')).join('\n');
+}
+
+/** The first read between POII's markers in a text, with its key and what a reader sees of it (after POII's line). */
+function firstRead(text) {
+  const match = /<<<POII-READ (R\d+) ([0-9a-f]+)>>>\n([\s\S]*?)\n<<<END POII-READ \1 \2>>>/.exec(text);
+  if (!match) return null;
+  const reader = match[3].split('\n\n').slice(1).join('\n\n');
+  const decision = /Decision:[^.\n]*\.?/.exec(reader);
+  const line = reader.split('\n').map(l => l.trim()).find(Boolean);
+  const quote = decision?.[0] ?? line?.slice(0, 80) ?? '';
+  return quote ? { key: match[1], quote } : null;
+}
+
+/** ADR-0024 §9: an answer of this mode, from one read; nothing read, nothing covered. */
+function workAnswerText(read) {
+  if (!read) return JSON.stringify({ coverage: 'not_covered', statements: [], proposals: [] });
+  return JSON.stringify({
+    coverage: 'answered',
+    statements: [
+      { text: `The file says: ${read.quote}`, basis: 'records', citations: [{ item: read.key, quote: read.quote }] },
+      { text: 'Check the dates against the calendar before you rely on them.', basis: 'model', citations: [] },
+    ],
+    proposals: [],
+  });
+}
+
+/** One step of a work request, played (see the head of this file). Anthropic's Messages API with tools. */
+function workReply(body) {
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const last = messages[messages.length - 1] ?? { role: 'user', content: '' };
+  // The question of this turn: the newest user message that is the person's text, not results.
+  const question = [...messages].reverse().find(m => m.role === 'user' && typeof m.content === 'string');
+  // The person's own words: what follows POII's "Message:" heading, never the files attached before it (their heading
+  // and POII's line in each say "Attached").
+  const text = contentText(question?.content ?? '');
+  const heading = 'Message:\n';
+  const words = text.includes(heading) ? text.slice(text.lastIndexOf(heading) + heading.length) : text;
+  const steps = messages.filter(m => m.role === 'assistant' && Array.isArray(m.content) && m.content.some(b => b?.type === 'tool_use')).length;
+  const use = (name, input) => ({ stop: 'tool_use', content: [{ type: 'tool_use', id: `toolu_mock_${steps + 1}_${name}`, name, input }] });
+  let played;
+  if (typeof last.content === 'string') {
+    const attached = firstRead(contentText(last.content));
+    played = /nothing covers/i.test(words)
+      ? { stop: 'end_turn', content: [{ type: 'text', text: workAnswerText(null) }] }
+      : attached && /attached/i.test(words)
+        ? { stop: 'end_turn', content: [{ type: 'text', text: workAnswerText(attached) }] }
+        : use('poii_list', { folder: '', page: 1 });
+  } else {
+    const results = contentText(last.content);
+    // The first file listed that is not one the person attached (that one was sent with the message already).
+    const attachedKeys = new Set([...messages.map(m => contentText(m.content)).join('\n').matchAll(/Attached file (F\d+)/g)].map(m => m[1]));
+    const listed = [...results.matchAll(/^(F\d+) · .+ · file · /gm)].find(m => !attachedKeys.has(m[1]));
+    const read = firstRead(results);
+    if (/keep reading/i.test(words)) played = use('poii_list', { folder: '', page: 1 });
+    else if (read) played = { stop: 'end_turn', content: [{ type: 'text', text: workAnswerText(read) }] };
+    else if (listed) played = use('poii_read_file', { file: listed[1], start: 0 });
+    else played = { stop: 'end_turn', content: [{ type: 'text', text: workAnswerText(null) }] };
+  }
+  const sent = JSON.stringify(body).length;
+  const out = JSON.stringify(played.content).length;
+  return new Response(JSON.stringify({
+    id: 'msg_mocked_work', type: 'message', role: 'assistant', model: String(body.model ?? ''), stop_reason: played.stop, content: played.content,
+    usage: { input_tokens: Math.max(1, Math.ceil(sent / 4)), output_tokens: Math.max(1, Math.ceil(out / 4)), cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+}
+
 globalThis.fetch = async function mockedProviderFetch(input, init) {
   const url = urlOf(input);
   if (!PROVIDER_HOSTS.some(host => url.startsWith(host))) return realFetch(input, init);
@@ -138,6 +215,7 @@ globalThis.fetch = async function mockedProviderFetch(input, init) {
   if (key !== TEST_AI_KEY) throw new Error('mock-ai-provider: only the test key is answered; nothing was sent');
   const provider = url.startsWith('https://api.anthropic.com/') ? 'anthropic' : 'openai';
   const body = JSON.parse(String(init?.body ?? '{}'));
+  if (provider === 'anthropic' && Array.isArray(body.tools) && body.tools.length) return workReply(body);
   // Ask POII sends a system part (Anthropic `system`; OpenAI a first `developer` message in `input`) and the chat's
   // messages; the newest is last. Finding decisions and organising send OpenAI one string as `input`.
   const ask = provider === 'anthropic' ? typeof body.system === 'string' : Array.isArray(body.input) && body.input[0]?.role === 'developer';
