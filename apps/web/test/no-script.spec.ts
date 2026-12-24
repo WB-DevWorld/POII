@@ -350,3 +350,18 @@ test('Settings without JavaScript: the pages it gathers, a crumb back from each,
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.getByTestId('settings-theme').getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
+
+// The pages have no footer (owner decision 11), so the version of POII that is running sits under "Technical
+// details" at the end of Settings: closed until opened, and it opens without JavaScript.
+test('Settings without JavaScript: the version under Technical details', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/settings');
+  await expectWhole(page, 'Settings');
+  const details = page.getByTestId('settings-version');
+  await expect(details).not.toHaveAttribute('open', '');
+  await expect(details.locator('summary')).toHaveText('Technical details');
+  await details.locator('summary').click();
+  await expect(details).toHaveAttribute('open', '');
+  await expect(details.locator('dt')).toHaveText(['Version']);
+  await expect(details.locator('dd')).toHaveText(/^(dev|[0-9a-f]{12})$/);
+});
