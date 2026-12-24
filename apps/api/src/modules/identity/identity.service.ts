@@ -52,6 +52,7 @@ export class IdentityService {
       allowed: allCapabilities.filter(c => caps[c] && (c !== 'manage_connectors' || this.settings.connector !== null || this.settings.capture !== null)),
       // ADR-0027: absent while both are off, so nothing changes for anyone.
       ...(extras.length ? { recordExtras: extras } : {}),
+      ...(this.settings.packCheckEnabled ? { packCheck: true as const } : {}),
     };
   }
 

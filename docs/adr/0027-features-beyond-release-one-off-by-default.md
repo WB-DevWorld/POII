@@ -34,6 +34,7 @@ Status: proposed · 2026-12-23 · Applies the owner's decision of 2026-12-23 (re
 | What would reopen it: a rejection may also say what would make the record worth looking at again. "Already ruled out?" gives it too | `POII_REOPEN_WHEN_ENABLED` | Nothing |
 | How exact a time is: year, month, day or minute. It cannot be added later, because nobody will remember which dates were rough | `POII_DATE_PRECISION_ENABLED` | Nothing |
 | What a deletion could not reach: earlier exports that still open, and chat answers that were given a passage of the deleted source. It lists and removes nothing | `POII_DELETION_REACH_ENABLED` | Nothing to switch it on. What to do with the copies is the owner's decision ([KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12)) |
+| Is this pack still current: compares a context pack already made with the records as they are now, and never changes the pack | `POII_PACK_CHECK_ENABLED` | Nothing |
 
 Every setting above is passed to the API service only, in `compose.dokploy.yaml`, and `infra/scripts/check_compose.py` fails if a switch is missing, on by default, or given to another service. Design details are in each feature's own ADR or amendment (team sign-in: an amendment to ADR-0016).
 

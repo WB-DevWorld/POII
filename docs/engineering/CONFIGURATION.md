@@ -85,6 +85,12 @@ Off by default: while off, its routes answer 404 ([ADR-0026](../adr/0026-capture
 | `POII_CAPTURE_MAX_CHAT_CHARS` | 5000000 | Yes | Saving a chat stops here |
 | `POII_CAPTURE_RATE_LIMIT_PER_MINUTE` | 120 | Yes | Requests from one connection |
 
+## Is this pack still current?
+
+| Setting | Default | On the server | Meaning |
+| --- | --- | --- | --- |
+| `POII_PACK_CHECK_ENABLED` | `false` | Yes | `GET /v1/exports/:id/still-current` exists, and the Export page offers the check for a context pack ([API](../api.md)). The pack never changes |
+
 ## What a deletion could not reach
 
 | Setting | Default | On the server | Meaning |

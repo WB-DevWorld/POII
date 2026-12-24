@@ -293,6 +293,24 @@ API field: `reason` in a pack's manifest (`included`, `excluded`, `unavailable`)
 | Deleted | `deleted` | The source was deleted. POII kept a note that it existed, not its text. |
 | No longer in POII | `not_found` | POII holds no source with this id any more. |
 
+### Context packs: what changed since
+
+API field: `changes` in the answer to "Is this pack still current?". It exists only while `POII_PACK_CHECK_ENABLED=true`.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Deleted | `gone` | POII no longer holds this record. The pack still does. |
+| Replaced | `replaced` | A confirmed record has replaced it since the pack was made. |
+| Counts again | `counts_again` | The pack says it was replaced. Nothing confirmed replaces it now. |
+| Review changed | `review_changed` | It was confirmed or rejected after the pack was made. |
+| Stage changed | `stage_changed` | It moved to another stage, for example from decided to done. |
+| Words changed | `words_changed` | Its title or text was edited. |
+| Details changed | `details_changed` | Its kind, who said it, how it was captured or its times were edited. |
+| Evidence changed | `evidence_changed` | A quoted passage was added to it, removed from it or given another role. |
+| Source deleted | `source_deleted` | A source it quotes was deleted after the pack was made. |
+| Passage lost | `passage_lost` | A source it quotes changed, and the quoted passage is no longer in it. |
+| Now never sent to AI | `never_send_now` | The pack was made for an AI, and this record may no longer go to one. |
+
 ### People and programs
 
 API field: `actor kind`

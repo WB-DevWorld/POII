@@ -117,6 +117,8 @@ import { CaptureSettler } from './modules/connector/capture-settler.js';
 // "Was this already ruled out, and why?" (ADR-0027): only while POII_RULED_OUT_ENABLED=true; otherwise its route does not exist (404).
 import { DeletionReachController } from './modules/deletion-reach/deletion-reach.controller.js';
 import { DeletionReachService } from './modules/deletion-reach/deletion-reach.service.js';
+import { PackCheckController } from './modules/pack-check/pack-check.controller.js';
+import { PackCheckService } from './modules/pack-check/pack-check.service.js';
 import { RuledOutController } from './modules/ruled-out/ruled-out.controller.js';
 import { RuledOutService } from './modules/ruled-out/ruled-out.service.js';
 import { DeletionsList } from './ops/deletions-list.js'; // docs/runbooks/deletions-list.md
@@ -149,6 +151,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
   const capture = settings.capture !== null; // ADR-0026
   const ruledOut = settings.ruledOutEnabled;
   const deletionReach = settings.deletionReachEnabled;
+  const packCheck = settings.packCheckEnabled;
   @Module({
     controllers: [
       HealthController, IdentityController, SourcesController, RecordsController, ViewsController, QuestionsController, ChangesController, SearchController,
@@ -175,6 +178,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(capture ? [CaptureController] : []), // ADR-0026
       ...(ruledOut ? [RuledOutController] : []), // was this already ruled out
       ...(deletionReach ? [DeletionReachController] : []), // what a deletion could not reach
+      ...(packCheck ? [PackCheckController] : []), // is this pack still current
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -212,6 +216,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ...(capture ? [CaptureService, CaptureSettler] : []), // ADR-0026
       ...(ruledOut ? [RuledOutService] : []), // was this already ruled out
       ...(deletionReach ? [DeletionReachService] : []), // what a deletion could not reach
+      ...(packCheck ? [PackCheckService] : []), // is this pack still current
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],

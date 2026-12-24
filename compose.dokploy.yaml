@@ -145,6 +145,8 @@ services:
       POII_RULED_OUT_ENABLED: ${POII_RULED_OUT_ENABLED:-false}
       # The list of exports and chat answers that a deletion could not reach: needs nothing else.
       POII_DELETION_REACH_ENABLED: ${POII_DELETION_REACH_ENABLED:-false}
+      # Whether a context pack already given out is still current: needs nothing else.
+      POII_PACK_CHECK_ENABLED: ${POII_PACK_CHECK_ENABLED:-false}
       # Two optional fields of a record: what would reopen a rejected one, and how exact a time is. They need nothing else.
       POII_REOPEN_WHEN_ENABLED: ${POII_REOPEN_WHEN_ENABLED:-false}
       POII_DATE_PRECISION_ENABLED: ${POII_DATE_PRECISION_ENABLED:-false}

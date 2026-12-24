@@ -60,6 +60,8 @@ export const MeResponse = z.object({
   allowed: z.array(Capability).optional(),
   /** ADR-0027: the optional fields of a record this POII takes. Absent when none is switched on. */
   recordExtras: z.array(z.enum(['reopen_when', 'date_precision'])).optional(),
+  /** ADR-0027: a pack can be compared with the records as they are now. Absent while that is off. */
+  packCheck: z.literal(true).optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 

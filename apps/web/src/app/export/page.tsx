@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
-import type { ContextPackResponse } from '@poii/contracts';
+import type { ContextPackResponse, PackCheckResponse } from '@poii/contracts';
 import { lifecycleStatuses, recordKinds, reviewStates } from '@poii/contracts';
 import { createContextPackAction } from '@/app/actions';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ArrivalFocus } from '@/components/ArrivalFocus';
+import { PackCheck } from '@/components/PackCheck';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import rows from '@/components/PlainRows.module.css';
@@ -108,10 +109,13 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
   const forAi = first(sp.for);
   // Earlier exports, EXPORTS_SHOWN at a time with counts only (owner's page budget); "Older exports" pages back.
   const runsFrom = Math.max(0, Math.min(100_000, Number.parseInt(first(sp.runsFrom) ?? '0', 10) || 0));
-  const [run, runs, me] = await Promise.all([
+  // ADR-0027: `?check=1` asks whether the pack shown is still current. The link to it shows only while that is on.
+  const checking = !!runId && first(sp.check) === '1';
+  const [run, runs, me, check] = await Promise.all([
     runId ? apiTry<unknown>(`/v1/exports/${encodeURIComponent(runId)}`) : Promise.resolve(null),
     apiTry<ExportRun[]>(`/v1/exports?view=summary&limit=${EXPORTS_SHOWN}&offset=${runsFrom}`),
     currentMe(),
+    checking ? apiTry<PackCheckResponse>(`/v1/exports/${encodeURIComponent(runId)}/still-current`) : Promise.resolve(null),
   ]);
   // Share links (ADR-0016 slice 2): a stored context pack can be shared, by the owner.
   const canShare = me?.allowed?.includes('share') ?? false;
@@ -149,6 +153,17 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
               </a>
             ) : null}
           </p>
+          {check?.ok ? (
+            <PackCheck answer={check.data} />
+          ) : check ? (
+            <ProblemNotice problem={check.problem} title="The pack could not be checked." />
+          ) : me?.packCheck ? (
+            <p>
+              <a href={`/export?run=${pack.exportRunId}&check=1#pack-check`} data-testid="pack-check-link">
+                Is this pack still current?
+              </a>
+            </p>
+          ) : null}
           <ManifestList title="Included" entries={pack.manifest.included} testId="manifest-included" empty="No sources were included." linked />
           <ManifestList title="Left out" entries={pack.manifest.excluded} testId="manifest-excluded" empty="Nothing was left out." linked />
           <ManifestList

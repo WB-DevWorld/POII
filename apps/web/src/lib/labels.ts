@@ -65,6 +65,7 @@ import type {
   OpeningScreen,
   OrganiseRunSourceOutcome,
   OrganiseRunStop,
+  PackChange,
   RecordKind,
   ReviewState,
   RuleAction,
@@ -347,6 +348,21 @@ export const packSourceReasonTerms: Record<string, Term> = {
   },
   deleted: { label: 'Deleted', meaning: 'The source was deleted. POII kept a note that it existed, not its text.' },
   not_found: { label: 'No longer in POII', meaning: 'POII holds no source with this id any more.' },
+};
+
+/** What happened to a record since a pack took it in (`PackCheckRecord.changes`). */
+export const packChangeTerms: Record<PackChange, Term> = {
+  gone: { label: 'Deleted', meaning: 'POII no longer holds this record. The pack still does.' },
+  replaced: { label: 'Replaced', meaning: 'A confirmed record has replaced it since the pack was made.' },
+  counts_again: { label: 'Counts again', meaning: 'The pack says it was replaced. Nothing confirmed replaces it now.' },
+  review_changed: { label: 'Review changed', meaning: 'It was confirmed or rejected after the pack was made.' },
+  stage_changed: { label: 'Stage changed', meaning: 'It moved to another stage, for example from decided to done.' },
+  words_changed: { label: 'Words changed', meaning: 'Its title or text was edited.' },
+  details_changed: { label: 'Details changed', meaning: 'Its kind, who said it, how it was captured or its times were edited.' },
+  evidence_changed: { label: 'Evidence changed', meaning: 'A quoted passage was added to it, removed from it or given another role.' },
+  source_deleted: { label: 'Source deleted', meaning: 'A source it quotes was deleted after the pack was made.' },
+  passage_lost: { label: 'Passage lost', meaning: 'A source it quotes changed, and the quoted passage is no longer in it.' },
+  never_send_now: { label: 'Now never sent to AI', meaning: 'The pack was made for an AI, and this record may no longer go to one.' },
 };
 
 /** How a source came into POII (`SourceView.kind`). */
@@ -875,6 +891,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Import library: what an item is', field: 'kind (import items)', terms: importItemKindTerms },
   { heading: 'Exports: what they are', field: 'kind (exports)', terms: exportKindTerms },
   { heading: 'Context packs: why a source is in or out', field: 'reason (pack manifest)', terms: packSourceReasonTerms },
+  { heading: 'Context packs: what changed since', field: 'changes (pack check)', terms: packChangeTerms },
   { heading: 'People and programs', field: 'actor kind', terms: actorKindTerms },
   { heading: 'Authority to confirm', field: 'authority', terms: authorityTerms },
   { heading: 'People: roles', field: 'role', terms: memberRoleTerms },

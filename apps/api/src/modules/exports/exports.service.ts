@@ -3,7 +3,7 @@ import {
   CONTEXT_PACK_VERSION,
   type ContextPackRequest, type ContextPackResponse, ExportRunView,
 } from '@poii/contracts';
-import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { ListExportsQuery } from '@poii/contracts';
 import { audit } from '../../common/audit.js';
@@ -24,7 +24,7 @@ import { stalenessOf } from '../views/views.service.js';
 type PackRequest = z.output<typeof ContextPackRequest>;
 
 /** Of the given ids, those that are confirmed and have no confirmed successor. */
-async function currentIds(exec: Exec, ids: string[]): Promise<Set<string>> {
+export async function currentIds(exec: Exec, ids: string[]): Promise<Set<string>> {
   if (!ids.length) return new Set();
   const rows = await exec.select({ id: record.id }).from(record).where(and(
     inArray(record.id, ids),
@@ -34,6 +34,25 @@ async function currentIds(exec: Exec, ids: string[]): Promise<Set<string>> {
       WHERE a.antecedent_record_id = ${record.id} AND s.review_state = 'confirmed' AND s.id <> ${record.id})`,
   ));
   return new Set(rows.map(r => r.id));
+}
+
+/** The records a pack's choices take in, before anything is withheld; null when they take in none. */
+export async function packSelection(exec: Exec, ws: string, request: PackRequest): Promise<SQL | undefined | null> {
+  let citing: string[] | undefined;
+  if (request.sourceIds?.length) {
+    citing = (await exec.selectDistinct({ id: recordEvidence.recordId }).from(recordEvidence)
+      .where(or(inArray(recordEvidence.sourceId, request.sourceIds), inArray(recordEvidence.originalSourceId, request.sourceIds))))
+      .map(r => r.id);
+    if (!citing.length) return null;
+  }
+  return and(
+    eq(record.workspaceId, ws),
+    request.reviewStates.length ? inArray(record.reviewState, request.reviewStates) : undefined,
+    request.kinds?.length ? inArray(record.kind, request.kinds) : undefined,
+    request.lifecycleStatuses?.length ? inArray(record.lifecycleStatus, request.lifecycleStatuses) : undefined,
+    request.recordIds ? (request.recordIds.length ? inArray(record.id, request.recordIds) : sql`false`) : undefined,
+    citing ? inArray(record.id, citing) : undefined,
+  );
 }
 
 @Injectable()
@@ -47,20 +66,8 @@ export class ExportsService {
     requireCapability(ctx.actor, 'read');
     const exec = this.db.orm;
     const ws = ctx.workspace.id;
-    let citing: string[] | undefined;
-    if (request.sourceIds?.length) {
-      citing = (await exec.selectDistinct({ id: recordEvidence.recordId }).from(recordEvidence)
-        .where(or(inArray(recordEvidence.sourceId, request.sourceIds), inArray(recordEvidence.originalSourceId, request.sourceIds))))
-        .map(r => r.id);
-    }
-    const rows = citing && !citing.length ? [] : await exec.select().from(record).where(and(
-      eq(record.workspaceId, ws),
-      request.reviewStates.length ? inArray(record.reviewState, request.reviewStates) : undefined,
-      request.kinds?.length ? inArray(record.kind, request.kinds) : undefined,
-      request.lifecycleStatuses?.length ? inArray(record.lifecycleStatus, request.lifecycleStatuses) : undefined,
-      request.recordIds ? (request.recordIds.length ? inArray(record.id, request.recordIds) : sql`false`) : undefined,
-      citing ? inArray(record.id, citing) : undefined,
-    )).orderBy(asc(record.kind), asc(record.recordedAt), asc(record.id));
+    const chosen = await packSelection(exec, ws, request);
+    const rows = chosen === null ? [] : await exec.select().from(record).where(chosen).orderBy(asc(record.kind), asc(record.recordedAt), asc(record.id));
     const ids = rows.map(r => r.id);
     const summaries = await toSummaries(exec, rows);
     const evidence = await loadEvidence(exec, ids);
