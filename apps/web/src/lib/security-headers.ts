@@ -98,7 +98,7 @@ export const SERVICE_WORKER_HEADERS: HeaderPair[] = [
   { key: 'Content-Security-Policy', value: SERVICE_WORKER_POLICY },
 ];
 
-/** Powerful browser features POII never uses, switched off for POII and anything it could embed. */
+/** Powerful browser features switched off for POII and anything it could embed (RECORDING_PERMISSIONS: the one exception). */
 const DENIED_FEATURES = [
   'accelerometer',
   'autoplay',
@@ -117,11 +117,20 @@ const DENIED_FEATURES = [
   'xr-spatial-tracking',
 ];
 
-/** Headers that are the same on every response, static files included. */
+const permissions = (own: readonly string[] = []): HeaderPair => ({
+  key: 'Permissions-Policy',
+  value: DENIED_FEATURES.map(feature => `${feature}=(${own.includes(feature) ? 'self' : ''})`).join(', '),
+});
+
+/** The recorder (ADR-0029) alone may ask the person for the microphone and for a browser tab's sound. */
+export const RECORDING_SOURCE = '/meetings/record';
+export const RECORDING_PERMISSIONS = permissions(['microphone', 'display-capture']);
+
+/** Headers that are the same on every response, static files included; the recorder's permissions replace one of them. */
 export const SHARED_HEADERS: HeaderPair[] = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-  { key: 'Permissions-Policy', value: DENIED_FEATURES.map(feature => `${feature}=()`).join(', ') },
+  permissions(),
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
   { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },

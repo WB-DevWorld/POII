@@ -40,6 +40,11 @@ export interface AiSettings {
   askTimeoutMs: number;
   /** ADR-0024 §4: the limits of one turn of "Work with a model" (defaults, owner to confirm). */
   work: AiWorkSettings;
+  /**
+   * ADR-0029: turning meeting recordings into text. Off (`provider` null) unless POII_AI_TRANSCRIPTION_PROVIDER names a
+   * provider; it then uses that provider's key and stays under that provider's caps.
+   */
+  transcription: { provider: 'openai' | null; model: string; maxMinutes: number; timeoutMs: number };
 }
 
 /**
@@ -103,6 +108,10 @@ export function aiConfig(env: NodeJS.ProcessEnv = process.env): AiSettings {
     const model = (tier: AiTierSetting) => env[aiModelSettingName(provider, tier)]?.trim() || AI_DEFAULT_MODELS[provider][tier];
     return { small: model('small'), mid: model('mid'), top: model('top') };
   };
+  const transcriptionProvider = env.POII_AI_TRANSCRIPTION_PROVIDER?.trim() || 'off';
+  if (transcriptionProvider !== 'off' && transcriptionProvider !== 'openai') {
+    throw new Error('Unsupported POII_AI_TRANSCRIPTION_PROVIDER: expected off or openai');
+  }
   return {
     defaultProvider,
     anthropic: {
@@ -131,6 +140,13 @@ export function aiConfig(env: NodeJS.ProcessEnv = process.env): AiSettings {
       maxInputChars: numberEnv(env, 'POII_AI_WORK_MAX_INPUT_CHARS', 500_000, 10_000, 4_000_000),
       // Whole cents, at most the highest daily cap a person may set (CHAT_WORK_TURN_LIMIT_MAX_USD).
       turnLimitUsd: Math.round(numberEnv(env, 'POII_AI_WORK_TURN_LIMIT_USD', 1, 0.01, 100, false) * 100) / 100,
+    },
+    transcription: {
+      provider: transcriptionProvider === 'openai' ? 'openai' : null,
+      model: env.POII_AI_TRANSCRIPTION_MODEL?.trim() || 'gpt-transcribe',
+      maxMinutes: numberEnv(env, 'POII_AI_TRANSCRIPTION_MAX_MINUTES', 120, 1, 600),
+      // Below the web app's own limit for a call it forwards, so a slow provider is reported by POII.
+      timeoutMs: 60_000,
     },
   };
 }

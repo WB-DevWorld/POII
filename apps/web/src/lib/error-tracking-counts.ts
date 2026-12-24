@@ -29,6 +29,8 @@ const WINDOW_MS = 60_000;
 export const ROUTE_HANDLERS = [
   '/api/import-batches',
   '/api/jobs/[id]',
+  '/api/meetings/[id]/proposals',
+  '/api/meetings/parts',
   '/api/page-timing',
   '/api/restore',
   '/api/uploads',
