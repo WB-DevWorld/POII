@@ -101,6 +101,7 @@ Start with the [operations guide](docs/operations/OPERATIONS.md) and [security a
 | Check headers, images and dependencies | [security-checks](docs/runbooks/security-checks.md) | In CI |
 | Put Cloudflare in front | [cloudflare](docs/runbooks/cloudflare.md) | See the runbook's status line |
 | Register with AccessLobby | [accesslobby-client-registration](docs/runbooks/accesslobby-client-registration.md) | On staging |
+| See what fills a server's disk | [storage-report](docs/runbooks/storage-report.md) | **Never on a server.** On a test Docker only |
 | Measure search and import at full size | [search-speed](docs/runbooks/search-speed.md), [big-import](docs/runbooks/big-import.md) | On a development computer only |
 | Read a release record | [infra/releases/README.md](infra/releases/README.md) | Yes |
 

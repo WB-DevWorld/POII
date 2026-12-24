@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "environment": "staging",
+  "minAgeHours": 72,
+  "minUnusedHours": 24,
+  "maxShare": 0.2,
+  "buildCacheMaxBytes": 10000000000,
+  "releaseLocks": ["/run/lock/storage-release.lock"],
+  "pinned": [],
+  "projects": [
+    {
+      "name": "poii-staging",
+      "owner": "POII",
+      "repositories": ["ghcr.io/wb-devworld/poii-api", "ghcr.io/wb-devworld/poii-web"],
+      "keepReleases": 3,
+      "pullable": true
+    }
+  ]
+}
