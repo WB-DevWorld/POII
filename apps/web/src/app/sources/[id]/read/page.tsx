@@ -43,7 +43,7 @@ import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived, sourceNotKept } from '@/lib/offline-store';
 import { replacedStateOf } from '@/lib/replacing';
-import { detailsParam, versionRows, type VersionRow } from '@/lib/reader-details';
+import { detailsParam, versionRows, withReadingText, type VersionRow } from '@/lib/reader-details';
 import { initials, panelParam, panelState, sizeWords, type PanelPart } from '@/lib/reader-panel';
 import { passageExact, passageNotes, passageRequest, passageWhere, placePassage } from '@/lib/reader-passage';
 import { sharingHref } from '@/lib/share-links';
@@ -152,6 +152,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       find: picked && first(sp.label) !== '1' && first(sp.cite) === '1' ? (first(sp.find) ?? '').trim().slice(0, 200) || undefined : undefined,
       addTo: addToAsked,
       details: detailsLikely ? '1' : undefined,
+      // The text once a page (owner's page budget): Details' source comes without the text the reading already has.
+      text: detailsLikely ? '0' : undefined,
       ...(detailsLikely ? linkingQuery(sp) : {}),
       pictureShown: PICTURE_SHOWN,
       nearby: NEARBY,
@@ -265,7 +267,10 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   const detailsPart = detailsOpen ? ctx?.details ?? null : null;
   const [sourceDetail, quotingRecords] = detailsOpen
     ? detailsPart
-      ? [{ ok: true as const, data: detailsPart.source }, { ok: true as const, data: detailsPart.quoting }]
+      ? [
+        withReadingText(detailsPart, view.revision) ?? await apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.source.id)}`),
+        { ok: true as const, data: detailsPart.quoting },
+      ]
       : await Promise.all([
         apiTry<SourceDetail>(`/v1/sources/${encodeURIComponent(view.source.id)}`),
         apiTry<RecordSummary[]>(`/v1/sources/${encodeURIComponent(view.source.id)}/records`),
