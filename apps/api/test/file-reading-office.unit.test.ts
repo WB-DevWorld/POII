@@ -11,8 +11,8 @@ import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Extractor } from '../src/file-reading/extractor.js';
 import { DEFAULT_READING_LIMITS, readingLimitsFromEnv } from '../src/file-reading/limits.js';
-import { docxExtractor, extractOffice, pptxExtractor } from '../src/file-reading/office.js';
-import { DOCX_EXTRACTOR, OFFICE_MEDIA_TYPES, PPTX_EXTRACTOR } from '../src/file-reading/office-info.js';
+import { docxExtractor, extractOffice, pptxExtractor, xlsxExtractor } from '../src/file-reading/office.js';
+import { DOCX_EXTRACTOR, OFFICE_MEDIA_TYPES, PPTX_EXTRACTOR, XLSX_EXTRACTOR } from '../src/file-reading/office-info.js';
 import { EXTRACTORS as REGISTERED, sameExtractor } from '../src/file-reading/registry.js';
 import { relsPartOf, resolveTarget } from '../src/file-reading/office-package.js';
 import { INVALID_SPAN, placeOf } from '../src/file-reading/places.js';
@@ -253,13 +253,15 @@ test('recognition: the content decides the kind, never the name; a reader of one
   const wrong = await extractDocx(slidesFixture());
   assert.equal(wrong.state, 'not_read');
   assert.equal(wrong.reason, 'damaged');
-  // Until the Excel extractor lands (PR 7) a workbook is kept, not read; a binary workbook is never read.
+  // A workbook is read by the Excel extractor (one with no sheets has no text); a binary workbook is never read.
   const workbook = makeZip([
     { name: '[Content_Types].xml', data: contentTypesXml({ '/xl/workbook.xml': TYPES.xlsx }) },
     { name: '_rels/.rels', data: relsXml([{ id: 'rId1', type: 'officeDocument', target: 'xl/workbook.xml' }]) },
     { name: 'xl/workbook.xml', data: `${XML_HEAD}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>` },
   ]);
-  assert.equal((await extractOffice(workbook, LIMITS)).reason, 'type_not_read');
+  const empty = await extractOffice(workbook, LIMITS);
+  assert.deepEqual([empty.mediaType, empty.reason], [OFFICE_MEDIA_TYPES.xlsx, 'no_text']);
+  assert.equal((await xlsxExtractor.extract(wordFixture(), LIMITS)).reason, 'damaged');
   const binary = makeZip([
     { name: '[Content_Types].xml', data: contentTypesXml({ '/xl/workbook.bin': TYPES.xlsb }) },
     { name: '_rels/.rels', data: relsXml([{ id: 'rId1', type: 'officeDocument', target: 'xl/workbook.bin' }]) },
@@ -400,13 +402,15 @@ test('the extractors import nothing that could reach the network, run a program 
     }
     assert.ok(!/\bimport\(|\brequire\(/.test(source), `${file} loads nothing at run time`);
   }
-  for (const file of ['docx.ts', 'pptx.ts', 'office-info.ts', 'office-package.ts', 'xml-stream.ts', 'text-layer.ts', 'extractor.ts']) assert.ok(files.has(file), file);
+  for (const file of ['docx.ts', 'pptx.ts', 'xlsx.ts', 'sheet-table.ts', 'office-info.ts', 'office-package.ts', 'xml-stream.ts', 'text-layer.ts', 'extractor.ts']) {
+    assert.ok(files.has(file), file);
+  }
 });
 
 // --- Registered for the reading child (ADR-0025 §5, §8) ------------------------------------------------------
 
-test('the registry: Word and PowerPoint by name, each loading the extractor that says the same name, version and libraries', async () => {
-  for (const [info, extractor] of [[DOCX_EXTRACTOR, docxExtractor], [PPTX_EXTRACTOR, pptxExtractor]] as const) {
+test('the registry: Word, PowerPoint and Excel by name, each loading the extractor that says the same name, version and libraries', async () => {
+  for (const [info, extractor] of [[DOCX_EXTRACTOR, docxExtractor], [PPTX_EXTRACTOR, pptxExtractor], [XLSX_EXTRACTOR, xlsxExtractor]] as const) {
     const entry = REGISTERED[info.name];
     assert.ok(entry, `${info.name} is registered`);
     assert.deepEqual([entry.name, entry.version, entry.libraries, entry.mediaTypes], [info.name, info.version, info.libraries, info.mediaTypes]);
@@ -417,6 +421,7 @@ test('the registry: Word and PowerPoint by name, each loading the extractor that
   }
   assert.deepEqual(REGISTERED[DOCX_EXTRACTOR.name]!.mediaTypes, [OFFICE_MEDIA_TYPES.docx]);
   assert.deepEqual(REGISTERED[PPTX_EXTRACTOR.name]!.mediaTypes, [OFFICE_MEDIA_TYPES.pptx]);
+  assert.deepEqual(REGISTERED[XLSX_EXTRACTOR.name]!.mediaTypes, [OFFICE_MEDIA_TYPES.xlsx]);
   // The API knows an extractor from office-info.ts without loading it: that file imports nothing.
   const info = readFileSync(fileURLToPath(new URL('../src/file-reading/office-info.ts', import.meta.url)), 'utf8');
   assert.ok(!/^\s*(?:import|export)\s[^;]*?\sfrom\s/m.test(info) && !/\bimport\(|\brequire\(/.test(info), 'office-info.ts imports nothing');
@@ -424,12 +429,14 @@ test('the registry: Word and PowerPoint by name, each loading the extractor that
 
 test('an office file is read under the limits ADR-0025 §8 gives its kind, and the child takes in a file of that size', () => {
   const MB = 1024 * 1024;
-  const { maxOfficeBytes, maxOfficeEntries, maxOfficePartBytes, maxOfficeUnpackedBytes, maxSlides, maxTextChars } = DEFAULT_READING_LIMITS;
-  assert.deepEqual(
-    { maxOfficeBytes, maxOfficeEntries, maxOfficePartBytes, maxOfficeUnpackedBytes, maxSlides, maxTextChars },
-    { maxOfficeBytes: 25 * MB, maxOfficeEntries: 10_000, maxOfficePartBytes: 64 * MB, maxOfficeUnpackedBytes: 200 * MB, maxSlides: 2_000, maxTextChars: 20_000_000 },
-  );
-  assert.deepEqual(LIMITS, { ...LIMITS, maxOfficeBytes, maxOfficeEntries, maxOfficePartBytes, maxOfficeUnpackedBytes, maxSlides, maxTextChars });
+  const { maxOfficeBytes, maxOfficeEntries, maxOfficePartBytes, maxOfficeUnpackedBytes, maxSlides, maxSheets, maxRows, maxCells, maxTextChars } =
+    DEFAULT_READING_LIMITS;
+  const kinds = { maxOfficeBytes, maxOfficeEntries, maxOfficePartBytes, maxOfficeUnpackedBytes, maxSlides, maxSheets, maxRows, maxCells, maxTextChars };
+  assert.deepEqual(kinds, {
+    maxOfficeBytes: 25 * MB, maxOfficeEntries: 10_000, maxOfficePartBytes: 64 * MB, maxOfficeUnpackedBytes: 200 * MB, maxSlides: 2_000,
+    maxSheets: 200, maxRows: 100_000, maxCells: 500_000, maxTextChars: 20_000_000,
+  });
+  assert.deepEqual(LIMITS, { ...LIMITS, ...kinds });
   assert.ok(readingLimitsFromEnv({}).maxInputBytes >= maxOfficeBytes, 'an office file at its own limit reaches the extractor, which names that limit');
 });
 
@@ -438,7 +445,7 @@ test('an office file is read under the limits ADR-0025 §8 gives its kind, and t
 // The SHA-256 of the text layer and of the map (canonicalMap) each fixture gives. A change to either, from the
 // extractor's code or from a library update, fails here until the extractor's version is raised and these are
 // reviewed and replaced.
-const EXTRACTORS: Record<string, Extractor> = { 'poii.docx-text': docxExtractor, 'poii.pptx-text': pptxExtractor };
+const EXTRACTORS: Record<string, Extractor> = { 'poii.docx-text': docxExtractor, 'poii.pptx-text': pptxExtractor, 'poii.xlsx-text': xlsxExtractor };
 const EXPECTED: Record<string, { extractor: string; version: number; text: string; map: string; build: () => Buffer }> = {
   word: {
     extractor: 'poii.docx-text',
