@@ -22,7 +22,7 @@ Numbers are kept when an item is closed. Closed items move to the end with the c
 | <a id="ki-07"></a>KI-07 | No person has done the screen-reader pass | Automated and keyboard checks pass. What a screen reader says is unknown. | [runbook](../runbooks/screen-reader-pass.md) | Run it on the New look |
 | <a id="ki-08"></a>KI-08 | No real OpenAI call | The adapter is tested with recorded and mocked replies only. | [compatibility matrix](../compatibility-matrix.md) | One small call on staging, by the owner |
 | <a id="ki-09"></a>KI-09 | Optional features tested without real services | Work apps against simulated services, team sign-in against a mock, transcription not at all. Search by meaning found 7 of 10 in a small test. | [#409](https://github.com/WB-DevWorld/POII/pull/409), [#414](https://github.com/WB-DevWorld/POII/pull/414), [#415](https://github.com/WB-DevWorld/POII/pull/415), [#418](https://github.com/WB-DevWorld/POII/pull/418) | One real check each before it is switched on |
-| <a id="ki-10"></a>KI-10 | We do not know that alerts reach a person | The record does not show whether the monitors reported the outage of 17 to 21 December. | [monitoring runbook](../runbooks/monitoring.md) | Cause a harmless alert and see who gets it |
+| <a id="ki-10"></a>KI-10 | Monitoring, end to end | The rules exist and are tested. The last step is still to be proven. | [monitoring runbook](../runbooks/monitoring.md) | Run one harmless alert from start to end |
 | <a id="ki-11"></a>KI-11 | Search and import at full size on staging | Measured on a development computer only. | [search](../runbooks/search-speed.md), [import](../runbooks/big-import.md) | Run both on staging or change the target |
 
 ## Waiting for a decision by the owner
@@ -30,9 +30,9 @@ Numbers are kept when an item is closed. Closed items move to the end with the c
 | | Issue | What is known | Evidence | Suggested next step |
 | --- | --- | --- | --- | --- |
 | <a id="ki-12"></a>KI-12 | What deletion leaves behind | Earlier exports and stored replies can still hold deleted text. | [#83](https://github.com/WB-DevWorld/POII/pull/83), [release-one-status.md](../release-one-status.md) | Decide: remove, expire or keep, and say so on screen |
-| <a id="ki-13"></a>KI-13 | Whether dependency changes are gated | A change to the lock file alone can merge without the owner. | [#87](https://github.com/WB-DevWorld/POII/pull/87), [risk classes](../../.github/release-policy/risk-classes.json) | Decide, then add it to the policy |
+| <a id="ki-13"></a>KI-13 | One rule of the change policy | A hardening point. The detail is held privately until it is settled. | [Open points](../security/SECURITY_AND_PRIVACY.md#open-points) | Decide, then update the policy |
 | <a id="ki-14"></a>KI-14 | How deploy records are classed | Recording a manifest is a gated change and makes the next promotion wait. | [#391](https://github.com/WB-DevWorld/POII/pull/391), [ADR-0013](../adr/0013-production-promotion-mechanics.md) | Let the workflow store them, or give them a class of their own |
-| <a id="ki-15"></a>KI-15 | Build keys inside the web image | Whoever can pull the image can read three framework keys. The images are private. | [#93](https://github.com/WB-DevWorld/POII/pull/93) | Accept it in writing, or make new keys for each deploy |
+| <a id="ki-15"></a>KI-15 | One step of the web image build | A hardening point, not a leaked secret. The detail is held privately until it is settled. | [Open points](../security/SECURITY_AND_PRIVACY.md#open-points) | Accept it in writing, or change the build |
 
 ## Technical debt
 
