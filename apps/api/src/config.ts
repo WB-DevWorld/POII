@@ -66,6 +66,8 @@ export interface Settings {
   deletionReachEnabled: boolean;
   /** ADR-0027: whether a pack already given out is still current. */
   packCheckEnabled: boolean;
+  /** ADR-0027: a context pack can carry a hand-over outline. */
+  handOverEnabled: boolean;
   /** ADR-0027: a rejection may say what would reopen it. */
   reopenWhenEnabled: boolean;
   /** ADR-0027: a time may say how exact it is. */
@@ -157,6 +159,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     ruledOutEnabled: flagSetting(env, 'POII_RULED_OUT_ENABLED'),
     deletionReachEnabled: flagSetting(env, 'POII_DELETION_REACH_ENABLED'),
     packCheckEnabled: flagSetting(env, 'POII_PACK_CHECK_ENABLED'),
+    handOverEnabled: flagSetting(env, 'POII_HAND_OVER_ENABLED'),
     reopenWhenEnabled: flagSetting(env, 'POII_REOPEN_WHEN_ENABLED'),
     datePrecisionEnabled: flagSetting(env, 'POII_DATE_PRECISION_ENABLED'),
     deletionsListEnabled: flagSetting(env, 'POII_DELETIONS_LIST_ENABLED'),

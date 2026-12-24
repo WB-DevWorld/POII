@@ -53,6 +53,7 @@ export class IdentityService {
       // ADR-0027: absent while both are off, so nothing changes for anyone.
       ...(extras.length ? { recordExtras: extras } : {}),
       ...(this.settings.packCheckEnabled ? { packCheck: true as const } : {}),
+      ...(this.settings.handOverEnabled ? { handOver: true as const } : {}),
     };
   }
 

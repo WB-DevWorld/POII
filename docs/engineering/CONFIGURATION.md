@@ -85,6 +85,12 @@ Off by default: while off, its routes answer 404 ([ADR-0026](../adr/0026-capture
 | `POII_CAPTURE_MAX_CHAT_CHARS` | 5000000 | Yes | Saving a chat stops here |
 | `POII_CAPTURE_RATE_LIMIT_PER_MINUTE` | 120 | Yes | Requests from one connection |
 
+## Hand-over outline
+
+| Setting | Default | On the server | Meaning |
+| --- | --- | --- | --- |
+| `POII_HAND_OVER_ENABLED` | `false` | Yes | A context pack can be made with a hand-over outline, and the Export page offers it ([API](../api.md)). Packs made without it are as before |
+
 ## Is this pack still current?
 
 | Setting | Default | On the server | Meaning |

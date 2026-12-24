@@ -7,11 +7,12 @@ import { and, asc, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { ListExportsQuery } from '@poii/contracts';
 import { audit } from '../../common/audit.js';
-import { conflict, notFound } from '../../common/errors.js';
+import { badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
-import { DB, STORAGE_PORT } from '../../common/tokens.js';
+import { DB, SETTINGS, STORAGE_PORT } from '../../common/tokens.js';
 import { canonicalJson, iso, newId, sha256Hex } from '../../common/util.js';
 import { requireCapability } from '../../authorization/authorization.js';
+import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import { exportRun, record, recordEvidence, source, sourceRevision, sourceTombstone } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
@@ -60,10 +61,15 @@ export class ExportsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
+    @Inject(SETTINGS) private readonly settings: Pick<Settings, 'handOverEnabled'>,
   ) {}
 
   async contextPack(ctx: RequestContext, request: PackRequest): Promise<ContextPackResponse> {
     requireCapability(ctx.actor, 'read');
+    // ADR-0027: refused rather than dropped, so nobody hands over a pack without the outline they asked for.
+    if (request.outline && !this.settings.handOverEnabled) {
+      throw badRequest('not_switched_on', 'A pack cannot carry a hand-over outline: POII_HAND_OVER_ENABLED is off');
+    }
     const exec = this.db.orm;
     const ws = ctx.workspace.id;
     const chosen = await packSelection(exec, ws, request);
@@ -113,6 +119,7 @@ export class ExportsService {
       title: request.title,
       selection,
       includeExcerpts: request.includeExcerpts,
+      handOver: request.outline === 'hand_over',
       requestedSourceIds: request.sourceIds,
       sources,
       tombstones,

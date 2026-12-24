@@ -683,6 +683,7 @@ export async function createContextPackAction(_state: ActionState, fd: FormData)
         ...(statuses.length ? { lifecycleStatuses: statuses } : {}),
         includeExcerpts: fd.get('includeExcerpts') === 'on',
         ...(title ? { title } : {}),
+        ...(fd.get('handOver') === 'on' ? { outline: 'hand_over' as const } : {}),
       },
     });
   } catch (error) {

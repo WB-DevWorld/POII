@@ -253,6 +253,11 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
         <label className="check">
           <input type="checkbox" name="includeExcerpts" defaultChecked /> Include the quoted passages
         </label>
+        {me?.handOver ? (
+          <label className="check">
+            <input type="checkbox" name="handOver" /> Open with a hand-over outline: what was meant, decided, exists, was checked, is missing
+          </label>
+        ) : null}
         <label htmlFor="pack-title">Title (optional)</label>
         <input id="pack-title" name="title" maxLength={200} />
         <div className="row actions">

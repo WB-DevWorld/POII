@@ -62,6 +62,8 @@ export const MeResponse = z.object({
   recordExtras: z.array(z.enum(['reopen_when', 'date_precision'])).optional(),
   /** ADR-0027: a pack can be compared with the records as they are now. Absent while that is off. */
   packCheck: z.literal(true).optional(),
+  /** ADR-0027: a context pack can be made with a hand-over outline. Absent while that is off. */
+  handOver: z.literal(true).optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 
@@ -687,6 +689,8 @@ export const ContextPackRequest = z.object({
   sourceIds: z.array(Id).optional(),
   includeExcerpts: z.boolean().default(true),
   title: z.string().max(200).optional(),
+  /** ADR-0027: also sort the pack's records under five hand-over headings. Refused while POII_HAND_OVER_ENABLED is off. */
+  outline: z.literal('hand_over').optional(),
 });
 export type ContextPackRequest = z.infer<typeof ContextPackRequest>;
 
