@@ -21,6 +21,13 @@ import { newId } from '../src/common/util.js';
 import { approval, auditEvent, sourceRevision } from '../src/db/schema/index.js';
 import { JobRunner } from '../src/jobs/job-runner.js';
 import { DAY, fromNow, session, startSigninApi, testAddress, type Browserish } from './auth-helpers.js';
+
+/** Every ADR-0027 switch that needs no outside account (search by meaning fetches a model; team sign-in needs AccessLobby). */
+const FEATURES_BEYOND_RELEASE_ONE = {
+  POII_REVIEWS_ENABLED: 'true', POII_VOTES_ENABLED: 'true', POII_RELATED_RECORDS_ENABLED: 'true', POII_AUDIT_LOG_ENABLED: 'true',
+  POII_TEAM_ADMIN_ENABLED: 'true', POII_MEETINGS_ENABLED: 'true', POII_PAST_CHATS_ENABLED: 'true',
+  POII_WORK_APPS_ENABLED: 'true', POII_WORK_APPS_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+};
 import { declaredRoutes } from './declared-routes.js';
 import { client, createFreshDatabase, nonce, skipIntegration, span, startApi, type Client, type TestApi } from './helpers.js';
 import { makeZip } from './zip-writer.js';
@@ -67,7 +74,10 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
   before(async () => {
     database = await createFreshDatabase();
     // The connector is on so that its management routes are there to be refused.
-    api = await startSigninApi(database.url, { POII_CONNECTOR_ENABLED: 'true', POII_API_BASE_URL: 'http://127.0.0.1:9' });
+    // The connector and the ADR-0027 features are on, so that their write routes are placed below too.
+    api = await startSigninApi(database.url, {
+      POII_CONNECTOR_ENABLED: 'true', POII_API_BASE_URL: 'http://127.0.0.1:9', ...FEATURES_BEYOND_RELEASE_ONE,
+    });
     owner = session(api.base);
     assert.equal((await owner.signIn()).status, 200);
   });
@@ -160,6 +170,14 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       ['POST', '/v1/chats/:id/turns/:n/preview', `/v1/chats/${newId()}/turns/1/preview`, {}],
       ['PUT', '/v1/people/:actorId/ai-allowance', `/v1/people/${approverId}/ai-allowance`, { dailyCapUsd: { anthropic: 1, openai: 1 }, topTierAllowed: false, currentPassword: MEMBER_PASSWORD }],
       ['DELETE', '/v1/people/:actorId/ai-allowance', `/v1/people/${approverId}/ai-allowance`],
+      // ADR-0027 features: changing roles and ending sign-ins (team admin), work apps, and a recording sent to AI.
+      ['PUT', '/v1/people/:actorId/role', `/v1/people/${approverId}/role`, { role: 'viewer' }],
+      ['POST', '/v1/people/:actorId/sign-out', `/v1/people/${approverId}/sign-out`, {}],
+      ['POST', '/v1/connector-apps', '/v1/connector-apps', {}],
+      ['PATCH', '/v1/connector-apps/:id', `/v1/connector-apps/${newId()}`, {}],
+      ['POST', '/v1/connector-apps/:id/read', `/v1/connector-apps/${newId()}/read`, {}],
+      ['DELETE', '/v1/connector-apps/:id', `/v1/connector-apps/${newId()}`],
+      ['POST', '/v1/meetings/recordings/parts', '/v1/meetings/recordings/parts', {}],
     ];
     const notRefused: string[] = [];
     for (const [method, template, path, body] of refused) {
@@ -204,6 +222,12 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       'POST /v1/chats/:id/turns': 'their own chat: a message saved, nothing sent',
       'POST /v1/chats/:id/turns/:n/send': 'their own chat: POII answers without AI at no cost; an AI answer needs a preview or a consent, both refused above',
       'POST /v1/connector/authorization': 'anyone signed in may deny; allowing is refused (connector.api.test.ts)',
+      // ADR-0027 features. A check, a vote and its opening and closing never confirm or change the record.
+      'POST /v1/records/:id/reviews': 'confirm: how a record that counts now held up; the record is unchanged',
+      'POST /v1/records/:id/polls': 'confirm: puts a record waiting for review to a vote; never confirms it',
+      'POST /v1/polls/:id/vote': 'confirm: their own vote', 'POST /v1/polls/:id/close': 'confirm: ends a vote; the record still waits',
+      'POST /v1/meetings/transcripts': 'propose: a transcript becomes a source', 'POST /v1/meetings/:sourceId/proposals': 'propose: candidates waiting for review',
+      'POST /v1/past-chats': 'propose: a past chat becomes a source',
     };
     const refusedTemplates = new Set(refused.map(([method, template]) => `${method} ${template}`));
     const writes = declaredRoutes(api).filter(r => r.method !== 'GET' && !r.template.startsWith(PUBLIC_INVITATION_PREFIX));
