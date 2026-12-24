@@ -3,7 +3,8 @@ import type { SearchPageRecord } from '@poii/contracts';
 import { AiBadge, KindBadge, ReviewBadge } from '@/components/Badges';
 import { actorName, formatDay, headlineParts, type HeadlinePart } from '@/lib/format';
 import {
-  hitHref, hitOpens, nameParts, READ_WHERE_SAID, snippetBeyondTitle, titleParts, type Hit, type JumpRow, type RowPlace, type RowQuote, type RowSource,
+  hitHref, hitOpens, nameParts, quoteFrom, READ_WHERE_SAID, snippetBeyondTitle, titleParts, type Hit, type JumpRow, type RowPlace, type RowQuote,
+  type RowSource,
 } from './logic';
 import s from './search.module.css';
 
@@ -132,8 +133,8 @@ export function RecordRow({
               {quote.text}
             </blockquote>
           ) : null}
-          <p className={s.from}>
-            {quote.sourceTitle ? `In “${quote.sourceTitle}” · ` : ''}
+          <p className={s.from} data-testid="record-row-from">
+            {quoteFrom(quote) ? `${quoteFrom(quote)} · ` : ''}
             {quote.href ? (
               <a href={quote.href} data-testid="record-row-read" aria-label={`${READ_WHERE_SAID}: ${hit.title}`}>
                 {READ_WHERE_SAID}
