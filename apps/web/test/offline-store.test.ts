@@ -9,8 +9,8 @@ import { isOfflinePage } from '../src/lib/offline';
 import { personKey } from '../src/lib/offline-person';
 import { SIGNED_OUT_CLEAR_SITE_DATA, SIGNED_OUT_HEADER_RULE } from '../src/lib/offline-sign-out';
 import {
-  checkRecord, checkSource, copyPath, decodeKept, encodeMeta, itemFromKey, itemHref, itemOfPath, keptMarks, MAX_ITEMS, MAX_TEXT_CHARS, parseCheckRequest,
-  print64, READING_CACHE, recordDerived, recordDigest, recordMeta, sourceMeta, whatWords, type CheckItem,
+  checkRecord, checkSource, copyPath, decodeKept, encodeMeta, itemFromKey, itemHref, itemOfPath, keptMarks, MAX_CHECK_IDS, MAX_ITEMS, MAX_TEXT_CHARS,
+  parseCheckRequest, print64, READING_CACHE, recordDerived, recordDigest, recordMeta, sourceMeta, whatWords, type CheckItem, type CheckStatus,
 } from '../src/lib/offline-store';
 import { readerPassageHref, spanHref } from '../src/lib/offsets';
 import { pageMessage } from '../src/lib/service-worker';
@@ -219,6 +219,89 @@ test('a record digest has one length however many passages: a record of 10,000 p
   assert.equal(checkRecord(parsed.items[0]!, many), 'same');
   const moved = { ...many, evidence: many.evidence.map((e, i) => (i === 9_999 ? { ...e, locator: { ...e.locator, startLine: 7, endLine: 7 } } : e)) };
   assert.equal(checkRecord(parsed.items[0]!, moved), 'changed', 'one passage of 10,000 moved');
+});
+
+const quotedSourcesOf = (record: RecordDetail) => [...new Set(record.evidence.map(e => e.sourceId!))].sort();
+
+/** 19 copies of small items, as the server makes them, and the check of each against the same item: all 'same'. */
+function nineteenOthers(): { items: CheckItem[]; check: (item: CheckItem, n: number) => CheckStatus } {
+  const records = Array.from({ length: 19 }, (_, n) => (n % 2 ? detail({ id: id(500 + n) }) : null));
+  const views = Array.from({ length: 19 }, (_, n) => reading([summary(1)], { id: id(600 + n) }));
+  const items = records.map((record, n) => kept(record ? recordMeta(record, PERSON, NOW) : sourceMeta(views[n]!, [summary(1)], PERSON, NOW)));
+  const check = (item: CheckItem, n: number) => (records[n] ? checkRecord(item, records[n]!) : checkSource(item, views[n]!.source, [summary(1)]));
+  return { items, check };
+}
+
+/** A check request as the worker sends it (JSON over the wire), parsed as the check route parses it. */
+const overTheWire = (items: CheckItem[]) => parseCheckRequest(JSON.parse(JSON.stringify({ person: PERSON, items })));
+
+test('a source cited by 3,000 records: its digest has one length, and a copy listing more records than a check takes is withheld alone', () => {
+  assert.equal(MAX_CHECK_IDS, 2000);
+  const citing = Array.from({ length: 3000 }, (_, n) => summary(1000 + n));
+  const others = nineteenOthers();
+
+  // Its copy shows two marks; all 3,000 records are in its digest, which is as long as any.
+  const view = reading(citing.slice(0, 2));
+  const item = kept(sourceMeta(view, citing, PERSON, NOW));
+  assert.equal(item.digest.length, kept(sourceMeta(reading([summary(1)]), [summary(1)], PERSON, NOW)).digest.length);
+  assert.match(item.digest, /^[0-9a-f]{16}$/);
+  const parsed = overTheWire([item, ...others.items]);
+  assert.ok(parsed, 'the check request is accepted');
+  assert.deepEqual(parsed.items, [item, ...others.items]);
+  assert.equal(checkSource(parsed.items[0]!, view.source, citing), 'same');
+  const reviewed = citing.map((r, n) => (n === 2_999 ? { ...r, reviewState: 'candidate' as const } : r));
+  assert.equal(checkSource(parsed.items[0]!, view.source, reviewed), 'changed', 'one record of 3,000 changed');
+  parsed.items.slice(1).forEach((other, n) => assert.equal(others.check(other, n), 'same', other.item));
+  // A copy kept before digests had one length: digest joined with "|", 'changed' once.
+  const joined = [view.source.title, view.source.currentRevision.id, view.source.recordCount, ...citing.map(r => `${r.id}.1.confirmed.-`).sort()].join('|');
+  assert.equal(checkSource({ ...item, digest: joined }, view.source, citing), 'changed');
+
+  // A copy listing 3,000 records (kept by an earlier POII): that one copy is withheld, so the worker removes it before
+  // asking for a new one; the 19 others are checked as ever.
+  const listing: CheckItem = { ...item, records: citing.map(r => r.id).sort() };
+  const parsedListing = overTheWire([listing, ...others.items]);
+  assert.ok(parsedListing, 'the check request is accepted');
+  assert.deepEqual(parsedListing.items[0], { item: item.item, digest: item.digest, records: [], sources: [], tooMany: true });
+  assert.equal(checkSource(parsedListing.items[0]!, view.source, citing), 'withheld');
+  parsedListing.items.slice(1).forEach((other, n) => assert.equal(others.check(other, n), 'same', other.item));
+  // Deleted is still gone, not withheld.
+  assert.equal(checkSource(parsedListing.items[0]!, null, []), 'gone');
+
+  // Such a copy is no longer made: a source showing more marked records than a check takes is too long to keep.
+  assert.equal(sourceMeta(reading(citing.slice(0, MAX_CHECK_IDS)), citing, PERSON, NOW).keep, true);
+  assert.deepEqual(sourceMeta(reading(citing.slice(0, MAX_CHECK_IDS + 1)), citing, PERSON, NOW), { v: 1, keep: false, item: `source:${SOURCE}`, reason: 'too_long' });
+});
+
+test('a record quoting 2,001 sources is withheld alone, beside 19 other copies; one quoting 2,000 is checked as ever', () => {
+  const quoting = (count: number) =>
+    detail({ evidence: Array.from({ length: count }, (_, i) => evidence(1000 + i, { sourceId: id(5000 + i), originalSourceId: id(5000 + i) })) });
+  const others = nineteenOthers();
+
+  const most = quoting(MAX_CHECK_IDS);
+  const item = kept(recordMeta(most, PERSON, NOW));
+  assert.equal(item.sources.length, MAX_CHECK_IDS);
+  const parsed = overTheWire([item, ...others.items]);
+  assert.ok(parsed, 'the check request is accepted');
+  assert.deepEqual(parsed.items, [item, ...others.items]);
+  assert.equal(checkRecord(parsed.items[0]!, most), 'same');
+  assert.equal(checkRecord(parsed.items[0]!, { ...most, evidence: most.evidence.slice(1) }), 'withheld', 'a quoted source no longer there');
+  parsed.items.slice(1).forEach((other, n) => assert.equal(others.check(other, n), 'same', other.item));
+
+  // 2,001 sources: too long to keep now; a copy kept by an earlier POII is withheld alone.
+  const more = quoting(MAX_CHECK_IDS + 1);
+  assert.deepEqual(recordMeta(more, PERSON, NOW), { v: 1, keep: false, item: `record:${more.id}`, reason: 'too_long' });
+  const before: CheckItem = { item: `record:${more.id}`, digest: 'x'.repeat(40), records: [], sources: quotedSourcesOf(more) };
+  const parsedBefore = overTheWire([before, ...others.items]);
+  assert.ok(parsedBefore, 'the check request is accepted');
+  assert.equal(parsedBefore.items[0]!.tooMany, true);
+  assert.equal(checkRecord(parsedBefore.items[0]!, more), 'withheld', 'nothing in it is withheld, but it cannot be told');
+  parsedBefore.items.slice(1).forEach((other, n) => assert.equal(others.check(other, n), 'same', other.item));
+
+  // Over the limit, what the list holds is not read; at or under it, a list with something not an id still refuses
+  // the request; and `tooMany` is never taken from what is sent.
+  assert.ok(overTheWire([{ ...before, sources: [...before.sources, 'not-an-id'] }]));
+  assert.equal(parseCheckRequest({ person: PERSON, items: [{ ...item, sources: [...item.sources.slice(1), 'not-an-id'] }] }), null);
+  assert.equal(overTheWire([{ ...item, tooMany: true }])!.items[0]!.tooMany, undefined);
 });
 
 test('a print has 16 hex characters and tells texts apart', () => {
