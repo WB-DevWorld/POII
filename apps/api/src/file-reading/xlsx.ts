@@ -8,7 +8,8 @@
 //   cell between them giving an empty field. Rows are separated by a line break. A tab or a line break inside a cell
 //   becomes a space. The map gives each line its row and first column (ADR-0025 §3), so every character has a cell.
 // - A cell is filled when its value, as read, is not empty. The value is the one the file stored: a formula is never
-//   worked out, and a formula with no stored value reads "[not calculated]" (ADR-0025 §1). Text cells (shared or
+//   worked out, and a formula with no stored value (none, or an empty one that is not text) reads "[not calculated]"
+//   (ADR-0025 §1). Text cells (shared or
 //   inline, without their phonetic guides) as written; booleans as TRUE or FALSE; errors as stored ("#DIV/0!");
 //   numbers as stored ("4.5", not "€4.50"). A number whose cell has a date format (the built-in formats 14 to 17 and
 //   22, or a format of the file's own with a day or a year in it) is an ISO date, "2026-03-01", or date and time,
@@ -219,7 +220,9 @@ async function readWorksheet(
   const valueOf = (c: CellState): string => {
     const stored = c.value.join('');
     if (c.type === 'inlineStr') return c.inline.length ? c.inline.join('') : stored;
-    if (c.formula && !c.valueSeen) return NOT_CALCULATED;
+    // Some programs write a formula they have not worked out with an empty value element (openpyxl does). Only a formula
+    // whose result is text (`str`) can have an empty result; for every other type an empty value is no value.
+    if (c.formula && (!c.valueSeen || (stored === '' && c.type !== 'str'))) return NOT_CALCULATED;
     switch (c.type) {
       case 's': {
         if (!c.valueSeen) return '';
