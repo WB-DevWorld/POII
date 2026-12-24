@@ -370,24 +370,32 @@ test('the answer is lost after POII stored a marked passage: sending it again ma
   const content = `${title}\n\nOwner: ${line}\n`;
   const source = await post(request, '/v1/sources', { title, kind: 'paste', content, aiAllowed: true });
   const start = content.indexOf(line);
-  const recordsOn = async () => {
-    const reading = (await (await request.get(`${api}/v1/sources/${source.id}/reading`)).json()) as { marks: { recordId: string }[] };
-    return new Set(reading.marks.map(m => m.recordId)).size;
+  const marks = async () => {
+    const reading = (await (await request.get(`${api}/v1/sources/${source.id}/reading`)).json()) as { marks: { evidenceId: string; recordId: string }[] };
+    return reading.marks.map(m => ({ evidenceId: m.evidenceId, recordId: m.recordId }));
   };
+  const recordTitle = `Notes kept a year ${run}`;
   await page.goto(`/sources/${source.id}/read?select=${start}-${start + line.length}#new-mark`);
   const card = page.getByTestId('new-mark');
-  await card.getByLabel('Short title').fill(`Notes kept a year ${run}`);
+  await card.getByLabel('Short title').fill(recordTitle);
   await answerLost(context, true);
   await card.getByRole('button', { name: 'Save for review' }).click();
-  await page.waitForTimeout(1500);
-  expect(await recordsOn()).toBe(1); // POII stored it.
+  await expect(card.getByTestId('draft-note')).toContainText('POII did not answer');
+  await expect.poll(marks, WAIT).toHaveLength(1); // POII stored it.
+  const [stored] = await marks();
+  if (!stored) throw new Error('POII stored no mark');
 
   await answerLost(context, false);
   await page.reload();
   const again = page.getByTestId('new-mark');
-  if (await again.count()) await again.getByRole('button', { name: 'Save for review' }).click();
-  await page.waitForTimeout(1500);
-  expect(await recordsOn()).toBe(1);
+  await expect(again.getByLabel('Short title')).toHaveValue(recordTitle); // the draft came back
+  await again.getByRole('button', { name: 'Save for review' }).click();
+  // POII answers the second send with the record the first one made, and the page opens its mark. However the clock
+  // stood between the two sends: the retry key has no time window in it (lib/retry-key.ts; retry-key.test.ts covers
+  // two sends on either side of a 10-minute mark, and a mark made again 10 minutes later).
+  await expect(page).toHaveURL(new RegExp(`[?&]mark=${stored.evidenceId}&notice=marked`));
+  await expect.poll(() => draftsOnDevice(page), WAIT).toEqual([]);
+  expect(await marks()).toEqual([stored]);
 });
 
 for (const undo of ['rejected', 'deleted'] as const) {
