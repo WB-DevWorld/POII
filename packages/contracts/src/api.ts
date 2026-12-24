@@ -172,6 +172,8 @@ export const ListSourcesQuery = z.object({
   /** Only these sources (at most 200), in the list's order; `archived` still applies (use `all` to get them whatever their state). */
   ids: IdList.optional(),
   archived: z.enum(['true', 'false', 'all']).default('false'),
+  /** Only sources whose title holds every word of it, case ignored (a link's "find a source"; owner's page budget). */
+  title: z.string().trim().min(1).max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -392,8 +394,20 @@ export type CurrentDecision = z.infer<typeof CurrentDecision>;
  */
 export const RecordCurrentFacts = CurrentDecision.pick({ approval: true, replaced: true, primaryEvidence: true, staleness: true });
 export type RecordCurrentFacts = z.infer<typeof RecordCurrentFacts>;
-/** A row of `GET /v1/records`. `current` is there only when the list was asked for with `current=true`. */
-export const RecordListItem = RecordSummary.extend({ current: RecordCurrentFacts.optional() });
+/**
+ * A row of `GET /v1/records`. `current` is there only when the list was asked for with `current=true`.
+ * Serious gap 10 of the New look (ADR-0023 §6: a record is shown as its sentence, with the quote it came from and a link
+ * to where it was said), on every row: `primaryEvidence`, the passage it rests on, picked as for the current decisions
+ * (the first evidence marked primary, else the first): the source's id and title, the revision, the locator with its
+ * excerpt, characters and lines, and the anchor state; `available: false` when the source was deleted; null when the
+ * record quotes nothing. `filedIn`: where the sources it quotes are filed, home projects first, as `CurrentDecision`
+ * gives it; empty when none is filed anywhere.
+ */
+export const RecordListItem = RecordSummary.extend({
+  current: RecordCurrentFacts.optional(),
+  primaryEvidence: EvidenceView.nullable(),
+  filedIn: z.array(RecordPlace),
+});
 export type RecordListItem = z.infer<typeof RecordListItem>;
 
 /**
@@ -797,6 +811,18 @@ export type RestoreJobResult = z.infer<typeof RestoreJobResult>;
 
 export type SearchHit = z.infer<typeof SearchHit>;
 export type ExportRunView = z.infer<typeof ExportRunView>;
+
+/**
+ * `GET /v1/exports`: newest first, `limit` at a time (owner's page budget: 50 by default, at most 100) from `offset`.
+ * `view=summary`: each list in the manifest (and in its `selection`) is given as how many it holds, a number, so a page
+ * that lists the exports carries no source lists; `GET /v1/exports/:id` has them in full.
+ */
+export const ListExportsQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+  view: z.enum(['full', 'summary']).default('full'),
+});
+export type ListExportsQuery = z.infer<typeof ListExportsQuery>;
 export type ManifestSource = z.infer<typeof ManifestSource>;
 
 // #13 AI ----------------------------------------------------------------------------------------------
@@ -1964,6 +1990,11 @@ export const ImportBatchView = z.object({
     id: z.string(), provider: ConversationProvider, name: z.string().nullable(), itemCount: z.number().int(),
     poiiProject: z.object({ id: Id, name: z.string() }).nullable(),
   })),
+  /**
+   * The assistant of the first conversation in the batch, by position, when the export has no projects to tell it by
+   * (the upload's name says which assistant it came from); null otherwise. Saves the web app one call per upload.
+   */
+  firstProvider: ConversationProvider.nullable(),
   /** Review progress: how many items are decided, chosen, imported and reviewed. */
   progress: z.object({
     total: z.number().int(), undecided: z.number().int(), bringIn: z.number().int(), skip: z.number().int(), later: z.number().int(),
@@ -2150,9 +2181,13 @@ export const ListFoldersQuery = z.object({
   archived: z.enum(['true', 'false']).default('false'),
   limit: z.coerce.number().int().min(1).max(1000).default(1000),
   offset: z.coerce.number().int().min(0).default(0),
+  /** `projects`: the projects too, under the same `archived` filter (as `GET /v1/projects`), for pages that name both. */
+  include: z.enum(['projects']).optional(),
 });
 export const FolderListResponse = z.object({
   items: z.array(FolderView),
+  /** With `include=projects` only. */
+  projects: z.array(ProjectView).optional(),
   /** How many folders there are in all under the same filter; more than `offset + items.length` means another page. */
   total: z.number().int().nonnegative(),
   limit: z.number().int().positive(),
@@ -2359,6 +2394,31 @@ export const RecentResponse = z.object({
 });
 export type RecentResponse = z.infer<typeof RecentResponse>;
 
+/** How many projects and recent items `POST /v1/frame` gives for the menu. */
+export const FRAME_PROJECTS = 5;
+export const FRAME_RECENT = 5;
+/**
+ * `POST /v1/frame`: everything the app's frame (the menu and the page's shell) needs for one page, in one call (owner's
+ * page budget, 21 Dec 2026: at most 6 calls in 2 rounds a page). It records the visit as `POST /v1/me/visit` does
+ * (the body is the same, `VisitRequest`) and then answers who is asking, how many records wait for review, the first projects in use,
+ * what the person opened last (this page's item included) and, for whoever may spend, what AI cost. A part that the
+ * caller may not read is null. `POST /v1/me/visit`, `GET /v1/me`, `/v1/records/count`, `/v1/me/recent` and `/v1/ai/usage`
+ * stay for any other caller.
+ */
+export const FrameResponse = z.object({
+  visit: VisitResponse,
+  me: MeResponse,
+  /** Records awaiting review, counted exactly as `GET /v1/records/count?reviewState=candidate`. */
+  waitingForReview: z.number().int().nonnegative(),
+  /** The first FRAME_PROJECTS projects in use, by name, and how many there are in all. */
+  projects: z.object({ items: z.array(z.object({ id: Id, name: z.string() })), total: z.number().int().nonnegative() }),
+  /** `GET /v1/me/recent?limit=FRAME_RECENT`, after this visit; null for a token, which keeps no such list. */
+  recent: RecentResponse.nullable(),
+  /** `GET /v1/ai/usage`; null for whoever may not spend (`ai_execute`). */
+  aiUsage: AiUsageResponse.nullable(),
+});
+export type FrameResponse = z.infer<typeof FrameResponse>;
+
 // ----- labels, assignments and rules (ADR-0015 §6) ------------------------------------------------
 // Topics (one shared tree with synonyms), tags (personal, mergeable, promotable to a topic) and mentions share one
 // table with a kind column. Assignments say what a label is attached to, who or what made it, and whether it is
@@ -2403,6 +2463,20 @@ export const ListLabelsQuery = z.object({
   q: z.string().max(200).optional(),
   archived: z.enum(['true', 'false']).default('false'),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  /**
+   * `used`: the most used first (confirmed assignments), then by name: a pick-list shows the first 100 and finds the
+   * rest by words (`q`; owner's page budget, 22 Dec 2026). `name`, the default: by name.
+   */
+  order: z.enum(['name', 'used']).default('name'),
+  /**
+   * Comma-separated. `ancestors`: after the labels listed, the broader topics of the topics among them, so a picker can
+   * show each path. `rules`: also every label a rule of the workspace adds, archived or merged ones too, so the rules'
+   * page can name them without a second call.
+   */
+  include: z.preprocess(
+    v => (typeof v === 'string' ? [...new Set(v.split(',').map(x => x.trim()).filter(Boolean))] : v),
+    z.array(z.enum(['ancestors', 'rules'])).max(2),
+  ).optional(),
   /**
    * Only these labels (at most 200), as `GET /v1/labels/:id` gives each: archived and merged ones included, whatever
    * `archived` says, so a page can name labels a rule or a record still points at in one call.
@@ -2602,9 +2676,16 @@ export const ListSuggestionsQuery = z.object({
   state: AssignmentState.default('suggested'),
   limit: z.coerce.number().int().min(1).max(500).default(200),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  /** `actors`: the names of who made, asked for and decided the suggestions listed (owner's page budget: no /v1/actors). */
+  include: z.enum(['actors']).optional(),
 });
 /** Newest first; `total` counts every suggestion the filters match, without the ones left out in AI context. */
-export const SuggestionsResponse = z.object({ items: z.array(SuggestionView), total: z.number().int().nonnegative() });
+export const SuggestionsResponse = z.object({
+  items: z.array(SuggestionView),
+  total: z.number().int().nonnegative(),
+  /** With `include=actors` only. */
+  actors: z.array(z.object({ id: Id, displayName: z.string() })).optional(),
+});
 export type SuggestionsResponse = z.infer<typeof SuggestionsResponse>;
 export const DecideSuggestionRequest = z.object({ state: z.enum(['confirmed', 'rejected']) });
 export const SuggestionDecision = z.object({ kind: z.enum(['assignment', 'suggestion']), id: Id, state: z.enum(['confirmed', 'rejected']) });
@@ -2661,11 +2742,14 @@ export const ORGANISE_RUN_JOB_KIND = 'ai.organise_run';
 export const ORGANISE_RUN_MAX_SOURCES = 200;
 /** The most source ids one request may list (a selection in Files and folders). */
 export const ORGANISE_RUN_MAX_LISTED = 1000;
+/** The most sources a list given by `from` is read to: its newest 10,000 (a batch's first 10,000 items). */
+export const ORGANISE_FROM_MAX_SOURCES = 10_000;
 
 /**
  * Where a run's list comes from, when not listed: a folder and every folder below it, a project (everything filed in it,
  * its folders included), a saved view of Files and folders (`unfiled` is "Not in a folder yet"), or the items an import
- * batch brought in. Newest first, as Files and folders lists them; a batch in its own order.
+ * batch brought in. Newest first, as Files and folders lists them; a batch in its own order. Read to
+ * ORGANISE_FROM_MAX_SOURCES: the newest 10,000 sources (a batch's first 10,000 items).
  */
 export const OrganiseRunFrom = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('folder'), id: Id }),
@@ -2845,6 +2929,56 @@ export const OrganiseRunResult = z.object({
   estimatedCostUsd: z.number().nonnegative(),
 });
 export type OrganiseRunResult = z.infer<typeof OrganiseRunResult>;
+
+/** `folder:<id>`, `project:<id>`, `import_batch:<id>` or `view:<code>` as an OrganiseRunFrom to check; anything else unchanged, to fail. */
+function fromWords(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const at = value.indexOf(':');
+  if (at < 0) return value;
+  const kind = value.slice(0, at);
+  const rest = value.slice(at + 1);
+  return kind === 'view' ? { kind, view: rest } : { kind, id: rest };
+}
+
+/**
+ * What `GET /v1/ai/organise/pending` counts: a list as a run takes it (OrganiseRunFrom), or one source (`source`), for
+ * the count the Reader shows next to its own "Suggest labels and folders". A run takes one source by its id
+ * (`OrganiseRunRequest.sources`), so `source` is for the count only: a run's `from` does not take it.
+ */
+export const OrganisePendingFrom = z.discriminatedUnion('kind', [
+  ...OrganiseRunFrom.options,
+  z.object({ kind: z.literal('source'), id: Id }),
+]);
+export type OrganisePendingFrom = z.infer<typeof OrganisePendingFrom>;
+
+/**
+ * The query of `GET /v1/ai/organise/pending`: `from` (OrganisePendingFrom), written as a page's address writes it:
+ * `folder:<id>`, `project:<id>`, `import_batch:<id>`, `view:<code>` or `source:<id>`. Without it, the whole workspace.
+ */
+export const OrganisePendingQuery = z.object({
+  from: z.preprocess(fromWords, OrganisePendingFrom).optional(),
+});
+export type OrganisePendingQuery = z.infer<typeof OrganisePendingQuery>;
+
+/**
+ * `GET /v1/ai/organise/pending` (`read`; answers with AI off too): how many sources of the list, or of the whole workspace,
+ * a person could still ask AI to organise (ADR-0021 §2, §3), for the count ADR-0021 §2 puts next to "Suggest labels and
+ * folders" on Start, the review queue and Files and folders; for one source (the Reader), whether it is still to do. The same reading as a run's list under `scope` `new`:
+ * `sources`, those with passages not organised yet (a current revision with a passage no earlier organising request of
+ * that source covered, or one not indexed yet), never-send ones left out; `neverSend`, the never-send sources left out, a
+ * number only; and `nothingNew`, those with nothing new (everything organised before, or no text). A list is read as a
+ * run reads it, to its newest ORGANISE_FROM_MAX_SOURCES (a batch's first 10,000 items), so the three add up to at most
+ * 10,000; `limited` is true when the list goes on past them (the sources past them are not counted, as a run does not
+ * take them), and always false for the whole workspace. Counts only: no id, title or name, and nothing is sent, created
+ * or audited.
+ */
+export const OrganisePending = z.object({
+  sources: z.number().int().nonnegative(),
+  neverSend: z.number().int().nonnegative(),
+  nothingNew: z.number().int().nonnegative(),
+  limited: z.boolean(),
+});
+export type OrganisePending = z.infer<typeof OrganisePending>;
 
 // ----- typed links between sources (ADR-0015 §6, recognition level 7) ----------------------------
 // A person with authority links (confirmed); an owner token or recognition suggests. Only a person with authority
@@ -3684,5 +3818,338 @@ export const ChatDetail = ChatView.extend({
    * never send to AI now and is no longer sent, with the answers that used it; null when neither.
    */
   neverSendNote: z.string().nullable(),
+  /**
+   * The one source a source chat is about, named so the chat page needs no call of its own (owner's page budget);
+   * null for a workspace chat, when that source was deleted, and in AI context when it is never send to AI.
+   */
+  scopeSource: z.object({ id: Id, title: z.string(), aiAllowed: z.boolean() }).nullable(),
 });
 export type ChatDetail = z.infer<typeof ChatDetail>;
+
+// ----- Home in one call (owner's page budget, 21 Dec 2026) ------------------------------------------------------------
+
+/**
+ * `GET /v1/home` query. Home (ADR-0023 §4) reads its lists with these sizes: the files it shows (Files and folders' own
+ * list, newest first), the changes, the person's own chats, how many stale decisions it names, and for how many of the
+ * changed records it shows what replaced what. The files and changes are read in larger numbers when the person has
+ * been here before (`sinceVisit…`), to count what came since. The changes are those since the person's previous visit,
+ * or of the last seven days on a first visit.
+ */
+export const HomeQuery = z.strictObject({
+  sourcesLimit: z.coerce.number().int().min(1).max(50).default(24),
+  sinceVisitSourcesLimit: z.coerce.number().int().min(1).max(50).default(50),
+  changesLimit: z.coerce.number().int().min(1).max(100).default(30),
+  sinceVisitChangesLimit: z.coerce.number().int().min(1).max(100).default(100),
+  /** The person's own chats, last used first (`order=last_used`). */
+  chatsLimit: z.coerce.number().int().min(1).max(50).default(6),
+  staleLimit: z.coerce.number().int().min(0).max(10).default(2),
+  changedShown: z.coerce.number().int().min(0).max(20).default(5),
+  /** "Where you stopped": what the person opened last (`GET /v1/me/recent?extent=true`), at most ten. */
+  openedLimit: z.coerce.number().int().min(1).max(10).default(10),
+  /** "Where you stopped": the person's own changes to records over `workDays` days (`GET /v1/changes?mine=1`). */
+  workLimit: z.coerce.number().int().min(1).max(50).default(20),
+  workDays: z.coerce.number().int().min(1).max(90).default(30),
+});
+export type HomeQuery = z.infer<typeof HomeQuery>;
+/**
+ * `GET /v1/home`: everything Home reads besides the frame (`POST /v1/frame`), in one call and alongside it, each part
+ * as its own read answers it: `GET /v1/browse?limit=`, `GET /v1/changes?since=&limit=`, `GET /v1/chats?mine=1&limit=`,
+ * `GET /v1/import-batches` (null for whoever may not bring anything in), `GET /v1/ai/status` (null unless the caller
+ * may ask with AI: `propose`, `ai_execute` and AI on) and the total of `GET /v1/suggestions`. Of `GET /v1/decisions/current`
+ * only what Home shows: how many there are, the first `staleLimit` stale ones, and those of the first `changedShown`
+ * different records among the changes. `chatFilings`: where each listed chat is filed when its source is not among
+ * the files listed. A person's page: an AI context gets `409 ai_not_allowed`.
+ */
+export const HomeResponse = z.object({
+  version: z.string(),
+  /**
+   * When the person's previous visit ended, as `POST /v1/me/visit` (or the frame) answers it for this page, whichever
+   * of the two calls comes first; null on a first visit.
+   */
+  previousVisitAt: IsoTime.nullable(),
+  browse: BrowseResponse,
+  /**
+   * What changed (`GET /v1/changes`, at most the limit asked for, newest first), counted by record: how many different
+   * records and how many different decisions changed, and the newest change of each of the first `changedShown`.
+   */
+  changed: z.object({
+    records: z.number().int().nonnegative(),
+    decisions: z.number().int().nonnegative(),
+    latest: z.array(ChangeView),
+  }),
+  decisions: z.object({
+    total: z.number().int().nonnegative(),
+    stale: z.array(CurrentDecision),
+    forChanges: z.array(CurrentDecision),
+  }),
+  /** The person's own chats, last used first (`GET /v1/chats?mine=1&order=last_used`). */
+  chats: z.array(ChatView),
+  /** Where each listed chat, and each source the person opened, is filed when it is not among the files listed. */
+  chatFilings: z.array(SourceFiling),
+  importBatches: z.array(ImportBatchView).nullable(),
+  aiStatus: AiStatusResponse.nullable(),
+  suggestionsWaiting: z.number().int().nonnegative(),
+  /** What the person opened last, with how far they got (`GET /v1/me/recent?extent=true`); null for a token or the connector. */
+  opened: RecentResponse.nullable(),
+  /** The person's own changes to records (`GET /v1/changes?mine=1`); null for whoever may not propose. */
+  work: z.array(ChangeView).nullable(),
+  /**
+   * For the records the person opened: those among the current decisions, and those waiting for review (of the first
+   * 200), so "Where you stopped" can name each one's kind and place.
+   */
+  openedRecords: z.object({ decided: z.array(CurrentDecision), waiting: z.array(RecordSummary) }),
+});
+export type HomeResponse = z.infer<typeof HomeResponse>;
+
+// ----- Files and folders in one call (owner's page budget, 21 Dec 2026) -------------------------------------------------
+
+/**
+ * `GET /v1/files/page` query: the list's place as `GET /v1/browse` takes it, the item whose details show (`item`; the
+ * first one listed when left out), and how many of its waiting suggestions to give (`suggestionsLimit`).
+ */
+export const FilesPageQuery = BrowseQuery.extend({
+  item: Id.optional(),
+  suggestionsLimit: z.coerce.number().int().min(1).max(100).default(100),
+}).strict();
+export type FilesPageQuery = z.infer<typeof FilesPageQuery>;
+/** How many sources each saved view holds, and how many there are in all, under the same `archived` filter. */
+export const BrowseCounts = z.object({ everything: z.number().int().nonnegative(), views: z.record(BrowseView, z.number().int().nonnegative()) });
+export type BrowseCounts = z.infer<typeof BrowseCounts>;
+/**
+ * `GET /v1/files/page`: Files and folders in one call. `projects` as `GET /v1/projects?archived=true`; `folders`: every
+ * folder of a project in use, and of the archived project in view, as `GET /v1/folders?archived=true` gives them
+ * (at most 1,000); `browse` as `GET /v1/browse`; `counts` for the tree; `hiddenArchived`: with `archived=active`, on the
+ * first page of an empty place, how many archived files it holds (0 otherwise). `waiting`: the organising suggestions
+ * waiting in this place (`total`, as `GET /v1/suggestions` with the place's folder or project; every one in saved views
+ * and at the top) and for each listed source. `chosen`: the item whose details show, with where it is filed and its
+ * waiting suggestions; null when the list is empty and none was asked for, a problem when the one asked for cannot be
+ * read. `actors`: the names of everyone the chosen item's suggestions name. A person's page: an AI context gets
+ * `409 ai_not_allowed`.
+ */
+export const FilesPageResponse = z.object({
+  projects: z.array(ProjectView),
+  folders: z.array(FolderView),
+  browse: BrowseResponse,
+  counts: BrowseCounts,
+  hiddenArchived: z.number().int().nonnegative(),
+  waiting: z.object({ total: z.number().int().nonnegative(), bySource: z.array(z.object({ sourceId: Id, count: z.number().int().nonnegative() })) }),
+  chosen: z.union([
+    z.object({ source: SourceView, filing: SourceFiling, suggestions: SuggestionsResponse }),
+    z.object({ problem: z.object({ status: z.number().int(), error: z.string(), message: z.string() }) }),
+  ]).nullable(),
+  actors: z.array(z.object({ id: Id, displayName: z.string() })),
+});
+export type FilesPageResponse = z.infer<typeof FilesPageResponse>;
+
+// ----- the Reader's context in one call (owner's page budget, 21 Dec 2026) ----------------------------------------------
+
+/** How many current decisions a "Does it replace an earlier decision?" list shows with no words typed, and with words. */
+export const REPLACE_SHOWN = 5;
+export const REPLACE_FOUND = 20;
+/**
+ * `GET /v1/sources/:id/reader` query, alongside `GET /v1/sources/:id/reading`. `mark`: the open mark (its evidence id,
+ * as the Reader's address names it), whose record comes with the answer; `replace`: the words typed to find the decision it replaces. `labels=1`: the label choices, for labelling a picked
+ * passage; `find`: the words to find records to add it to; `addTo`: the record a passage is added to; `details=1`: what
+ * the open Details show (the label choices with them). `pictureShown`: how many of each heading the current-picture
+ * pane lists.
+ */
+/** How many sources found by title "Link to another source" offers. */
+export const LINK_FIND_TITLES = 10;
+export const ReaderQuery = z.strictObject({
+  /** The version read, when not the newest: what POII already holds is of that version. */
+  revisionId: Id.optional(),
+  mark: Id.optional(),
+  replace: z.string().max(200).optional(),
+  labels: z.enum(['0', '1']).default('0'),
+  find: z.string().max(200).optional(),
+  addTo: Id.optional(),
+  details: z.enum(['0', '1']).default('0'),
+  pictureShown: z.coerce.number().int().min(0).max(10).default(3),
+  nearby: z.coerce.number().int().min(1).max(50).default(30),
+  /** Details' "Link to another source": words to find one by (its title, and the text by search), or the one chosen. */
+  linkq: z.string().trim().max(200).optional(),
+  linkTo: Id.optional(),
+});
+export type ReaderQuery = z.infer<typeof ReaderQuery>;
+/** A record a decision in force replaced, with that decision: only what a mark and its card say. */
+export const ReplacedByEntry = z.object({ recordId: Id, by: z.object({ id: Id, title: z.string() }) });
+export type ReplacedByEntry = z.infer<typeof ReplacedByEntry>;
+/** A problem with one part of a combined answer: the error the part's own endpoint would have answered. */
+export const PartProblem = z.object({ problem: z.object({ status: z.number().int(), error: z.string(), message: z.string() }) });
+export type PartProblem = z.infer<typeof PartProblem>;
+/**
+ * `GET /v1/sources/:id/reader`: everything the Reader shows besides the text and its marks, in one call. Each part as
+ * its own read answers it: `filing` (`GET /v1/sources/:id/filing`), `nearby` (`GET /v1/browse` of the place the source
+ * is read in, its home project's folder or project; null when filed nowhere), `assignments` (`GET /v1/assignments?
+ * sourceId=`), `suggestions` (`GET /v1/suggestions?sourceId=`, at most 100) with `actors`, the names they and the
+ * versions in Details give. Of the current decisions only what the Reader shows: how many and the first few, what each
+ * replaced (`replacedBy`), the open mark's record's own (`selected`) and the decisions it may replace (`replaceChoices`).
+ * Of the open questions and the week's changes, how many and the first few. Optional parts are null unless asked for.
+ * A person's page: an AI context gets `409 ai_not_allowed`.
+ */
+export const ReaderContextResponse = z.object({
+  filing: SourceFiling,
+  /** `GET /v1/sources/:id/links` and `GET /v1/sources/:id/recognition?revisionId=`, for the head's line and Details. */
+  links: z.array(LinkView),
+  recognition: z.union([RecognitionView, PartProblem]),
+  nearby: BrowseResponse.nullable(),
+  assignments: z.array(AssignmentView),
+  suggestions: SuggestionsResponse,
+  actors: z.array(z.object({ id: Id, displayName: z.string() })),
+  decisions: z.object({
+    total: z.number().int().nonnegative(),
+    shown: z.array(CurrentDecision),
+    replacedBy: z.array(ReplacedByEntry),
+    selected: CurrentDecision.nullable(),
+    replaceChoices: z.object({ total: z.number().int().nonnegative(), shown: z.array(CurrentDecision) }).nullable(),
+  }),
+  openQuestions: z.object({ total: z.number().int().nonnegative(), shown: z.array(RecordSummary) }),
+  changed: z.object({ records: z.number().int().nonnegative(), latest: z.array(ChangeView) }),
+  record: z.union([RecordDetail, PartProblem]).nullable(),
+  labels: z.array(LabelView).nullable(),
+  found: z.union([SearchResponse, PartProblem]).nullable(),
+  addTo: z.union([RecordDetail, PartProblem]).nullable(),
+  details: z.object({
+    source: SourceDetail,
+    quoting: z.array(RecordSummary),
+    replaceable: z.array(z.object({ id: Id, title: z.string(), kind: RecordKind })),
+    /** Everyone "Write a record" may name as having said it (`GET /v1/actors`). */
+    actors: z.array(ActorView),
+  }).nullable(),
+  /**
+   * With `linkq`: the sources whose title holds its words (`GET /v1/sources?archived=all&title=`, LINK_FIND_TITLES) and
+   * the search's 20 best (`GET /v1/search?limit=20`). With `linkTo`: that source (`GET /v1/sources?ids=&archived=all`), or null.
+   */
+  linkFind: z.object({ byTitle: z.array(SourceView), byText: z.union([SearchResponse, PartProblem]) }).nullable(),
+  linkTo: SourceView.nullable(),
+});
+export type ReaderContextResponse = z.infer<typeof ReaderContextResponse>;
+
+// ----- A label's page in one call (owner's page budget, 21 Dec 2026) --------------------------------------------------
+
+/** `GET /v1/labels/:id/page` query: the page of sources tagged with it (`offset`, `sourcesLimit`). */
+export const LabelPageQuery = z.strictObject({
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  sourcesLimit: z.coerce.number().int().min(1).max(50).default(50),
+});
+export type LabelPageQuery = z.infer<typeof LabelPageQuery>;
+/**
+ * `GET /v1/labels/:id/page`: what a label's page shows, read at once on the server. `label` as `GET /v1/labels/:id`
+ * gives it; for a merged label only that (the page leads to the label it went into), the rest null. Otherwise the
+ * topics it may be moved under (every topic, archived ones included, up to 500), its assignments with what each is on
+ * (500, `include=targets`), the sources tagged with it (as `GET /v1/browse?labelId=`), its label suggestions (100), and
+ * the names of who made, asked for and decided them.
+ */
+export const LabelPageResponse = z.object({
+  label: LabelView,
+  topics: z.array(LabelView).nullable(),
+  assignments: z.array(AssignmentWithTarget).nullable(),
+  browse: BrowseResponse.nullable(),
+  suggestions: SuggestionsResponse.nullable(),
+  actors: z.array(z.object({ id: Id, displayName: z.string() })),
+});
+export type LabelPageResponse = z.infer<typeof LabelPageResponse>;
+
+// ----- A project's page in one call (owner's page budget, 21 Dec 2026) ------------------------------------------------
+
+export const ProjectSection = z.enum(['overview', 'chats', 'files', 'records', 'connections']);
+export type ProjectSection = z.infer<typeof ProjectSection>;
+/** How many of each list a project's Overview shows. */
+export const PROJECT_OVERVIEW_ROWS = 3;
+/**
+ * `GET /v1/projects/:id/page` query: the section shown, the sources it reads (`sourcesLimit`; Records reads only their
+ * count) and, in Files and folders, their page (`offset`).
+ */
+export const ProjectPageQuery = z.strictObject({
+  section: ProjectSection.default('overview'),
+  sourcesLimit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  linksRead: z.coerce.number().int().min(1).max(200).default(50),
+});
+export type ProjectPageQuery = z.infer<typeof ProjectPageQuery>;
+/**
+ * `GET /v1/projects/:id/page`: what a project's page shows in its section, read at once. `project` as in
+ * `GET /v1/projects?archived=true` (404 when it is not there). Overview: the first PROJECT_OVERVIEW_ROWS current
+ * decisions and open questions of the project and how many suggestions wait there; Records: all of them. Every section:
+ * the project's sources (`GET /v1/browse?projectId=&scope=all`). Files and folders: its folders. Connections: the import
+ * batches (null for someone who may not bring things in), the connected assistants (actors that came through the
+ * connector) and the links of the first `linksRead` sources (`GET /v1/links?sourceIds=`).
+ */
+export const ProjectPageResponse = z.object({
+  project: ProjectView,
+  decisions: z.array(CurrentDecision).nullable(),
+  questions: z.array(RecordSummary).nullable(),
+  browse: BrowseResponse,
+  folders: z.array(FolderView).nullable(),
+  waiting: z.number().int().nonnegative().nullable(),
+  connections: z.object({
+    batches: z.array(ImportBatchView).nullable(),
+    connectors: z.array(ActorView),
+    links: z.array(LinkView),
+  }).nullable(),
+});
+export type ProjectPageResponse = z.infer<typeof ProjectPageResponse>;
+
+// ----- A record's page in one call (owner's page budget, 21 Dec 2026) -------------------------------------------------
+
+/** `GET /v1/records/:id/page` query: words to find among the decisions it may replace (`?replace=` on the page). */
+export const RecordPageQuery = z.strictObject({ replace: z.string().trim().max(200).optional() });
+export type RecordPageQuery = z.infer<typeof RecordPageQuery>;
+/**
+ * `GET /v1/records/:id/page`: what a record's page shows, read at once. `record` as `GET /v1/records/:id` (404 when it
+ * is not there); every actor (the edit form names who said it); the other records quoting the source of its first
+ * passage (`around`); for a confirmed record "Do your AI tools know?" (`knownBy`). For a decision that is not
+ * rejected, of the decisions in force only what the page uses: this one's entry (`selected`), the decision that took its
+ * place when an approval replaced it (`replacedBy`), and, when it names none it replaces, the decisions it may replace
+ * (REPLACE_SHOWN of them, or REPLACE_FOUND matching `replace`), with how many there are.
+ */
+export const RecordPageResponse = z.object({
+  record: RecordDetail,
+  actors: z.array(ActorView),
+  around: z.array(RecordSummary).nullable(),
+  knownBy: z.union([RecordKnownBy, PartProblem]).nullable(),
+  decisions: z.object({
+    selected: CurrentDecision.nullable(),
+    replacedBy: ReplacedByEntry.nullable(),
+    replaceChoices: z.object({ total: z.number().int().nonnegative(), shown: z.array(CurrentDecision) }).nullable(),
+  }).nullable(),
+});
+export type RecordPageResponse = z.infer<typeof RecordPageResponse>;
+
+// ----- The current picture in one call (owner's page budget, 21 Dec 2026) ---------------------------------------------
+
+/**
+ * `GET /v1/picture/page` query: the area (`projectId`; one not in use counts as none) and the moment (`asOf`, as
+ * `GET /v1/decisions/current`), the changes since (`since`, a moment, or `visit` for the end of the previous visit as
+ * Home counts it), and how many of each list it sends (50 by default, at most 100).
+ */
+export const PicturePageQuery = z.strictObject({
+  projectId: Id.optional(),
+  asOf: IsoTime.optional(),
+  since: z.union([IsoTime, z.literal('visit')]),
+  decisionsLimit: z.coerce.number().int().min(1).max(100).default(50),
+  questionsLimit: z.coerce.number().int().min(1).max(100).default(50),
+  waitingShown: z.coerce.number().int().min(0).max(20).default(10),
+  changesLimit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type PicturePageQuery = z.infer<typeof PicturePageQuery>;
+const Counted = <T extends z.ZodTypeAny>(item: T) => z.object({ total: z.number().int().nonnegative(), items: z.array(item) });
+/**
+ * `GET /v1/picture/page`: the current picture as its page shows it. `projects`: the areas to choose from (in use, by
+ * name); `areaId`: the one shown, or null for all. The first of the decisions in force and the open questions (with how
+ * many there are), the first records waiting for review (with the exact count), the changes since `sinceAt`, and
+ * `involved`: the decisions in force now that the page names as replacements, those that replaced a decision shown as it
+ * was on a day and those a shown confirmation made current, in the order of `GET /v1/decisions/current`; for today and
+ * every area, without those already among `decisions` (the same entries).
+ */
+export const PicturePageResponse = z.object({
+  projects: z.array(z.object({ id: Id, name: z.string() })),
+  areaId: Id.nullable(),
+  sinceAt: IsoTime,
+  decisions: Counted(CurrentDecision),
+  questions: Counted(RecordSummary),
+  waiting: Counted(RecordSummary),
+  changes: z.array(ChangeView),
+  involved: z.array(CurrentDecision),
+});
+export type PicturePageResponse = z.infer<typeof PicturePageResponse>;

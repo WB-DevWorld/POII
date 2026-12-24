@@ -4,6 +4,8 @@ POII keeps what you said, what you decided and where it came from, so you and an
 
 Personal/Organizational Intelligence Infrastructure: an owner-controlled record of evidence, decisions, authority, change history and current state. It gives a person, or any AI, the relevant current context with exact sources: who decided what, what it replaced, what was actually built or observed, and what is still unknown.
 
+> **Launch status (26 December 2026):** updated about every 15 minutes in [LAUNCH_STATUS.md](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md), on the branch `claude/project-thread-58023b`. It is kept off `main` because every merge to `main` deploys staging.
+
 Own the knowledge, rent the intelligence. AI providers are replaceable workers; POII keeps the record.
 
 - Start with [BUILD-BASELINE.md](BUILD-BASELINE.md): scope, journeys, data model, ports, acceptance and release policy.

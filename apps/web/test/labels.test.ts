@@ -49,6 +49,7 @@ import {
   linkKindTerms,
   linkMadeByTerms,
   mentionTypeTerms,
+  openedKindTerms,
   openingScreenTerms,
   organiseRunOutcomeTerms,
   organiseRunStopTerms,
@@ -96,6 +97,8 @@ function enumCodes(name: string): string[] {
 }
 const browseViews = enumCodes('BrowseView');
 const openingScreens = enumCodes('OpeningScreen');
+// What a person opened (ADR-0023 §9 item 2): a zod enum in api.ts too.
+const openedKinds = enumCodes('OpenedKind');
 // Typed links between sources and recognition (ADR-0015 §6): zod enums in api.ts too.
 const linkKinds = enumCodes('LinkKind');
 const linkMadeBys = enumCodes('LinkMadeBy');
@@ -243,6 +246,7 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [anchorResults, anchorResultTerms, 'anchorResult'],
   [browseViews, browseViewTerms, 'view'],
   [openingScreens, openingScreenTerms, 'openingScreen'],
+  [openedKinds, openedKindTerms, 'opened kind'],
   [linkKinds, linkKindTerms, 'link kind'],
   [linkMadeBys, linkMadeByTerms, 'link madeBy'],
   [identifierKinds, identifierKindTerms, 'identifier kind'],

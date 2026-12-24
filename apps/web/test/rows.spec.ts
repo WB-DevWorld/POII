@@ -130,6 +130,13 @@ test('the records list and the waiting list: the sentence first, then who said i
   expect((await leads(row))[0]!.text).toBe(`Weekly delivery on Tuesdays (${seed.runId})`);
   await expect(row.getByTestId('record-row-title')).toHaveAttribute('href', `/records/${seed.decisionId}`);
   await expect(row.getByTestId('record-row-where')).toHaveText(/^(Said by .+|Who said it was not recorded) · Saved on \d{1,2} \w{3} \d{4}$/);
+  // Serious gap 10 (ADR-0023 §6): the quote it came from right under the sentence, the way back to where it was said,
+  // and the project its source is filed in.
+  await expect(row.getByTestId('record-row-quote')).toHaveText('We keep the weekly delivery on Tuesdays.');
+  await expect(row.getByTestId('record-row-read')).toHaveAttribute(
+    'href', new RegExp(`^/sources/${seed.sourceId}/read\\?revision=[0-9a-f-]{36}&mark=${seed.decisionEvidenceId}#mark-${seed.decisionEvidenceId}$`),
+  );
+  await expect(row.getByTestId('record-row-project')).toContainText(`Deliveries ${seed.runId}`);
   // Kind, state and stage keep their codes, and come after the words. Who said it is in the line above; the role and
   // the mode are on the record's page, not in a list.
   await expect(row.getByTestId('record-kind')).toHaveAttribute('data-code', 'decision');
@@ -154,6 +161,10 @@ test('the records list and the waiting list: the sentence first, then who said i
   expect((await leads(waiting))[0]!.text).toBe(`Delivery notes name the driver (${seed.runId})`);
   await expect(waiting.getByTestId('stated-by')).toHaveText(`Said by Harbor Supply orders desk, weekend shift ${seed.runId}`);
   await expect(waiting.getByTestId('review-state')).toHaveAttribute('data-code', 'candidate');
+  // A suggestion is reviewed by its words: the quote and the way back to where it was said (serious gap 10).
+  await expect(waiting.getByTestId('record-row-quote')).toHaveText('Every delivery note lists the name of the driver.');
+  await expect(waiting.getByTestId('record-row-read')).toHaveText(READ_WHERE_SAID);
+  await expect(waiting.getByTestId('record-row-read')).toHaveAttribute('href', new RegExp(`^/sources/${seed.sourceId}/read\\?`));
   // The one main action of this list is on each card, with the quieter ways on beside it.
   await expect(waiting.getByTestId('row-confirm').getByRole('button', { name: 'Confirm' })).toBeVisible();
   await expect(waiting.getByTestId('row-edit')).toHaveAttribute('href', `/records/${seed.candidateId}?edit=1#edit`);
@@ -191,6 +202,9 @@ test('the current picture: a decision is its sentence, the quote it came from an
   await expect(page.locator('main a.button:not(.secondary), main button:not(.secondary):not(.danger)'), 'one main action').toHaveCount(1);
   const decided = page.getByTestId('picture-decided');
   await expectRowsLeadWithWords(decided.locator('li'), 'Decided now');
+  // The page lists the 40 newest decisions (owner's page budget); the seed's, made early in the run, is found in its
+  // project's area, where the groups are its folders.
+  await page.goto(`/picture?area=${seed.projectId}`);
   const row = decided.locator(`[data-record-id="${seed.decisionId}"]`);
   expect((await leads(row))[0]!.text).toBe(`Weekly delivery on Tuesdays (${seed.runId})`);
   await expect(row.getByTestId('record-row-quote')).toHaveText('We keep the weekly delivery on Tuesdays.');
@@ -201,8 +215,10 @@ test('the current picture: a decision is its sentence, the quote it came from an
   await expect(row.getByTestId('record-row-where')).toContainText(/Confirmed by .+ on \d{1,2} \w{3} \d{4}$/);
   await expect(row.getByTestId('lifecycle-status')).toHaveAttribute('data-code', 'decided');
   await expect(row.getByTestId('staleness')).toHaveAttribute('data-code', /^(observed|stale|unknown)$/);
-  // Its project is the heading of its group, so the row does not repeat it.
-  await expect(decided.getByTestId('picture-group').filter({ has: page.locator(`[data-record-id="${seed.decisionId}"]`) }).getByRole('heading', { level: 3 })).toContainText(`Deliveries ${seed.runId}`);
+  // Its folder is the heading of its group in the area, so the row does not repeat it.
+  await expect(decided.getByTestId('picture-group').filter({ has: page.locator(`[data-record-id="${seed.decisionId}"]`) }).getByRole('heading', { level: 3 })).toContainText('Planning');
+
+  await page.goto('/picture');
 
   await expectRowsLeadWithWords(page.getByTestId('picture-open').locator('li'), 'Still open');
   const question = page.getByTestId('picture-open').locator('li').filter({ hasText: questionTitle });

@@ -15,13 +15,15 @@ import type {
 } from '@poii/contracts';
 import { lifecycleStatuses, recordKinds, reviewStates, statedRoles, statementModes, timeStatuses } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
-import { apiJson, apiTry, toProblem, type Problem } from '@/lib/api';
+import { apiJson, apiJsonReply, apiTry, toProblem, type Problem } from '@/lib/api';
 import { API_LONG_TIMEOUT_MS } from '@/lib/timeouts';
 import { idOrUndefined } from '@/lib/files';
 import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/format';
 import { guessMediaType, readTextUpload, uploadRefusal, uploadRefusalCode } from '@/lib/upload';
 import { recordsListReturn } from '@/lib/notices';
 import { readingReturn } from '@/lib/reading';
+import { retryKey } from '@/lib/retry-key';
+import { SESSION_COOKIE } from '@/lib/session';
 import { SAMPLE_CONVERSATION, SAMPLE_DECISION, SAMPLE_TITLE, sampleSpan } from '@/lib/sample';
 
 class InputProblem extends Error {
@@ -335,16 +337,38 @@ async function recordFieldsFrom(fd: FormData): Promise<Omit<CreateRecordRequest,
   };
 }
 
+/**
+ * A new record's Idempotency-Key: a send whose answer was lost, sent again, gets the record the first one made instead
+ * of a second one (lib/retry-key.ts; docs/quality/experience-audit.md, EA-005).
+ */
+/**
+ * Makes a record, sent with a retry key (quality audit EA-005), so a send whose answer was lost and is sent again
+ * gets the record the first made. But if that record was rejected or deleted since, the same passage marked again
+ * the same way is the person's new choice: a replayed answer naming a record that is gone or rejected is sent once
+ * more with a key that names it, and so makes a new record (and so on, a few times at most).
+ */
+async function postRecord(body: object): Promise<RecordDetail> {
+  const { cookies } = await import('next/headers');
+  const session = (await cookies()).get(SESSION_COOKIE)?.value;
+  let key = retryKey('record', session, body);
+  for (let attempt = 0; ; attempt++) {
+    const { body: record, replayed } = await apiJsonReply<RecordDetail>('/v1/records', { method: 'POST', body, idempotencyKey: key });
+    if (!replayed || attempt === 4) return record;
+    const now = await apiTry<RecordDetail>(`/v1/records/${record.id}`);
+    const gone = now.ok ? now.data.reviewState === 'rejected' : now.problem.status === 404;
+    if (!gone) return record;
+    key = retryKey('record', session, { after: record.id, body });
+  }
+}
+
 export async function createRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   let record: RecordDetail;
   try {
     const evidence = evidenceFrom(fd);
     const fields = await recordFieldsFrom(fd);
     const supersedes = trimmed(fd, 'supersedesRecordId');
-    record = await apiJson<RecordDetail>('/v1/records', {
-      method: 'POST',
-      body: { ...fields, evidence, ...(supersedes ? { supersedesRecordId: supersedes } : {}) },
-    });
+    const body = { ...fields, evidence, ...(supersedes ? { supersedesRecordId: supersedes } : {}) };
+    record = await postRecord(body);
   } catch (error) {
     return failure(error);
   }
@@ -373,17 +397,15 @@ export async function markPassageAction(_state: ActionState, fd: FormData): Prom
     if (statedRole === 'assistant' && !(actorId && UUID.test(actorId))) throw new InputProblem('Choose who said it.');
     const statementMode = oneOf(trimmed(fd, 'statementMode') || 'quoted', statementModes, 'statement mode');
     if (statementMode === 'ai_extracted') throw new InputProblem('"AI extracted" is reserved for AI output.');
-    record = await apiJson<RecordDetail>('/v1/records', {
-      method: 'POST',
-      body: {
-        kind: oneOf(trimmed(fd, 'kind'), recordKinds, 'kind'),
-        title,
-        statementMode,
-        statedRole,
-        ...(statedRole === 'assistant' ? { statedByActorId: actorId } : {}),
-        evidence: [{ sourceId, revisionId, startChar, endChar, role: 'primary' }],
-      },
-    });
+    const body = {
+      kind: oneOf(trimmed(fd, 'kind'), recordKinds, 'kind'),
+      title,
+      statementMode,
+      statedRole,
+      ...(statedRole === 'assistant' ? { statedByActorId: actorId } : {}),
+      evidence: [{ sourceId, revisionId, startChar, endChar, role: 'primary' }],
+    };
+    record = await postRecord(body);
   } catch (error) {
     return failure(error);
   }

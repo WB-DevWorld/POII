@@ -156,8 +156,10 @@ test('the current picture: one area grouped by folder, all areas by project, and
   await expect(page.getByTestId('picture-changed')).toContainText(filed.record.title);
   await page.getByTestId('picture-when').getByRole('link', { name: 'Back to today' }).click();
   // The heading carries its count, as every card of the picture does.
-  await expect(decided.getByRole('heading', { level: 2 })).toHaveText(/^Decided now\s*\d+$/);
+  await expect(decided.getByRole('heading', { level: 2 })).toHaveText(/^Decided now,?\s*\d+$/);
   await expect(decided).toContainText(filed.record.title);
+  // A screen reader hears the count apart from the words: "Decided now, 3" (Chromium names it "Decided now , 3"), never "Decided now3" (quality audit EA-013).
+  await expect(decided.getByRole('heading', { level: 2 })).toHaveAccessibleName(/^Decided now ?, \d+$/);
 });
 
 test('the picture names what a decision replaced, and as it was on a day, what has replaced it since', async ({ page, request }) => {

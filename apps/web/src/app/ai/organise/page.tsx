@@ -25,6 +25,7 @@ import {
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { JobWatcher } from '@/components/JobWatcher';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { allowanceLine } from '@/lib/ai-allowance';
 import { consentModelsWords, consentsCovering, consentTimeWords, consentUseWords, expiryChoices, pickConsent, startingMode, type AskMode } from '@/lib/ai-consent';
 import { AI_TIERS, capWarning, comparedWords, formatUsd, leftOf, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
@@ -105,9 +106,11 @@ export default async function OrganisePage({ searchParams }: { searchParams: Sea
       <section>
         {header}
         <div className="notice" role="status" data-testid="organise-unavailable" data-reason="off">
-          <strong>AI is off on this POII instance.</strong> Labelling and filing by hand work without it. To switch it on, the person who
-          runs POII sets <span className="mono">POII_AI_ENABLED=true</span> and an Anthropic or OpenAI key.
+          <strong>AI is off on this POII instance.</strong> Labelling and filing by hand work without it. The person who runs POII can
+          switch it on, with an Anthropic or OpenAI key.
         </div>
+        {/* The setting's name is for the person who runs POII, under "Technical details" (ADR-0023 §6), as on Check before it is sent. */}
+        <TechnicalDetails rows={[['The setting that switches AI on', 'POII_AI_ENABLED=true']]} testId="organise-off-technical" />
         {!me.ok ? <ProblemNotice problem={me.problem} title="Whether AI is on could not be checked." /> : null}
         <p>
           <a href={back}>Back to the source</a>

@@ -21,7 +21,7 @@ function source(kind: SourceView['kind'], origin: Record<string, unknown>, creat
 function batch(projects: ImportBatchView['projects'], createdAt = '2026-12-06T09:00:00Z'): ImportBatchView {
   return {
     id: id(), status: 'ready', uploads: [], readJobId: null, counts: { conversations: 0, documents: 0, unreadable: 0 }, notRead: [], problems: [],
-    projects, progress: { total: 0, undecided: 0, bringIn: 0, skip: 0, later: 0, imported: 0, failed: 0, reviewed: 0 }, error: null,
+    projects, firstProvider: null, progress: { total: 0, undecided: 0, bringIn: 0, skip: 0, later: 0, imported: 0, failed: 0, reviewed: 0 }, error: null,
     createdAt, readAt: createdAt,
   };
 }

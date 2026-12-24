@@ -367,6 +367,15 @@ export class SuggestionsService {
    * suggested (`made_by` `ai` or `agent`), in the state asked. `ai` (#18): suggestions on a never-send source or record
    * are left out and counted, as for assignments.
    */
+  /** The names of who made, asked for and decided these suggestions (`include=actors`), in one query. */
+  async namedActors(ctx: RequestContext, items: readonly SuggestionsResponse['items'][number][]): Promise<Array<{ id: string; displayName: string }>> {
+    const named = new Set<string>();
+    for (const s of items) for (const a of [s.madeByActorId, s.requestedByActorId, s.decidedByActorId]) if (a) named.add(a);
+    if (!named.size) return [];
+    return this.db.orm.select({ id: actor.id, displayName: actor.displayName }).from(actor)
+      .where(and(eq(actor.workspaceId, ctx.workspace.id), inArray(actor.id, [...named])));
+  }
+
   async list(ctx: RequestContext, query: z.output<typeof ListSuggestionsQuery>, ai = false): Promise<SuggestionsResponse & { withheld: number }> {
     requireCapability(ctx.actor, 'read');
     const ws = ctx.workspace.id;
@@ -419,6 +428,23 @@ export class SuggestionsService {
     const withheld = ai ? Number((await this.db.orm.execute<{ n: string }>(sql`SELECT count(*) AS n FROM (${union(true)}) u`)).rows[0]?.n ?? 0) : 0;
     const items = await this.viewsOf(this.db.orm, page.rows.map(r => ({ kind: r.kind, id: r.id })));
     return { items, total: Number(total.rows[0]?.n ?? 0), withheld };
+  }
+
+  /**
+   * How many suggestions wait for each of these sources (state `suggested`), counted as `list` counts them with
+   * `sourceId`, for every source in one query (project API rules: no call per row). A source with none is left out.
+   */
+  async waitingBySource(ctx: RequestContext, sourceIds: readonly string[]): Promise<Map<string, number>> {
+    requireCapability(ctx.actor, 'read');
+    if (!sourceIds.length) return new Map();
+    const ws = ctx.workspace.id;
+    const ids = sql.join(sourceIds.map(id => sql`${id}::uuid`), sql`, `);
+    const rows = await this.db.orm.execute<{ source_id: string; n: string }>(sql`SELECT u.source_id, count(*) AS n FROM (
+        SELECT la.source_id FROM label_assignment la WHERE la.workspace_id = ${ws} AND la.made_by IN ('ai', 'agent') AND la.state = 'suggested' AND la.source_id IN (${ids})
+        UNION ALL
+        SELECT os.source_id FROM organise_suggestion os WHERE os.workspace_id = ${ws} AND os.state = 'suggested' AND os.source_id IN (${ids})
+      ) u GROUP BY u.source_id`);
+    return new Map(rows.rows.map(r => [r.source_id, Number(r.n)]));
   }
 
   /** Views in the order given; ids that no longer exist are left out. */
