@@ -19,7 +19,7 @@ import {
   folder, folderSource, label, labelAssignment, organisePassageDone, project, source, sourcePassage, sourceProject, sourceRevision,
 } from '../db/schema/index.js';
 import type { Exec, SourceRow } from '../db/types.js';
-import { readingLayout } from '../domain/reading-layout.js';
+import { readingLayout, type MapPart } from '../domain/reading-layout.js';
 import type {
   AiAnswerFormat, OrganiseAnswer, OrganiseItem, OrganiseNameCounts, OrganisePreviewInfo, OrganiseScope, ParsedAnswer, RawOrganiseSuggestion,
 } from '../ports/ai-execution.js';
@@ -190,14 +190,27 @@ const projectLine = (name: string) => `project ${json(name)}`;
 /** A folder as its path from its project: the project's name, then each folder's. */
 const folderLine = (path: string[]) => `folder ${json(path)}`;
 
-/** A passage's header: its kind and, for a message, its speaker and time as the text stores them. */
-function passageHeaders(revisionText: string, origin: Record<string, unknown>) {
-  const messages = readingLayout(revisionText, origin).blocks.flatMap(b => (b.type === 'message' ? [b] : []));
+/**
+ * A passage's header: its kind and, for a message, its speaker and time as the text stores them. `parts`: the map of a
+ * file that is not text (ADR-0025 §4): its text is laid out from the map, so a line like a conversation's header is
+ * text, never a message with a speaker.
+ */
+function passageHeaders(revisionText: string, origin: Record<string, unknown>, parts?: readonly MapPart[] | null) {
+  const messages = readingLayout(revisionText, origin, parts).blocks.flatMap(b => (b.type === 'message' ? [b] : []));
   return (p: { kind: string; startChar: number }): string => {
     if (p.kind !== 'message') return p.kind;
     const m = messages.find(b => b.start <= p.startChar && p.startChar < b.end);
     return m ? `message speaker ${json(m.speaker)} time ${json(m.at ?? 'unknown')}` : 'message';
   };
+}
+
+/** The headers of a revision's passages (passageHeaders), with its map when it is a file that is not text. */
+async function headersOf(exec: Exec, workspaceId: string, src: SourceRow, revision: { id: string; text: string; readState: string | null }) {
+  // Loaded when first needed, not with this module: sources.repository.ts leads (through views.service.ts) to
+  // result-cache.ts, which reads this module's ORGANISE_JSON_SCHEMA as it loads, so a static import is a cycle.
+  const { revisionPartsOf } = await import('../modules/sources/sources.repository.js');
+  const parts = revision.readState === null ? undefined : await revisionPartsOf(exec, workspaceId, revision.id);
+  return passageHeaders(revision.text, (src.origin ?? {}) as Record<string, unknown>, parts);
 }
 
 /** The broader topics of each topic, root first, by id; read from every topic of the workspace. */
@@ -255,7 +268,7 @@ export async function rebuildOrganise(
   exec: Exec, workspaceId: string, sourceId: string, revisionId: string, input: OrganiseTaskInput, version: number = ORGANISE_INSTRUCTIONS_VERSION,
 ): Promise<OrganiseRebuilt> {
   const src = (await exec.select().from(source).where(and(eq(source.id, sourceId), eq(source.workspaceId, workspaceId))))[0];
-  const revision = (await exec.select({ id: sourceRevision.id, text: sourceRevision.contentText }).from(sourceRevision)
+  const revision = (await exec.select({ id: sourceRevision.id, text: sourceRevision.contentText, readState: sourceRevision.readState }).from(sourceRevision)
     .where(and(eq(sourceRevision.id, revisionId), eq(sourceRevision.sourceId, sourceId))))[0];
   if (!src || !revision) throw new OrganiseUnavailable('not_held');
   const { prompt, ...rest } = await assemble(exec, workspaceId, src, revision, input);
@@ -264,7 +277,7 @@ export async function rebuildOrganise(
 
 /** The parts of the text: the names as they are now, the passages from the revision, by what the task input names. */
 async function assemble(
-  exec: Exec, workspaceId: string, src: SourceRow, revision: { id: string; text: string },
+  exec: Exec, workspaceId: string, src: SourceRow, revision: { id: string; text: string; readState: string | null },
   input: Pick<OrganiseTaskInput, 'passages' | 'labels' | 'projects' | 'folders' | 'already'>,
 ): Promise<Omit<OrganiseRebuilt, 'promptText'> & { prompt: OrganisePromptInput }> {
   const ordinals = input.passages.map(p => p.ordinal);
@@ -272,7 +285,7 @@ async function assemble(
     ? await exec.select().from(sourcePassage).where(and(eq(sourcePassage.revisionId, revision.id), inArray(sourcePassage.ordinal, ordinals)))
     : [];
   const byOrdinal = new Map(rows.map(r => [r.ordinal, r]));
-  const header = passageHeaders(revision.text, (src.origin ?? {}) as Record<string, unknown>);
+  const header = await headersOf(exec, workspaceId, src, revision);
   const passages: OrganiseRebuilt['passages'] = [];
   const blocks: OrganisePromptInput['passages'] = [];
   for (const p of input.passages) {
@@ -470,7 +483,9 @@ interface PassageBlock {
  * source has no revision.
  */
 async function passagesToSend(exec: Exec, sourceId: string, scope: OrganiseScope, coveredBefore: Date | null) {
-  const revision = (await exec.select({ id: sourceRevision.id, text: sourceRevision.contentText, indexed: sourceRevision.normalisedSha256 })
+  const revision = (await exec.select({
+    id: sourceRevision.id, text: sourceRevision.contentText, indexed: sourceRevision.normalisedSha256, readState: sourceRevision.readState,
+  })
     .from(sourceRevision).where(eq(sourceRevision.sourceId, sourceId)).orderBy(sourceRevision.revisionNo)).at(-1);
   if (!revision) return null;
   const rows = await exec.select().from(sourcePassage).where(eq(sourcePassage.revisionId, revision.id)).orderBy(sourcePassage.ordinal);
@@ -546,7 +561,7 @@ export async function planOrganise(exec: Exec, request: OrganisePlanRequest): Pr
   // The text without passages, and each passage's block: a part's size is exactly their sum.
   const names = { labels: vocabulary.labels, projects: vocabulary.projects, folders: vocabulary.folders, already };
   const fixed = buildOrganisePrompt((await assemble(exec, workspaceId, src, revision, { ...names, passages: [] })).prompt);
-  const header = passageHeaders(revision.text, (src.origin ?? {}) as Record<string, unknown>);
+  const header = await headersOf(exec, workspaceId, src, revision);
   const cut = cutParts(wanted, revision.text, header, Buffer.byteLength(fixed, 'utf8'), request.maxInputChars, request.longPromptTokens);
   const { parts, tooLong } = cut;
   if (!parts.length) {
@@ -631,7 +646,7 @@ export async function organiseSizes(exec: Exec, request: {
     ];
     const fixed = buildOrganisePrompt({ vocabulary: lines, already: refs, source: { kind: src.kind, title: src.title }, passages: [] });
     const fixedBytes = Buffer.byteLength(fixed, 'utf8');
-    const header = passageHeaders(found.revision.text, (src.origin ?? {}) as Record<string, unknown>);
+    const header = await headersOf(exec, workspaceId, src, found.revision);
     const { parts } = cutParts(found.wanted, found.revision.text, header, fixedBytes, request.maxInputChars, request.longPromptTokens);
     out.push({
       sourceId: src.id, notIndexed: false,
