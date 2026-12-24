@@ -71,12 +71,12 @@ export function AskWorkSent({ work, view, idPrefix, level = 2 }: Props) {
           </p>
           <AskWorkRequest head={{ tools: work.tools!, instructions: work.instructions! }} messages={work.messages!} tense="was sent" idPrefix={`${idPrefix}-r1`} />
           {work.rounds.filter(r => r.roundNo > first && r.added).map(round => {
-            const first = next;
+            const firstNo = next;
             next += round.added!.length;
             return (
               <section key={round.roundNo} aria-labelledby={`${idPrefix}-added-${round.roundNo}`}>
                 <h3 id={`${idPrefix}-added-${round.roundNo}`}>What step {stepNo(round.roundNo, first)} added</h3>
-                <AskWorkRequest head={null} messages={round.added!} tense="was sent" idPrefix={`${idPrefix}-r${round.roundNo}`} firstNo={first} />
+                <AskWorkRequest head={null} messages={round.added!} tense="was sent" idPrefix={`${idPrefix}-r${round.roundNo}`} firstNo={firstNo} />
               </section>
             );
           })}
