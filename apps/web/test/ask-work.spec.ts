@@ -1,5 +1,7 @@
 import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test';
+import { makePdf } from '../../../packages/contracts/test/files/pdf-fixtures';
 import { startCleanInstall, type CleanInstall } from './clean-install';
+import { bringInFile } from './files-api';
 import { expectNoSeriousAxeFindings } from './screens';
 import { expect, test } from './security-guard';
 
@@ -320,4 +322,45 @@ test('with JavaScript on a phone: /ask with the mode, and the chat of this mode 
   } finally {
     await context.close();
   }
+});
+
+test('ADR-0025 §3: an answer from a PDF the model read names the page it quotes, in the citation and in Where it was said', async ({ page, request }) => {
+  // Last, so that no other test lists this file. Page 1 is a picture with no text: the page named is the file's own.
+  test.setTimeout(180_000);
+  const title = `Harbour report ${runId}`;
+  const job = await bringInFile(request, clean!.apiUrl, {
+    title, fileName: 'harbour-report.pdf',
+    bytes: makePdf({
+      pages: [
+        { picture: true },
+        { lines: [`Invented harbour report ${runId}, the quillon berth.`, 'The quillon berth is closed for repairs until spring.'] },
+      ],
+    }),
+  });
+  expect(job.status, JSON.stringify(job.error)).toBe('succeeded');
+  const pdfId = (job.result as { sourceId: string }).sourceId;
+  // A chat that may read this file alone, sent under an approval for it, as "Check before it is sent" gives one (the
+  // first test goes through that page). The mock model lists, reads the file, and quotes its first line.
+  const chat = await call(request, 'POST', '/v1/chats', {
+    mode: 'model', message: 'What does the harbour report say?', scope: { files: { kind: 'named', sourceIds: [pdfId] }, chats: { kind: 'none' } },
+  });
+  const consent = await call(request, 'POST', '/v1/ai/consents', {
+    mode: 'once', subject: { kind: 'chat', id: chat.chatId }, provider: 'anthropic', tasks: [{ task: 'work', tier: 'mid' }],
+  });
+  await call(request, 'POST', `/v1/chats/${chat.chatId}/turns/1/send`, { consentId: consent.id });
+  await expect.poll(async () => (await call(request, 'GET', `/v1/chats/${chat.chatId}/turns/1`)).state, { timeout: 60_000 }).toBe('answered');
+  const named = `${title}, revision 1, page 2`;
+
+  await page.goto(web(`/ask/${chat.chatId}`));
+  // The answer's one numbered chip is named for the place it quotes; it opens the evidence panel there (the New look).
+  const chip = page.locator('#turn-1').getByTestId('ask-citation');
+  await expect(chip).toHaveCount(1);
+  await expect(chip).toHaveAccessibleName(`Source 1: ${named}`);
+  await page.goto(web(`/ask/${chat.chatId}?evidence=where&turn=1#ask-evidence`));
+  const panel = page.getByTestId('ask-evidence');
+  const place = panel.getByTestId('ask-where-place');
+  await expect(place.getByRole('heading', { level: 3 })).toHaveText(named);
+  await expect(place.getByTestId('ask-where-open')).toHaveAttribute('href', new RegExp(`^/sources/${pdfId}/read\\?`));
+  await expect(panel.getByTestId('ask-where-item').getByText(named, { exact: true })).toBeVisible();
+  await expectNoSeriousAxeFindings(page, 'an answer of Work with a model citing a PDF');
 });
