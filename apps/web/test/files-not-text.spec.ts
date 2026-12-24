@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import type { Browser, Locator, Page } from '@playwright/test';
-import type { FileBroughtIn, ReadingView } from '@poii/contracts';
+import type { FileBroughtIn, Place, ReadingView } from '@poii/contracts';
 import { makePdf, NOT_READ } from '../../api/test/file-reading/pdf-fixtures';
 import { bringInFile, READ_WAIT, tenPagePdf } from './files-api';
 import { expectNoSeriousAxeFindings } from './screens';
@@ -412,4 +414,82 @@ test('the offline copy and a share link read a PDF under its page headings and c
   } finally {
     await guest.close();
   }
+});
+
+/**
+ * ADR-0025 §3: gives a citation of a file the place that ADR-0025 PR 9 works out when the citation is made, which the API
+ * this branch is built on does not work out yet: written into the evidence's stored locator, as that PR stores it. A
+ * locator that already has a place is left as it is, so this changes nothing once the API names places itself.
+ */
+async function storePlace(databaseUrl: string, recordId: string, sourceId: string, place: Place): Promise<void> {
+  // pg is the API's dependency, not the web app's: loaded from there, as test/clean-install.ts does.
+  type Client = { connect(): Promise<void>; query(sql: string, values: unknown[]): Promise<{ rowCount: number | null }>; end(): Promise<void> };
+  const pg = createRequire(join(__dirname, '..', '..', 'api', 'package.json'))('pg') as { Client: new (config: { connectionString: string }) => Client };
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query(
+      `UPDATE record_evidence SET locator = locator || jsonb_build_object('place', $1::jsonb)
+        WHERE record_id = $2 AND source_id = $3 AND NOT (locator ? 'place')`,
+      [JSON.stringify(place), recordId, sourceId],
+    );
+  } finally {
+    await client.end();
+  }
+}
+
+test('the offline copy of a record names the page it quotes a PDF from, as the record page does, also once the PDF is deleted; a text source keeps its lines', async ({
+  page,
+  request,
+}, testInfo) => {
+  const databaseUrl = process.env.DATABASE_URL;
+  test.skip(!databaseUrl, 'needs DATABASE_URL (as the API under test does) to store the place of a citation of a file');
+  const job = await bringInFile(request, api, { bytes: tenPagePdf(`${runId}-record`), fileName: 'depot-plan-record.pdf', title: `Depot plan cited ${runId}` });
+  expect(job.status, JSON.stringify(job.error)).toBe('succeeded');
+  const pdfId = (job.result as unknown as FileBroughtIn).sourceId;
+  const view = (await (await request.get(`${api}/v1/sources/${pdfId}/reading`)).json()) as ReadingView;
+  const onPage5 = 'The depot opens at 04:00 on page 5.';
+  const start = view.revision.contentText.indexOf(onPage5);
+  expect(start).toBeGreaterThan(0);
+  // A text source: the quoted words are its third line.
+  const notes = `Depot notes ${runId}\n\nThe keys are kept at the gate.\n`;
+  const quote = 'The keys are kept at the gate.';
+  const text = await request.post(`${api}/v1/sources`, { data: { title: `Depot notes ${runId}`, kind: 'paste', content: notes } });
+  expect(text.status(), await text.text()).toBe(201);
+  const textId = ((await text.json()) as { id: string }).id;
+  const made = await request.post(`${api}/v1/records`, {
+    data: {
+      kind: 'decision', title: `Depot opens at four, keys at the gate ${runId}`, statementMode: 'quoted', statedRole: 'owner',
+      evidence: [
+        { sourceId: pdfId, startChar: start, endChar: start + onPage5.length },
+        { sourceId: textId, startChar: notes.indexOf(quote), endChar: notes.indexOf(quote) + quote.length, role: 'supporting' },
+      ],
+    },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const recordId = ((await made.json()) as { id: string }).id;
+  await storePlace(databaseUrl!, recordId, pdfId, { kind: 'page', from: 5, to: 5 });
+
+  /** The `offline-evidence-where` words of the passage quoting `words` on the record's offline copy. */
+  const whereOf = (words: string) => page.getByTestId('offline-evidence').locator('li').filter({ hasText: words }).getByTestId('offline-evidence-where');
+
+  // The record page names the page, and so does its offline copy; the text source keeps its line.
+  await page.goto(`/records/${recordId}`);
+  await expect(page.getByTestId('evidence-link').filter({ hasText: `Depot plan cited ${runId}` })).toHaveText(`Depot plan cited ${runId}, page 5`);
+  await expect(page.getByTestId('evidence-link').filter({ hasText: `Depot notes ${runId}` })).toHaveText(`Depot notes ${runId}, line 3`);
+  await page.goto(`/offline/record/${recordId}`);
+  await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `record:${recordId}`);
+  await expect(whereOf(onPage5)).toHaveText('page 5');
+  await expect(whereOf(quote)).toHaveText('line 3');
+  await expectNoSeriousAxeFindings(page, 'the offline copy of a record quoting a PDF and a text source', testInfo);
+
+  // The PDF deleted: its passage is no longer shown, and its place is still named, as on the record page.
+  const deleted = await request.delete(`${api}/v1/sources/${pdfId}`, { data: {} });
+  expect(deleted.ok(), await deleted.text()).toBe(true);
+  await page.goto(`/offline/record/${recordId}`);
+  await expect(page.getByTestId('offline-evidence-deleted')).toHaveText('Quoted from a source that was deleted (it was on page 5).');
+  await expect(page.getByTestId('offline-evidence')).not.toContainText(onPage5);
+  await expect(whereOf(quote)).toHaveText('line 3');
+  await page.goto(`/records/${recordId}`);
+  await expect(page.getByTestId('evidence-list')).toContainText('(it was on page 5)');
 });
