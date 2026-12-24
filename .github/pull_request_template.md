@@ -14,6 +14,10 @@ Exact SHA. What was run locally (typecheck, tests, build, smoke) and what was no
 
 Migrations (expand/contract), permissions, information policy, secrets, rollback.
 
+## Documentation
+
+Which documents this change made untrue, and that they are corrected here (`DOCUMENTATION_MAINTENANCE.md`), or `None` and why. A lesson worth keeping: its number, or `None`.
+
 ## Quality gate
 
 See `docs/quality/README.md`. Give each question one result: **verified** (what ran, at which SHA, where), **failed** (and the audit line), **unknown** (and the next check) or **n/a** (and why). A ticked box is not a result.
