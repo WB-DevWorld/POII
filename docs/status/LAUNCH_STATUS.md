@@ -1,12 +1,12 @@
 # POII launch status
 
-**Last update: 2026-12-24 17:34 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-24 17:35 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
 ## Readiness: not ready
 
-**26 December is at risk.** On 24 December 10:30 UTC the owner decided that four unfinished release-one items are to be finished before launch (see In progress). The owner has not set a new date for POII. The Matlao shop and the CETECH shop moved to Monday 28 December on the owner's word (Medusa's page, 24 December 17:21 and 17:22 UTC). Staging works. Production does not exist yet, and setting it up needs the owner.
+**The earlier target, 26 December, is at risk; 28 December is the project's own estimate, and the owner has not confirmed it.** On 24 December 10:30 UTC the owner decided that four unfinished release-one items are to be finished before launch (see In progress). The Matlao shop and the CETECH shop moved to Monday 28 December on the owner's word (Medusa's page, 24 December 17:21 and 17:22 UTC). Staging works. Production does not exist yet, and setting it up needs the owner.
 
 | Part | State | What is missing |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `cee92c0`; `main` is ahead of it, at `2eb1984`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 17:34 UTC |
+| Staging serves `cee92c0`; `main` is ahead of it, at `2eb1984`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 17:35 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -50,7 +50,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 24 December 17:34 UTC |
+| Pull request | State at 24 December 17:35 UTC |
 | --- | --- |
 | #419 CI check that holds every page to its budgets | Gated; every other check passes; the owner approved it on GitHub at 10:18 UTC; goes in last |
 
@@ -112,7 +112,7 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Risks
 
-- The four release-one items added to the launch on 24 December 10:30 UTC are not merged, fully tested or approved yet, and put 26 December at risk.
+- The four release-one items added to the launch on 24 December 10:30 UTC are not merged, fully tested or approved yet. They put 26 December at risk, and the estimate of 28 December depends on them.
 - Two days are left and production has never been deployed, nor its promotion workflow run past the switch, so its first deploy, backup and restore check all fall in that time.
 - The page-speed change (#395) is large and reached staging only on 24 December 00:13 UTC, so it has had little use there yet.
 - Speed on staging has not been measured behind sign-in.
@@ -123,7 +123,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-24 15:04 UTC: staging is healthy on 8be0654; the full checks of #413 and #429 on main are still running. POII answered the other teams' open points on shared storage (AccessLobby's issue 367). Medusa and Matlao hold their merges for the space on the shared staging server, and Medusa has a rule of no promotions on its production until its issue 78 is repaired; neither affects POII. No start line yet for AccessLobby's sign-in change or the Dokploy maintenance. Fifty-eighth cross-team review.
 - 2026-12-24 15:19 UTC: the full checks of #413 and #429 passed on main at 15:14 UTC; their images are waiting to be published, then staging follows. Staging is healthy on 8be0654. No start line yet for AccessLobby's sign-in change or the Dokploy maintenance.
 - 2026-12-24 15:34 UTC: #413 and #429 are live on staging since 15:26 UTC, and staging is healthy. #315 and #408 merged at 15:27 and 15:28 UTC; their checks on main are waiting to start. #426 gets its last update next, and then needs the owner's approval. AccessLobby merged two changes and installs on staging next, which stops sign-in there for about a minute. No start line yet for its sign-in change or the Dokploy maintenance. Fifty-ninth cross-team review.
 - 2026-12-24 15:49 UTC: the owner's sign-in on matlao.com works (Matlao's page, 15:46 UTC), so AccessLobby's sign-in change for Matlao can start on the older production Dokploy; no start line yet. Matlao's page also says the owner agreed to the Dokploy maintenance from 18:45 UTC; AccessLobby has not confirmed it yet. #426 has its last update and its tests are running. Staging is healthy on b57acd5.
@@ -135,3 +134,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-24 17:04 UTC: #392 (dependency updates with the hono security fix) merged at 17:01 UTC and #397 is closed; its checks on main are waiting to start. It is the last merge before tonight's Dokploy maintenance at 18:45 UTC. #426 waits for the owner's approval on GitHub. Staging is healthy on cee92c0. Nothing new is asked of POII. Sixty-second cross-team review.
 - 2026-12-24 17:19 UTC: the checks of #392 are running on main since 17:05 UTC. ERPNext plans one more production update on the older production Dokploy just before the opening, with no time set yet, so POII's production set-up has to keep clear of it. Staging is healthy on cee92c0.
 - 2026-12-24 17:34 UTC: the Matlao shop and the CETECH shop now open on Monday 28 December, on the owner's word (Medusa's page); POII's date is not changed. ERPNext proposes its last production update for Sunday 27 December in the morning. The checks of #392 are still running on main, and staging is healthy on cee92c0. Nothing new is asked of POII. Sixty-third cross-team review.
+- 2026-12-24 17:35 UTC: this page now shows 26 December as the earlier target and 28 December as the project's estimate, which the owner has not confirmed. The updates go on until POII launches.
