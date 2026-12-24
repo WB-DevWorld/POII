@@ -16,7 +16,10 @@ import { expect, test } from './security-guard';
 // "Suggest labels and folders" is a dashed link of at least 44 px to the organising page, where ADR-0023 puts each
 // place: the Reader for one source (and each item of the review walk, asking every time), Files and folders for a
 // folder with the folders inside it, a project and "Not in a folder yet", and an import batch's page for what it
-// brought in, N said. Nothing is sent until a person approves on the organising page. Then: "Ask once" for this source
+// brought in, N said. Before a list's link, how many of its sources have passages not organised yet (ADR-0021 §2,
+// GET /v1/ai/organise/pending), as the run would take them: archived ones too, whatever Files and folders' "Which
+// sources" filter shows; the review walk shows its batch's count. Nothing is sent until a person approves on the
+// organising page. Then: "Ask once" for this source
 // (an approval naming organising that later runs use until it ends, and Withdraw), and "Approve again with organising
 // added" for an approval that does not name it, and "Check before it is sent" keeping organising when it replaces an
 // approval of the source. The organising page itself: organise-page.spec.ts.
@@ -137,24 +140,59 @@ async function expectButton(page: Page, testId: string, text: string | RegExp, h
   expect(box.height, `${testId}: at least 44 px high`).toBeGreaterThanOrEqual(43.5);
 }
 
+/** The N a list's link says: "… for these 4 sources", "… for the 1 source brought in". */
+async function buttonCount(page: Page, testId: string): Promise<number> {
+  const m = /for (?:this|these|the) ([\d,]+) sources?/.exec((await page.getByTestId(testId).textContent()) ?? '');
+  expect(m, `${testId}: says how many sources`).toBeTruthy();
+  return Number((m?.[1] ?? '').replace(/,/g, ''));
+}
+
+/**
+ * A list's count (ADR-0021 §2), said before its link and describing it: what is still to do, marked never send and with
+ * nothing new add up to the N of the link, which is the list the run takes.
+ */
+async function expectCount(page: Page, testId: string, counts: { sources: number; neverSend: number; nothingNew: number }) {
+  const count = page.getByTestId(`${testId}-pending`);
+  await expect(count).toHaveAttribute('data-sources', String(counts.sources));
+  await expect(count).toHaveAttribute('data-never-send', String(counts.neverSend));
+  await expect(count).toHaveAttribute('data-nothing-new', String(counts.nothingNew));
+  expect(await buttonCount(page, testId), `${testId}: N is every source of the list`).toBe(counts.sources + counts.neverSend + counts.nothingNew);
+  await expect(page.getByTestId(testId)).toHaveAttribute('aria-describedby', `${testId}-pending`);
+  return count;
+}
+
 test('one source: the Reader and each item of the review walk, asking every time there; never for never-send', async ({ page }, testInfo) => {
   const d = seed!;
   await page.goto(web(`/sources/${d.inFolder}/read`));
   await expectButton(page, 'reader-organise', 'Suggest labels and folders', `/ai/organise?source=${d.inFolder}`);
+  // Before it, whether this source has passages not organised yet (ADR-0021 §2), describing the link.
+  const readerCount = page.getByTestId('reader-organise-pending');
+  await expect(readerCount).toHaveText('This source has passages not organised yet.');
+  await expect(readerCount).toHaveAttribute('data-sources', '1');
+  await expect(readerCount).toHaveAttribute('data-nothing-new', '0');
+  await expect(page.getByTestId('reader-organise')).toHaveAttribute('aria-describedby', 'reader-organise-pending');
   await expectNoSeriousAxeFindings(page, 'the Reader with “Suggest labels and folders”', testInfo);
 
-  // The review walk: asking every time, for this item, in the review bar; the Reader's own link is not doubled there.
+  // The review walk: asking every time, for this item, in the review bar; the Reader's own link is not doubled there,
+  // nor its count.
   await page.goto(web(`/sources/${d.unfiled}/read?review=${d.batchId}`));
   await expectButton(page, 'review-organise', 'Suggest labels and folders', `/ai/organise?source=${d.unfiled}&mode=every_request`);
   await expect(page.getByTestId('reader-organise')).toHaveCount(0);
+  await expect(page.getByTestId('reader-organise-pending')).toHaveCount(0);
+  // The review queue's count (ADR-0021 §2): the batch's, before the item's link, which it does not describe.
+  const reviewCount = page.getByTestId('review-organise-pending');
+  await expect(reviewCount).toHaveText('1 source brought in has passages not organised yet.');
+  await expect(reviewCount).toHaveAttribute('data-sources', '1');
+  expect(await page.getByTestId('review-organise').getAttribute('aria-describedby')).toBeNull();
   await expectNoSeriousAxeFindings(page, 'the review walk with “Suggest labels and folders”', testInfo);
   await page.getByTestId('review-organise').click();
   await expect(page.getByTestId('organise-ask')).toHaveAttribute('data-mode', 'every_request');
   await expect(page.getByRole('button', { name: 'Prepare preview', exact: true })).toBeVisible();
 
-  // Never send to AI: no button for it.
+  // Never send to AI: no button for it, and no count.
   await page.goto(web(`/sources/${d.kept}/read`));
   await expect(page.getByTestId('reader-organise')).toHaveCount(0);
+  await expect(page.getByTestId('reader-organise-pending')).toHaveCount(0);
 });
 
 test('lists: a folder counts the folders inside it once, a project, “Not in a folder yet” and an import batch, N said', async ({ page }, testInfo) => {
@@ -162,20 +200,43 @@ test('lists: a folder counts the folders inside it once, a project, “Not in a 
   await page.goto(web(`/files?project=${d.projectId}&folder=${d.folderId}`));
   // Four: in the folder, in the folder inside it, in both (once) and the never-send one, which the run leaves out.
   await expectButton(page, 'files-organise', 'Suggest labels and folders for these 4 sources', `/ai/organise?from=folder%3A${d.folderId}`);
+  // Before it, how many have passages not organised yet: the never-send one counted apart, as the run leaves it out,
+  // and the folder inside counted too, which the list of this folder does not show.
+  const folderCount = await expectCount(page, 'files-organise', { sources: 3, neverSend: 1, nothingNew: 0 });
+  await expect(folderCount).toHaveText(
+    '3 sources here have passages not organised yet. 1 marked never send to AI, left out. This counts the folders inside this one too.',
+  );
+  await expect(folderCount).not.toContainText(`Kept call ${runId}`);
   await expectNoSeriousAxeFindings(page, 'a folder with “Suggest labels and folders”', testInfo);
   await page.goto(web(`/files?project=${d.projectId}&folder=${d.innerId}`));
   await expectButton(page, 'files-organise', 'Suggest labels and folders for these 2 sources', `/ai/organise?from=folder%3A${d.innerId}`);
-  // A title filter narrows the list but a run takes the whole place: no button then.
+  await expect(await expectCount(page, 'files-organise', { sources: 2, neverSend: 0, nothingNew: 0 })).toHaveText(
+    '2 sources here have passages not organised yet.',
+  );
+  // A title filter narrows the list but a run takes the whole place: no button and no count then.
   await page.goto(web(`/files?project=${d.projectId}&folder=${d.folderId}&q=Infra`));
   await expect(page.getByTestId('files-organise')).toHaveCount(0);
+  await expect(page.getByTestId('files-organise-pending')).toHaveCount(0);
 
   await page.goto(web(`/files?project=${d.projectId}`));
   await expectButton(page, 'files-organise', 'Suggest labels and folders for these 4 sources', `/ai/organise?from=project%3A${d.projectId}`);
+  await expect(await expectCount(page, 'files-organise', { sources: 3, neverSend: 1, nothingNew: 0 })).toContainText(
+    'This counts what is filed in its folders too.',
+  );
   await page.goto(web('/files?view=unfiled'));
   await expectButton(page, 'files-organise', /^Suggest labels and folders for (this 1 source|these \d+ sources)$/, '/ai/organise?from=view%3Aunfiled');
+  const unfiled = page.getByTestId('files-organise-pending');
+  await expectCount(page, 'files-organise', {
+    sources: Number(await unfiled.getAttribute('data-sources')),
+    neverSend: Number(await unfiled.getAttribute('data-never-send')),
+    nothingNew: Number(await unfiled.getAttribute('data-nothing-new')),
+  });
 
   await page.goto(web(`/imports/library/${d.batchId}`));
   await expectButton(page, 'batch-organise', 'Suggest labels and folders for the 1 source brought in', `/ai/organise?from=import_batch%3A${d.batchId}`);
+  await expect(await expectCount(page, 'batch-organise', { sources: 1, neverSend: 0, nothingNew: 0 })).toHaveText(
+    '1 source brought in has passages not organised yet.',
+  );
   await expectNoSeriousAxeFindings(page, 'an import batch with “Suggest labels and folders”', testInfo);
   await page.getByTestId('batch-organise').click();
   await expect(page.getByTestId('organise-list')).toHaveAttribute('data-from', `import_batch:${d.batchId}`);
@@ -187,6 +248,7 @@ test('a folder’s run: the estimate names the list and what it leaves out, and 
   const d = seed!;
   await test.step('the list page shows what the run takes and leaves out, before anything is sent', async () => {
     await page.goto(web(`/files?project=${d.projectId}&folder=${d.folderId}`));
+    await expect(page.getByTestId('files-organise-pending')).toHaveAttribute('data-sources', '3');
     await page.getByTestId('files-organise').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Organise with AI' })).toBeVisible();
     await expect(page.getByTestId('organise-list')).toHaveAttribute('data-from', `folder:${d.folderId}`);
@@ -215,6 +277,67 @@ test('a folder’s run: the estimate names the list and what it leaves out, and 
     await expect(page.getByRole('link', { name: 'Organise this list again' })).toHaveAttribute('href', `/ai/organise?from=folder%3A${d.folderId}`);
     expect((await get(request, '/v1/suggestions?state=suggested&limit=1')).total, 'every suggestion waits for a person').toBe(3);
   });
+
+  await test.step('the folder’s count then has nothing left to organise: the three run move to “nothing new”', async () => {
+    await page.goto(web(`/files?project=${d.projectId}&folder=${d.folderId}`));
+    await expectButton(page, 'files-organise', 'Suggest labels and folders for these 4 sources', `/ai/organise?from=folder%3A${d.folderId}`);
+    await expect(await expectCount(page, 'files-organise', { sources: 0, neverSend: 1, nothingNew: 3 })).toHaveText(
+      'No source here has passages not organised yet. 3 with nothing new; 1 marked never send to AI, left out. This counts the folders inside this one too.',
+    );
+    // And in the Reader, a source the run organised has nothing new; the button stays, to ask for everything again.
+    await page.goto(web(`/sources/${d.inFolder}/read`));
+    const readerCount = page.getByTestId('reader-organise-pending');
+    await expect(readerCount).toHaveText('This source has nothing new to organise. Everything in it was organised before, or it has no text.');
+    await expect(readerCount).toHaveAttribute('data-sources', '0');
+    await expect(readerCount).toHaveAttribute('data-nothing-new', '1');
+    await expectButton(page, 'reader-organise', 'Suggest labels and folders', `/ai/organise?source=${d.inFolder}`);
+  });
+});
+
+test('“Which sources” in Files and folders: the count and N still take archived sources, as the run does, and say so', async ({ page, request }) => {
+  const project = await post(request, '/v1/projects', { name: `Archive ${runId}`, neverSendDefault: false });
+  const folder = await post(request, '/v1/folders', { projectId: project.id, parentFolderId: null, name: `Put away ${runId}` });
+  const inUse = await newSource(request, 'Archive in use', ['Tau']);
+  const putAway = await newSource(request, 'Archive put away', ['Upsilon']);
+  const loose = await newSource(request, 'Archive loose', ['Phi']);
+  await post(request, '/v1/filing', { sourceIds: [inUse, putAway], folderId: folder.id }, 200);
+  for (const id of [putAway, loose]) {
+    const r = await request.patch(`${clean!.apiUrl}/v1/sources/${id}`, { data: { archived: true } });
+    expect(r.ok(), `archiving: ${r.status()} ${await r.text()}`).toBe(true);
+  }
+  const here = `/files?project=${project.id}&folder=${folder.id}`;
+
+  // "Active only": the list shows one row, the count and the run take both, and the count says so.
+  await page.goto(web(`${here}&archived=active`));
+  await expect(page.getByTestId('files-row')).toHaveCount(1);
+  await expectButton(page, 'files-organise', 'Suggest labels and folders for these 2 sources', `/ai/organise?from=folder%3A${folder.id}`);
+  await expect(await expectCount(page, 'files-organise', { sources: 2, neverSend: 0, nothingNew: 0 })).toHaveText(
+    '2 sources here have passages not organised yet. It counts archived sources too, as a run takes them; the list below shows active ones only.',
+  );
+  await page.getByTestId('files-organise').click();
+  await expect(page.getByTestId('organise-list')).toHaveAttribute('data-from', `folder:${folder.id}`);
+  await expect(page.getByTestId('organise-once-sources'), 'the run takes the archived source too').toHaveAttribute('data-count', '2');
+
+  // "Archived only": the same count, the other way round.
+  await page.goto(web(`${here}&archived=archived`));
+  await expect(page.getByTestId('files-row')).toHaveCount(1);
+  await expect(await expectCount(page, 'files-organise', { sources: 2, neverSend: 0, nothingNew: 0 })).toContainText(
+    'It counts sources in use too, as a run takes them; the list below shows archived ones only.',
+  );
+  // Both shown: nothing to add.
+  await page.goto(web(here));
+  await expect(await expectCount(page, 'files-organise', { sources: 2, neverSend: 0, nothingNew: 0 })).toHaveText(
+    '2 sources here have passages not organised yet.',
+  );
+
+  // "Not in a folder yet": N is the same with "Active only" as without it, the archived loose source included.
+  await page.goto(web('/files?view=unfiled'));
+  const all = await buttonCount(page, 'files-organise');
+  await page.goto(web('/files?view=unfiled&archived=active'));
+  expect(await buttonCount(page, 'files-organise'), '“Active only” does not narrow what the run takes').toBe(all);
+  await expect(page.getByTestId('files-organise-pending')).toContainText('It counts archived sources too, as a run takes them');
+  await page.getByTestId('files-organise').click();
+  await expect(page.getByTestId('organise-list')).toHaveAttribute('data-from', 'view:unfiled');
 });
 
 type Consent = {
@@ -400,6 +523,7 @@ test('without JavaScript, on a 360 px phone: every button is a link, and a batch
 
     // The batch's source has not been organised yet: one run over what the batch brought in, approved without script.
     await page.goto(web(`/imports/library/${d.batchId}`));
+    await expect(page.getByTestId('batch-organise-pending')).toHaveText('1 source brought in has passages not organised yet.');
     await expectSoundLayout(page, 'an import batch with “Suggest labels and folders” on a phone');
     await page.getByTestId('batch-organise').click();
     await expect(page.getByTestId('organise-list')).toHaveAttribute('data-from', `import_batch:${d.batchId}`);
@@ -410,6 +534,14 @@ test('without JavaScript, on a 360 px phone: every button is a link, and a batch
     await untilEnded(page);
     await expect(page.getByTestId('organise-run-suggestions')).toHaveAttribute('data-stored', '1');
     await expectSoundLayout(page, 'a batch’s organising run on a phone');
+
+    // Then the batch's count, on its page and in the review walk, has nothing left to organise.
+    await page.goto(web(`/imports/library/${d.batchId}`));
+    await expect(page.getByTestId('batch-organise-pending')).toHaveText('No source brought in has passages not organised yet. 1 with nothing new.');
+    await page.goto(web(`/sources/${d.unfiled}/read?review=${d.batchId}`));
+    await expect(page.getByTestId('review-organise-pending')).toHaveAttribute('data-nothing-new', '1');
+    await expect(page.getByTestId('review-organise-pending')).toHaveAttribute('data-sources', '0');
+    await expectSoundLayout(page, 'the review walk with its batch’s count on a phone');
   } finally {
     await context.close();
   }
@@ -487,4 +619,21 @@ test('without JavaScript, on a 360 px phone: approving this source and its line,
     await context.close();
     await phone.close();
   }
+});
+
+test('with AI off (the suite’s own install): no count and no button', async ({ page }) => {
+  const api = await requests.newContext({ baseURL: `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}` });
+  try {
+    expect((await (await api.get('/v1/me')).json()).aiEnabled, 'the suite’s own install runs with AI off').toBe(false);
+    const r = await api.post('/v1/sources', {
+      data: { title: `Loose with AI off ${runId}`, kind: 'paste', content: `Notes ${runId}\n\nNobody asked AI about this one.\n` },
+    });
+    expect(r.status(), await r.text()).toBe(201);
+  } finally {
+    await api.dispose();
+  }
+  await page.goto('/files?view=unfiled');
+  await expect(page.getByTestId('files-list')).toBeVisible();
+  await expect(page.getByTestId('files-organise-pending')).toHaveCount(0);
+  await expect(page.getByTestId('files-organise')).toHaveCount(0);
 });

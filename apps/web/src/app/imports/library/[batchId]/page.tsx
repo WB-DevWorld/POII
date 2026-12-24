@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import type { ImportBatchView, ImportItemList, JobView, ProjectView } from '@poii/contracts';
+import type { ImportBatchView, ImportItemList, JobView, OrganisePending, ProjectView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { JobWatcher } from '@/components/JobWatcher';
 import { OrganiseLink } from '@/components/OrganiseLink';
@@ -14,6 +14,7 @@ import {
 import { first, type SearchParams } from '@/lib/notices';
 import { filesHref } from '@/lib/files';
 import { currentMe } from '@/lib/me';
+import { listedCount, mayOrganise, pendingApiPath } from '@/lib/organise-pending';
 import { acceptProjectsAction, decideAction, importAction } from '../actions';
 import s from '../library.module.css';
 import { uploadSummary } from '../naming';
@@ -67,9 +68,12 @@ export default async function BatchPage({ params, searchParams }: { params: Para
   const b = batch.data;
   const name = await nameOfUpload(b);
   // ADR-0021 §2, §10: one run for everything this batch brought in, offered to someone who may spend on AI while AI is
-  // on. A link to the organising page: nothing is sent until a person approves the run there.
-  const me = await currentMe();
-  const canRun = !!me?.aiEnabled && (me.allowed?.includes('ai_execute') ?? false);
+  // on, after how many of those sources have passages not organised yet (GET /v1/ai/organise/pending, read as the run
+  // reads the batch: each source it brought in once). A link to the organising page: nothing is sent until a person
+  // approves the run there. Without the count, N is how many items were brought in.
+  const canRun = mayOrganise(await currentMe()) && b.progress.imported > 0;
+  const pending = canRun ? await apiTry<OrganisePending>(pendingApiPath({ kind: 'import_batch', id: b.id })) : null;
+  const broughtIn = pending?.ok ? listedCount(pending.data) : b.progress.imported;
   const here = `/imports/library/${b.id}`;
   // Projects to offer as a destination, only when an export project waits to be accepted.
   const waiting = b.projects.filter(p => !p.poiiProject);
@@ -214,9 +218,13 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                   </a>
                 </p>
               ) : null}
-              {b.progress.imported > 0 && canRun ? (
-                <OrganiseLink to={{ from: { kind: 'import_batch', id: b.id } }} testId="batch-organise">
-                  {`Suggest labels and folders for the ${b.progress.imported === 1 ? '1 source' : `${b.progress.imported} sources`} brought in`}
+              {canRun && broughtIn > 0 ? (
+                <OrganiseLink
+                  to={{ from: { kind: 'import_batch', id: b.id } }}
+                  pending={pending?.ok ? { counts: pending.data, place: { kind: 'import_batch' } } : null}
+                  testId="batch-organise"
+                >
+                  {`Suggest labels and folders for the ${broughtIn === 1 ? '1 source' : `${broughtIn} sources`} brought in`}
                 </OrganiseLink>
               ) : null}
             </div>

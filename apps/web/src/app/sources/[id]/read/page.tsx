@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Fragment } from 'react';
 import {
   recordKinds, type ActorView, type AssignmentView, type BrowseResponse, type LabelView, type LinkView,
+  type OrganisePending,
   type PartProblem, type ReaderContextResponse, type ReadingBlock, type ReadingMark, type ReadingView, type RecognitionView, type RecordDetail, type RecordSummary,
   type SearchResponse, type SourceDetail, type SourceFiling, type SuggestionsResponse,
 } from '@poii/contracts';
@@ -42,6 +43,7 @@ import {
   recordKindPlurals, recordKindTerms, statedRoleTerms, statementModeTerms,
 } from '@/lib/labels';
 import { markdownSpans } from '@/lib/markdown';
+import { pendingApiPath } from '@/lib/organise-pending';
 import { addToParam, first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
@@ -259,7 +261,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         ? placed.page
         : pageParam(first(sp.page), pages);
   const shown = pageList[page - 1]!.parts;
-  const [me, person] = await Promise.all([meTry(), offlinePerson()]);
+  const [me, person, pending] = await Promise.all([
+    meTry(),
+    offlinePerson(),
+    // ADR-0021 §2: whether this source has passages not organised yet, said before "Suggest labels and folders" (which
+    // is not in the Reader in the review walk, nor for a never-send source). Shown only with the button.
+    !reviewBatch && view.source.aiAllowed
+      ? apiTry<OrganisePending>(pendingApiPath({ kind: 'source', id: view.source.id }))
+      : null,
+  ]);
   const ctx = context.ok ? context.data : null;
   const part = <T,>(value: T | PartProblem | null | undefined): Result<T> | null =>
     value == null ? null : typeof value === 'object' && 'problem' in value
@@ -764,7 +774,11 @@ export default async function ReadPage({ params, searchParams }: { params: Param
           // ADR-0021 §2, §10 and ADR-0023 §5 (the Reader is where an action on one source starts): a link to the
           // organising page for this source, dashed like every AI suggestion. In the review queue it sits in the review
           // bar instead, asking every time.
-          <OrganiseLink to={{ source: view.source.id }} testId="reader-organise">
+          <OrganiseLink
+            to={{ source: view.source.id }}
+            pending={pending?.ok ? { counts: pending.data, place: { kind: 'source' } } : null}
+            testId="reader-organise"
+          >
             Suggest labels and folders
           </OrganiseLink>
         ) : null}
