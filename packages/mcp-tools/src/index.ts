@@ -1,4 +1,5 @@
-// POII's MCP tools: six read tools, each a thin wrapper over one GET of the POII API (docs/api.md), and two propose
+// POII's MCP tools: six read tools (and poii_ruled_out, when POII has it switched on), each a thin wrapper over one GET
+// of the POII API (docs/api.md), and two propose
 // tools (ADR-0015 §13), each a thin wrapper over one POST. Shared by the stdio server (apps/mcp, which reaches the API
 // over HTTP with an owner token) and the connector endpoint inside the API (which answers the same paths in-process for
 // the connection's assistant actor). Nothing here can confirm, reject, delete or change anything that exists: the
@@ -6,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { MAX_SPAN_CHARS, recordKinds } from '@poii/contracts';
+import { MAX_SPAN_CHARS, recordKinds, RULED_OUT_DEFAULT_LIMIT, RULED_OUT_MAX_LIMIT } from '@poii/contracts';
 import { z } from 'zod';
 
 export const SERVER_NAME = 'poii';
@@ -18,7 +19,9 @@ export const READ_TOOL_NAMES = [
 /** ADR-0015 §13: the tools that need the `propose` scope. */
 export const PROPOSE_TOOL_NAMES = ['poii_save_source', 'poii_propose_candidate'] as const;
 export const TOOL_NAMES = [...READ_TOOL_NAMES, ...PROPOSE_TOOL_NAMES] as const;
-export type ToolName = typeof TOOL_NAMES[number];
+/** Read tools offered only when POII has their feature switched on (ADR-0027). */
+export const OPTIONAL_READ_TOOL_NAMES = ['poii_ruled_out'] as const;
+export type ToolName = typeof TOOL_NAMES[number] | typeof OPTIONAL_READ_TOOL_NAMES[number];
 
 /** The longest text poii_save_source takes (characters). Larger material goes through an upload or an import. */
 export const MAX_SAVE_CHARS = 1_000_000;
@@ -64,6 +67,8 @@ export interface ToolCallEvent {
 export interface PoiiServerOptions {
   /** Called after every tool call and before its result is returned; if it throws, the result is not returned. */
   observe?: (event: ToolCallEvent) => void | Promise<void>;
+  /** Offer poii_ruled_out. Off by default: the API has its route only while POII_RULED_OUT_ENABLED=true. */
+  ruledOut?: boolean;
 }
 
 const INSTRUCTIONS = [
@@ -74,6 +79,10 @@ const INSTRUCTIONS = [
   'Material the owner marked "never send to AI" is withheld: such sources answer ai_not_allowed, records derived from them show only their title and ids with contentWithheld: true, and they cannot be cited.',
   'Cite records by id and sources by sourceId, revisionId and character span; poii_source_span opens the exact text.',
 ].join(' ');
+
+/** Added to the instructions only when the tool is offered. */
+const RULED_OUT_INSTRUCTION = 'Before you recommend an option, ask poii_ruled_out whether it was already ruled out, and tell the person the reason it gives. '
+  + 'It informs the person; it does not forbid anything, and the person may decide again.';
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 /** Adds, never changes or removes; a retry with the same arguments does nothing new (see each tool). */
@@ -114,6 +123,24 @@ function searchAnswer(result: ApiResult): ApiResult {
   if (rest.truncated !== true || typeof rest.rankLimit !== 'number') return result;
   const note = searchCutNote(rest.rankLimit, Array.isArray(hits) && hits.length > 0);
   return { ...result, body: { ...rest, note, hits } };
+}
+
+/** What poii_ruled_out says beside its answer, so that an empty or partial list is not read as "nobody refused this". */
+export function ruledOutNote(found: number, more: boolean): string {
+  if (!found) {
+    return 'No rejected or replaced record holds all these words. That does not show that the option was never refused: it may be recorded in other words, '
+      + 'not recorded, or withheld from AI. Try fewer or other words, and poii_search.';
+  }
+  return 'rejected: a person rejected the suggested record, which can also mean that it was recorded wrongly, so read the reason. '
+    + 'replaced: it was confirmed once, and replacedBy took over from it (poii_record on that one shows whether it still counts). Where reasonState is not given, say that the reason is not known; do not guess one.'
+    + (more ? ' More records match than are shown; add a word to narrow the question.' : '');
+}
+
+function ruledOutAnswer(result: ApiResult): ApiResult {
+  if (!result.ok || !result.body || typeof result.body !== 'object') return result;
+  const { items, ...rest } = result.body as { items?: unknown; more?: unknown };
+  const note = ruledOutNote(Array.isArray(items) ? items.length : 0, rest.more === true);
+  return { ...result, body: { ...rest, note, items } };
 }
 
 /** JSON with sorted object keys, so equal arguments hash equally. */
@@ -184,7 +211,8 @@ const ORIGIN_VALUE = z.union([z.string().max(2000), z.number(), z.boolean()]);
 
 export function createPoiiServer(api: PoiiApi, options: PoiiServerOptions = {}): McpServer {
   const { get, post } = api;
-  const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
+  const instructions = options.ruledOut ? `${INSTRUCTIONS} ${RULED_OUT_INSTRUCTION}` : INSTRUCTIONS;
+  const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions });
   const observe = async (event: ToolCallEvent) => options.observe?.(event);
 
   // Runs one read tool: the API call, then the observer (audit), then the MCP result.
@@ -256,6 +284,21 @@ export function createPoiiServer(api: PoiiApi, options: PoiiServerOptions = {}):
     inputSchema: { id: z.uuid().describe('Export run id of the pack') },
     annotations: READ_ONLY,
   }, async ({ id }) => run('poii_context_pack', () => get(`/v1/exports/${id}`)));
+
+  if (options.ruledOut) {
+    server.registerTool('poii_ruled_out', {
+      title: 'Was this already ruled out, and why?',
+      description: 'Looks for an option among the records a person rejected and the confirmed ones that were replaced since, best match first, '
+        + 'with the reason the person gave, who decided, when, and what took over from it. Use it before you recommend or propose an option. '
+        + 'A record must hold all the words, so ask with two or three words naming the option ("nightly export"), not a whole question. '
+        + 'Never-send-to-AI material is not searched. poii_record opens a hit with its evidence.',
+      inputSchema: {
+        option: z.string().trim().min(1).max(500).describe('Two or three words naming the option, e.g. "weekly backup"'),
+        limit: z.number().int().min(1).max(RULED_OUT_MAX_LIMIT).optional().describe(`Maximum answers (default ${RULED_OUT_DEFAULT_LIMIT})`),
+      },
+      annotations: READ_ONLY,
+    }, async ({ option, limit }) => run('poii_ruled_out', async () => ruledOutAnswer(await get('/v1/ruled-out', { q: option, limit }))));
+  }
 
   // ----- propose (ADR-0015 §13): both need the `propose` scope; a read-only connection or token gets scope_required ----
 

@@ -951,6 +951,59 @@ describe('connector, switched on (integration)', { skip: skipIntegration }, () =
     assert.deepEqual(await counts(), before);
   });
 
+  test('ADR-0027 "was this already ruled out?": the tool is offered and answers only with the feature on; never-send stays withheld; audited', async () => {
+    const reject = async (sourceId: string, title: string, reason: string) => {
+      const r = await owner.post('/v1/records', {
+        kind: 'decision', title, statementMode: 'quoted', statedRole: 'owner', evidence: [{ sourceId, startChar: 0, endChar: 7 }],
+      });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      assert.equal((await owner.post(`/v1/records/${r.body.id}/reject`, { reason })).status, 200);
+      return r.body.id as string;
+    };
+    const daily = await reject(fx.allowedId, 'Daily release train', 'Too many releases to check.');
+    await reject(fx.neverId, 'Daily negotiation train', `The ${SECRET} would leak.`);
+
+    // Off, as in every test above: there is no such tool.
+    const without = await mcpClient((await connect()).access_token);
+    try {
+      assert.ok(!(await without.listTools()).tools.some(t => t.name === 'poii_ruled_out'));
+      const refused = await without.callTool({ name: 'poii_ruled_out', arguments: { option: 'daily train' } }) as { isError?: boolean };
+      assert.equal(refused.isError, true);
+    } finally {
+      await without.close();
+    }
+
+    // On: a second API on the same database, reached by a connection of its own.
+    const kept = { api, socket, raw, resource, issuer, owner };
+    api = await startConnectorApi(database.url, { POII_RULED_OUT_ENABLED: 'true' });
+    try {
+      socket = await socketTransport(api);
+      raw = rawVia(socket.fetch);
+      resource = `${api.base}/v1/mcp`;
+      issuer = `${api.base}/v1/auth`;
+      owner = session(api.base);
+      assert.equal((await owner.signIn()).status, 200);
+      const mcp = await mcpClient((await connect()).access_token);
+      try {
+        const answer = await call(mcp, 'poii_ruled_out', { option: 'daily train' });
+        assert.equal(answer.isError, false, answer.text);
+        assert.deepEqual((answer.json.items as Array<{ id: string; reason: string }>).map(i => [i.id, i.reason]), [[daily, 'Too many releases to check.']]);
+        assert.match(answer.json.note, /do not guess one/);
+        assert.ok(!answer.text.includes(SECRET) && !answer.text.includes('negotiation'));
+      } finally {
+        await mcp.close();
+      }
+      const audited = (await api.db.orm.select().from(auditEvent).where(eq(auditEvent.action, 'connector.tool_called')))
+        .filter(r => r.details.tool === 'poii_ruled_out');
+      assert.equal(audited.length, 1);
+      assert.ok(!JSON.stringify(audited[0]!.details).includes('daily'), 'never what was asked');
+    } finally {
+      if (socket !== kept.socket) await socket.close();
+      await api.close();
+      ({ api, socket, raw, resource, issuer, owner } = kept);
+    }
+  });
+
   test('each connection is rate-limited on its own; GET and DELETE are refused once authenticated', async () => {
     const tokens = await connect();
     for (const method of ['GET', 'DELETE']) {

@@ -1,7 +1,7 @@
 // ADR-0015 §13 connector: POII's own routes around the authorisation server (consent, clients, connections), the MCP
 // endpoint, and the discovery documents. Registered only while POII_CONNECTOR_ENABLED=true (app.module.ts); otherwise
 // each of these paths answers 404. docs/api.md, "Connector (ADR-0015 §13)".
-import { All, Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
+import { All, Body, Controller, Delete, Get, Headers, HttpCode, Inject, Optional, Param, Post, Query, Req, Res } from '@nestjs/common';
 import {
   ConnectorAuthorizationQuery, ConnectorDecisionRequest, CreateConnectorClientRequest, type ConnectorAuthorizationView,
   type ConnectorClientView, type ConnectorDecisionResponse, type ConnectorGrantView, type CreatedConnectorClientResponse,
@@ -21,6 +21,7 @@ import type { IdentityPort } from '../../ports/identity.js';
 import { ExportsService } from '../exports/exports.service.js';
 import { RecordsService } from '../records/records.service.js';
 import { SearchService } from '../search/search.service.js';
+import { RuledOutService } from '../ruled-out/ruled-out.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { ViewsService } from '../views/views.service.js';
 import { connectorReads, type ReadServices } from './connector-reads.js';
@@ -153,8 +154,9 @@ export class ConnectorMcpController {
     @Inject(RecordsService) records: RecordsService,
     @Inject(SourcesService) sources: SourcesService,
     @Inject(ExportsService) exports: ExportsService,
+    @Optional() @Inject(RuledOutService) ruledOut?: RuledOutService, // only while POII_RULED_OUT_ENABLED=true
   ) {
-    this.reads = { views, search, records, sources, exports };
+    this.reads = { views, search, records, sources, exports, ruledOut };
     this.writes = { db, sources, records };
   }
 
@@ -188,6 +190,7 @@ export class ConnectorMcpController {
     }
     const server = createPoiiServer({ get: connectorReads(this.reads, call.ctx), post: connectorWrites(this.writes, call.ctx) }, {
       observe: event => this.connector.recordToolCall(call, event),
+      ruledOut: this.reads.ruledOut !== undefined,
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     const raw = res as unknown as ServerResponse;

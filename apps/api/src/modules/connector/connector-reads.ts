@@ -1,10 +1,10 @@
-// ADR-0015 §13 connector: the six read tools of @poii/mcp-tools answered in-process for a connection's assistant actor.
+// ADR-0015 §13 connector: the read tools of @poii/mcp-tools answered in-process for a connection's assistant actor.
 // The tools call GETs of the read API (the same paths the stdio server calls over HTTP); this answers exactly those
 // paths and nothing else, through the same services and checks as their controllers, always as an AI context: material
 // marked never-send is withheld exactly as for `X-POII-AI-Context: 1` (ai/disclosure.ts). Errors come back with the
 // API's own codes, as an HTTP client would see them.
 import type { ApiGet, ApiResult } from '@poii/mcp-tools';
-import { SearchQuery, SourceSpanQuery } from '@poii/contracts';
+import { RuledOutQuery, SearchQuery, SourceSpanQuery } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { toErrorBody } from '../../common/exception.filter.js';
 import { parseId } from '../../common/params.js';
@@ -12,6 +12,7 @@ import type { RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
 import type { ExportsService } from '../exports/exports.service.js';
 import type { RecordsService } from '../records/records.service.js';
+import type { RuledOutService } from '../ruled-out/ruled-out.service.js';
 import type { SearchService } from '../search/search.service.js';
 import type { SourcesService } from '../sources/sources.service.js';
 import type { ViewsService } from '../views/views.service.js';
@@ -22,6 +23,8 @@ export interface ReadServices {
   records: RecordsService;
   sources: SourcesService;
   exports: ExportsService;
+  /** Only while POII_RULED_OUT_ENABLED=true; without it the path answers 404, as over HTTP. */
+  ruledOut?: RuledOutService;
 }
 
 const UUID = '([0-9a-fA-F-]{36})';
@@ -35,6 +38,7 @@ const asQuery = (query: Query) =>
 
 function routes(s: ReadServices): Route[] {
   const ai = true;
+  const { ruledOut } = s;
   return [
     // The whole current picture, now (the tool takes no asOf or projectId).
     { pattern: /^\/v1\/decisions\/current$/, answer: async ctx => ({ body: await s.views.currentDecisions(ctx, ai, { asOf: undefined, projectId: undefined }) }) },
@@ -53,6 +57,9 @@ function routes(s: ReadServices): Route[] {
       },
     },
     { pattern: new RegExp(`^/v1/exports/${UUID}$`), answer: async (ctx, [id]) => ({ body: await s.exports.get(ctx, parseId(id!), ai) }) },
+    ...(ruledOut
+      ? [{ pattern: /^\/v1\/ruled-out$/, answer: async (ctx, _p, query) => ({ body: await ruledOut.ruledOut(ctx, parse(RuledOutQuery, asQuery(query)), ai) }) } satisfies Route]
+      : []),
   ];
 }
 

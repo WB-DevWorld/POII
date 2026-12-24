@@ -116,6 +116,7 @@ describe('POII MCP server over stdio against a real API (integration)', { skip: 
       env: childEnv({
         DATABASE_URL: databaseUrl, PORT: String(port), GIT_SHA: 'mcp-test', POII_IDENTITY_ADAPTER: 'local-owner',
         POII_STORAGE_LOCAL_DIR: storageDir, POII_AI_ENABLED: 'false', WEB_BASE_URL: 'http://127.0.0.1:3000',
+        POII_RULED_OUT_ENABLED: 'true',
       }),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -283,6 +284,33 @@ describe('POII MCP server over stdio against a real API (integration)', { skip: 
     assert.equal(person.isError, true);
     assert.equal(person.json.error, 'ai_not_allowed');
     assert.equal(person.json.details.reason, 'not_an_ai_pack');
+  });
+
+  test('poii_ruled_out: offered only with POII_RULED_OUT_ENABLED=true; a rejected option with its reason, a never-send one not at all', async () => {
+    const reject = async (sourceId: string, title: string, reason: string) => {
+      const r = await owner('POST', '/v1/records', {
+        kind: 'decision', title, statementMode: 'quoted', statedRole: 'owner', evidence: [{ sourceId, startChar: 0, endChar: 5 }],
+      });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      assert.equal((await owner('POST', `/v1/records/${r.body.id}/reject`, { reason })).status, 200);
+      return r.body.id as string;
+    };
+    const daily = await reject(fx.allowedId, 'Daily release train', 'Too many releases to check.');
+    await reject(fx.neverId, 'Daily negotiation train', `The ${SECRET} would leak.`);
+    const on = newClient({ POII_API_URL: apiUrl, POII_TOKEN: token, POII_RULED_OUT_ENABLED: 'true' });
+    await on.client.connect(on.transport);
+    try {
+      assert.ok((await on.client.listTools()).tools.some(t => t.name === 'poii_ruled_out'));
+      const answer = await call('poii_ruled_out', { option: 'daily train' }, on.client);
+      assert.equal(answer.isError, false, answer.text);
+      assert.deepEqual((answer.json.items as Array<{ id: string; reason: string }>).map(i => [i.id, i.reason]), [[daily, 'Too many releases to check.']]);
+      assert.ok(!answer.text.includes(SECRET));
+      const none = await call('poii_ruled_out', { option: 'zeppelin' }, on.client);
+      assert.deepEqual([none.json.items, none.json.more], [[], false]);
+      assert.match(none.json.note, /does not show that the option was never refused/);
+    } finally {
+      await on.client.close();
+    }
   });
 
   /** Row counts of what the propose tools could create. */

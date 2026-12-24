@@ -16,6 +16,7 @@ Every request carries `X-POII-AI-Context: 1`, so the API withholds never-send-to
 | `poii_source_span` | `sourceId`, `revisionId`, `startChar`, `endChar` | `GET /v1/sources/:id/revisions/:revisionId/span` |
 | `poii_context_packs` | — | `GET /v1/exports` (context packs only) → `{ items, withheld }` |
 | `poii_context_pack` | `id` | `GET /v1/exports/:id` |
+| `poii_ruled_out` (only with `POII_RULED_OUT_ENABLED=true`) | `option`, `limit?` (1–50) | `GET /v1/ruled-out?q=&limit=` |
 | `poii_save_source` (scope `propose`) | `title`, `text`, `kind?`, `origin?`, `originKey?`, `neverSend?`, `model?`, `idempotencyKey?` | `POST /v1/sources` |
 | `poii_propose_candidate` (scope `propose`) | `kind`, `title`, `body?`, `sourceId`, `revisionId`, `startChar`, `endChar`, `idempotencyKey?` | `POST /v1/records`, then `GET /v1/records/:id` |
 
@@ -29,6 +30,7 @@ Results are JSON text. An API error becomes a tool error whose text is `{ status
 | --- | --- |
 | `POII_API_URL` | Base URL of the POII API, without `/v1`, e.g. `http://127.0.0.1:3001`. Must be `https`, or `http` on a loopback address. |
 | `POII_TOKEN` | An owner token (create it on the POII tokens page or with `POST /v1/tokens`; shown once). Scope **`read`** for the read tools only; scope **`propose`** also lets the AI save sources and propose candidates (never confirm them). Choose `read` unless you want the AI to add to POII. |
+| `POII_RULED_OUT_ENABLED` | Optional. `true` also offers `poii_ruled_out`. Set it only when the POII API has the same setting on; otherwise the tool answers `not_found`. |
 
 The server refuses to start (exit 1, message on stderr) when either is missing or unusable; it never prints the token. Revoking the token in POII takes effect on the next tool call.
 

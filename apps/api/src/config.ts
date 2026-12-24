@@ -57,6 +57,11 @@ export interface Settings {
   connector: ConnectorSettings | null;
   /** ADR-0026: saving chats from connected tools. Null unless POII_CAPTURE_ENABLED=true (every /v1/captures route is 404). */
   capture: CaptureSettings | null;
+  /**
+   * ADR-0027, "was this already ruled out, and why?": GET /v1/ruled-out and the tool poii_ruled_out. Off unless
+   * POII_RULED_OUT_ENABLED=true; while off, the route does not exist (404) and the tool is not offered.
+   */
+  ruledOutEnabled: boolean;
   /** ADR-0017: how often the job runner looks for work. */
   jobs: { pollMs: number };
   /** ADR-0017: resumable uploads. */
@@ -136,6 +141,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     ...accessLobbyOrRefusal(env, identityAdapter, options), // #17 AccessLobby OIDC
     connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
     capture: captureSettings(env), // ADR-0026, read in auth/settings.ts
+    ruledOutEnabled: flagSetting(env, 'POII_RULED_OUT_ENABLED'),
   };
 }
 
@@ -147,4 +153,12 @@ function numberEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: 
     throw new Error(`Invalid ${name}: expected ${integer ? 'an integer' : 'a number'} from ${min} to ${max}`);
   }
   return value;
+}
+
+/** A feature switch of ADR-0027: `true` turns it on; unset or `false` leaves it off; anything else stops the start. */
+function flagSetting(env: NodeJS.ProcessEnv, name: string): boolean {
+  const value = env[name];
+  if (value === undefined || value === '' || value === 'false') return false;
+  if (value === 'true') return true;
+  throw new Error(`${name} must be true or false`);
 }

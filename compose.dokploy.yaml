@@ -141,6 +141,8 @@ services:
       POII_REVIEWS_ENABLED: ${POII_REVIEWS_ENABLED:-false}
       POII_VOTES_ENABLED: ${POII_VOTES_ENABLED:-false}
       POII_RELATED_RECORDS_ENABLED: ${POII_RELATED_RECORDS_ENABLED:-false}
+      # "Was this already ruled out, and why?" for people's programs and connected assistants: needs nothing else.
+      POII_RULED_OUT_ENABLED: ${POII_RULED_OUT_ENABLED:-false}
       # Team sign-in, administration and the audit log (ADR-0016 amendment). POII_TEAM_SIGNIN_ENABLED needs AccessLobby
       # sign-in on already, and each person admitted to POII at AccessLobby.
       POII_AUDIT_LOG_ENABLED: ${POII_AUDIT_LOG_ENABLED:-false}

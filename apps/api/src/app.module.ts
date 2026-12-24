@@ -114,6 +114,9 @@ import { CAPTURE_MESSAGES_PATH, captureBodyLimit } from './modules/connector/cap
 import { CaptureController } from './modules/connector/capture.controller.js';
 import { CaptureService } from './modules/connector/capture.service.js';
 import { CaptureSettler } from './modules/connector/capture-settler.js';
+// "Was this already ruled out, and why?" (ADR-0027): only while POII_RULED_OUT_ENABLED=true; otherwise its route does not exist (404).
+import { RuledOutController } from './modules/ruled-out/ruled-out.controller.js';
+import { RuledOutService } from './modules/ruled-out/ruled-out.service.js';
 import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
 import { ChatsService } from './modules/chats/chats.service.js';
 
@@ -141,6 +144,7 @@ export function createPorts(settings: Settings, db: Db): Ports {
 export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl), ports: Ports = createPorts(settings, db)) {
   const connector = settings.connector !== null; // ADR-0015 §13
   const capture = settings.capture !== null; // ADR-0026
+  const ruledOut = settings.ruledOutEnabled;
   @Module({
     controllers: [
       HealthController, IdentityController, SourcesController, RecordsController, ViewsController, QuestionsController, ChangesController, SearchController,
@@ -165,6 +169,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       FrameController, HomeController, FilesPageController, ReaderController, LabelPageController, ProjectPageController, RecordPageController, PicturePageController, // the frame, Home, Files and folders, the Reader, a label's, a project's and a record's page and the picture in one call each
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
       ...(capture ? [CaptureController] : []), // ADR-0026
+      ...(ruledOut ? [RuledOutController] : []), // was this already ruled out
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -199,6 +204,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ChatsService, // ADR-0020 Ask POII
       ...(connector ? [ConnectorService] : []), // ADR-0015 §13
       ...(capture ? [CaptureService, CaptureSettler] : []), // ADR-0026
+      ...(ruledOut ? [RuledOutService] : []), // was this already ruled out
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],
