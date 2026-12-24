@@ -2,6 +2,8 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { request as apiRequest, type Locator, type Page } from '@playwright/test';
+import { makePdf } from '../../../packages/contracts/test/files/pdf-fixtures';
+import { bringInFile } from './files-api';
 import { expectNoSeriousAxeFindings, expectSoundLayout, openScreen, SCREEN_SIZES, sizeOptions } from './screens';
 import { expect, test } from './security-guard';
 import { focusFaults, nameAndFieldFaults, spacingFaults, tabWalkFaults, targetFaults } from './wcag';
@@ -192,6 +194,36 @@ test.describe('without JavaScript', () => {
     await link.click();
     await page.waitForURL(url => url.pathname === `/sources/${seed.mainId}/read` && url.searchParams.has('start'));
     await expect(page.locator('mark#span')).toHaveText(word);
+  });
+
+  test('ADR-0025 §3: a passage of a PDF names the page it opens on, in the Reader’s words, and no line', async ({ page, request }) => {
+    // A word of its own, so no other test of this file finds the PDF. Page 2 is a picture with no text: the page named
+    // is the file's own page number, not the passage's order in the text POII read.
+    test.setTimeout(120_000);
+    const fileWord = `kilnfile${runId}`;
+    // Its name holds neither the run's id nor the file's word: "Jump to" lists the newest four files whose names hold
+    // the run's id, and those are the four this file's other tests expect.
+    const title = `Kiln report ${Math.random().toString(36).slice(2, 10)}`;
+    const job = await bringInFile(request, api, {
+      title, fileName: 'kiln-report.pdf',
+      bytes: makePdf({
+        pages: [
+          { lines: [`Invented kiln report ${runId}, page one.`, 'The kiln is cold on Mondays.'] },
+          { picture: true },
+          { lines: [`Invented kiln report ${runId}, page three.`, `The ${fileWord} firing is on Fridays.`] },
+        ],
+      }),
+    });
+    expect(job.status, JSON.stringify(job.error)).toBe('succeeded');
+    const fileId = (job.result as { sourceId: string }).sourceId;
+    await page.goto(results(fileWord));
+    const row = page.getByTestId('source-hits').locator('> li').filter({ hasText: title });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByTestId('passage-row-where')).toHaveText(/(^|· )[Oo]pens on page 3$/);
+    await expect(row.getByTestId('passage-row-where')).not.toContainText('line');
+    // It opens the file in the Reader at the word found, as a passage of a text source does.
+    const link = row.getByTestId('source-hit');
+    expect(await link.getAttribute('href')).toMatch(new RegExp(`^/sources/${fileId}/read\\?revision=[0-9a-f-]{36}&start=\\d+&end=\\d+#span$`));
   });
 
   test('kept: a record links to its page by title and shows its kind and review state as words that keep their codes', async ({ page }) => {

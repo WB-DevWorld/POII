@@ -3,7 +3,7 @@ import type { SearchPageRecord } from '@poii/contracts';
 import { AiBadge, KindBadge, ReviewBadge } from '@/components/Badges';
 import { actorName, formatDay, headlineParts, type HeadlinePart } from '@/lib/format';
 import {
-  hitHref, hitLine, nameParts, READ_WHERE_SAID, snippetBeyondTitle, titleParts, type Hit, type JumpRow, type RowPlace, type RowQuote, type RowSource,
+  hitHref, hitOpens, nameParts, READ_WHERE_SAID, snippetBeyondTitle, titleParts, type Hit, type JumpRow, type RowPlace, type RowQuote, type RowSource,
 } from './logic';
 import s from './search.module.css';
 
@@ -54,7 +54,7 @@ export function PassageRow({
   /** The day of its source's newest version and whether it may go to AI; `undefined` when the API did not say. */
   source: RowSource | undefined;
 }) {
-  const line = hitLine(hit);
+  const opens = hitOpens(hit);
   const parts: ReactNode[] = [];
   if (place) {
     parts.push(
@@ -70,7 +70,7 @@ export function PassageRow({
       </time>,
     );
   }
-  if (line) parts.push(parts.length ? `opens at line ${line}` : `Opens at line ${line}`);
+  if (opens) parts.push(parts.length ? `opens ${opens}` : `Opens ${opens}`);
   return (
     <li className={s.row} data-testid="passage-row" data-source-id={hit.id}>
       <p className={`headline ${s.said}`}>
