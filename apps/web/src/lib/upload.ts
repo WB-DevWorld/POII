@@ -1,4 +1,4 @@
-// Pure helpers for text uploads.
+// Pure helpers for uploads: text files, and the files POII keeps as files (ADR-0025).
 
 /** Media type for an uploaded text file; browsers often leave `.md` untyped. */
 export function guessMediaType(fileName: string, browserType: string | null | undefined): string {
@@ -12,11 +12,18 @@ export function guessMediaType(fileName: string, browserType: string | null | un
 // ----- is the chosen file text? -----------------------------------------------------------------------------------
 // A source is kept for good as text (sources are immutable), and its text is searched and quoted. So a chosen file is
 // judged by its content, never by its name or by what the browser calls it: the form's `accept` list is only a hint,
-// and a PDF named notes.txt is still a PDF. A file that is not text saved as UTF-8 is refused before anything is
-// saved, instead of being stored as broken characters.
+// and a PDF named notes.txt is still a PDF. A file that is not text saved as UTF-8 is never stored as text.
+//
+// ADR-0025 §1: a PDF, a Word, Excel or PowerPoint file, a picture, an RTF file or an e-book is brought in as a file
+// (KEPT_KINDS): POII keeps its original unchanged and reads its text when it can; the API recognises it again by its
+// content. Sound, video, archives and anything else that is not text are refused before anything is saved, as POII
+// does not keep them.
 
-/** What a refused file is, as far as its first bytes say. */
-export type FileKind = 'pdf' | 'office' | 'zip' | 'picture' | 'sound_or_video' | 'archive' | 'rich_text';
+/** What a file that is not text is, as far as its first bytes say. */
+export type FileKind = 'pdf' | 'office' | 'zip' | 'picture' | 'sound_or_video' | 'archive' | 'rich_text' | 'ebook';
+
+/** The kinds POII keeps as files (ADR-0025 §1): brought in from an upload, not refused. */
+export const KEPT_KINDS: ReadonlySet<FileKind> = new Set<FileKind>(['pdf', 'office', 'picture', 'rich_text', 'ebook']);
 
 export type UploadReading =
   | { ok: true; text: string }
@@ -58,6 +65,7 @@ function sureKind(bytes: Uint8Array): FileKind | null {
   // ZIP: a .docx, .xlsx, .pptx or OpenDocument file is a ZIP whose first entries say so.
   if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]) || startsWith(bytes, [0x50, 0x4b, 0x05, 0x06]) || startsWith(bytes, [0x50, 0x4b, 0x07, 0x08])) {
     const head = textAt(bytes, 0, 4096);
+    if (head.includes('mimetypeapplication/epub+zip')) return 'ebook';
     return head.includes('[Content_Types].xml') || head.includes('mimetypeapplication/vnd.oasis.opendocument') ? 'office' : 'zip';
   }
   return null;
@@ -154,6 +162,31 @@ export function readTextUpload(bytes: Uint8Array): UploadReading {
   return { ok: true, text };
 }
 
+/** True when the start of a file reads as UTF-8 text, a character cut at its end allowed, with no zero character. */
+function startsAsText(head: Uint8Array): boolean {
+  if (head.includes(0)) return false;
+  for (let cut = 0; cut <= Math.min(3, head.length); cut++) {
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(head.subarray(0, head.length - cut));
+      return true;
+    } catch {
+      // a character cut at the end of the sample: try one byte shorter
+    }
+  }
+  return false;
+}
+
+/**
+ * The kind of a file POII keeps as a file (KEPT_KINDS), from its first bytes (the first 4 KB are enough), or null:
+ * the file is text, or a kind that is refused. The browser decides with it whether to send a chosen file in parts
+ * (ADR-0017); the server reads the whole file with readTextUpload, and the API recognises it again by its content.
+ */
+export function keptFileKind(head: Uint8Array): FileKind | null {
+  if (head.length === 0) return null;
+  const kind = sureKind(head) ?? (startsAsText(head) ? null : likelyKind(head));
+  return kind && KEPT_KINDS.has(kind) ? kind : null;
+}
+
 /** The code a refused file is shown under (`data-code` on the notice): the file is empty, or it is not text. */
 export const uploadRefusalCode = (reading: UploadRefused) => (reading.reason === 'empty' ? 'file_empty' : 'file_not_text');
 
@@ -164,29 +197,38 @@ function shownName(fileName: string): string {
   return `"${clean.length > 80 ? `${clean.slice(0, 79)}…` : clean}"`;
 }
 
+/**
+ * What the file is, and why it was refused. A kind POII keeps as a file (KEPT_KINDS) is refused only where a source is
+ * text, as a new version of it: a new version of a text source is text too (ADR-0025 §5).
+ */
 const WHAT_IT_IS: Record<FileKind, string> = {
-  pdf: 'is a PDF, and POII cannot read PDF files yet',
-  office: 'is a Word, Excel, PowerPoint or similar office file, and POII cannot read those yet',
+  pdf: 'is a PDF, and this source is text, so a new version of it must be text too',
+  office: 'is a Word, Excel, PowerPoint or similar office file, and this source is text, so a new version of it must be text too',
   zip: 'is a ZIP file, and this form cannot open one',
-  picture: 'is a picture, and POII cannot read pictures yet',
-  sound_or_video: 'is a sound or video file, and POII cannot read those yet',
+  picture: 'is a picture, and this source is text, so a new version of it must be text too',
+  sound_or_video: 'is a sound or video file, and POII does not keep those',
   archive: 'is a packed archive, and this form cannot open one',
-  rich_text: 'is a rich text (RTF) file, and POII cannot read those yet',
+  rich_text: 'is a rich text (RTF) file, and this source is text, so a new version of it must be text too',
+  ebook: 'is an e-book (EPUB), and this source is text, so a new version of it must be text too',
 };
 
 const COPY_OR_SAVE_AS_TEXT = 'Copy its text and paste it here, or save it as a text or Markdown file and choose that.';
+/** For a kind POII keeps as a file, refused as a new version of a text source. */
+const AS_ITS_OWN = 'Bring the file in as a source of its own under "Add a source", or copy its text and paste it here.';
 
 const HOW_TO_FIX: Record<FileKind, string> = {
-  pdf: COPY_OR_SAVE_AS_TEXT,
-  office: COPY_OR_SAVE_AS_TEXT,
-  zip: 'If it is a ChatGPT or Claude export, bring it in under Import ("Bring in an export or files"). Otherwise unpack it and choose a text or Markdown file from it.',
-  picture: 'Type or paste the words it shows instead.',
+  pdf: AS_ITS_OWN,
+  office: AS_ITS_OWN,
+  zip: 'If it is a ChatGPT or Claude export, bring it in under Import ("Bring in an export or files"). Otherwise unpack it and choose a file from it.',
+  picture: AS_ITS_OWN,
   sound_or_video: 'Paste a written copy of what is said instead.',
-  archive: 'Unpack it and choose a text or Markdown file from it.',
-  rich_text: COPY_OR_SAVE_AS_TEXT,
+  archive: 'Unpack it and choose a file from it.',
+  rich_text: AS_ITS_OWN,
+  ebook: AS_ITS_OWN,
 };
 
-const TAKEN_TODAY = 'Today POII takes pasted text, text and Markdown files, and ChatGPT or Claude exports (under Import).';
+const TAKEN_TODAY =
+  'POII takes pasted text, text and Markdown files, PDFs, Word, Excel and PowerPoint files, pictures, and ChatGPT or Claude exports (under Import).';
 
 /**
  * Why a chosen file was refused, in plain words (ADR-0014 §3): what is wrong with it, that nothing was saved, and how
@@ -198,10 +240,10 @@ export function uploadRefusal(fileName: string, reading: UploadRefused): string 
     case 'empty':
       return `${name} is empty: there is no text in it. Nothing was saved. Choose a file with text in it, or paste the text here.`;
     case 'kind':
-      return `${name} ${WHAT_IT_IS[reading.kind]}. Nothing was saved. ${HOW_TO_FIX[reading.kind]}${reading.kind === 'zip' ? '' : ` ${TAKEN_TODAY}`}`;
+      return `${name} ${WHAT_IT_IS[reading.kind]}. Nothing was saved. ${HOW_TO_FIX[reading.kind]}${reading.kind === 'zip' || KEPT_KINDS.has(reading.kind) ? '' : ` ${TAKEN_TODAY}`}`;
     case 'not_utf8':
       return `${name} is text, but it is saved as ${reading.savedAs ?? 'something other than UTF-8'}, and POII reads only UTF-8 today. Nothing was saved, because some of its characters would have been stored broken for good. Save it again as UTF-8 in a text editor (in Notepad: Save as, then Encoding: UTF-8) and choose it again, or paste the text here.`;
     case 'binary':
-      return `${name} is not a text file, and POII cannot read this kind of file yet. Nothing was saved. ${COPY_OR_SAVE_AS_TEXT} ${TAKEN_TODAY}`;
+      return `${name} is not a text file, and POII does not keep this kind of file. Nothing was saved. ${COPY_OR_SAVE_AS_TEXT} ${TAKEN_TODAY}`;
   }
 }

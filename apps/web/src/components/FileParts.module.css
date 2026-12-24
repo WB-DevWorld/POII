@@ -1,0 +1,139 @@
+/* ADR-0025 §4: the Reader's parts for a file that is not text (components/FileParts.tsx). */
+
+/* The file's state in the Reader's header: its tag and the original's link on one line, then what it means. */
+.state {
+  margin: 0.75rem 0;
+}
+
+.stateHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0 0 0.25rem;
+}
+
+.sentence {
+  margin: 0.25rem 0 0;
+  max-width: 70ch;
+}
+
+/* "Download the original (PDF, 2.3 MB)": a link, at least 44 px tall to touch. */
+.download {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+
+/* A page, sheet or slide, under its heading. */
+.part {
+  margin: 0 0 1.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.part:first-child {
+  border-top: 0;
+}
+
+.partHead {
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0.75rem 0;
+  overflow-wrap: anywhere;
+}
+
+/* A part with no text says so in place, in words. */
+.noText {
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  color: var(--muted);
+  font-style: italic;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.continues,
+.wide {
+  margin: 0.4rem 0;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+}
+
+/* A sheet as a table: it scrolls sideways inside its own box, so a phone never scrolls the whole page sideways. */
+.sheetBox {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.sheet {
+  border-collapse: collapse;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  width: max-content;
+  min-width: 100%;
+}
+
+.sheet th,
+.sheet td {
+  border: 1px solid var(--line);
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.colHead,
+.rowHead,
+.corner {
+  color: var(--muted);
+  font-weight: 600;
+  background: var(--surface-2);
+  white-space: nowrap;
+}
+
+.rowHead {
+  text-align: right;
+}
+
+.cell {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 28rem;
+  min-width: 3rem;
+}
+
+/* The details panel: what it says of the original. */
+.facts {
+  margin: 0.75rem 0;
+}
+
+.factList {
+  margin: 0;
+}
+
+.factList > div {
+  margin: 0 0 0.5rem;
+}
+
+.factList dt {
+  font-weight: 600;
+}
+
+.factList dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.factLink {
+  margin: 0.25rem 0 0;
+}

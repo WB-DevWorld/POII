@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import type { BrowseResponse, FilesPageResponse, FolderView, ProjectView, RecordDetail, SourceFiling, SourceView, SuggestionsResponse } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { FileListTag } from '@/components/FileParts';
 import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -554,6 +555,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                 // the date and how it came in (the code stays in data-code, ADR-0014 §1). Then its state in tags: what waits
                 // (amber) or what is marked, whether it is never sent to AI, whether it is archived. Nothing marked: no tag.
                 const home = filing.projects.find(p => p.isHome) ?? filing.projects[0];
+                // ADR-0025 §3: a file not read whole says so among the tags (FileListTag shows nothing for one read whole).
+                const notReadWhole = Boolean(source.currentRevision.reading && source.currentRevision.reading.state !== 'read');
                 return (
                   <li
                     key={source.id}
@@ -588,7 +591,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         </a>
                       ) : null}
                     </span>
-                    {badge || !source.aiAllowed || source.archivedAt ? (
+                    {badge || !source.aiAllowed || source.archivedAt || notReadWhole ? (
                       <span className={s.rowTags}>
                         {badge ? (
                           <span className={badge.tone === 'waiting' ? 'tag warn' : 'tag'} data-testid="files-row-badge">
@@ -597,6 +600,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         ) : null}
                         {source.aiAllowed ? null : <span className="tag">Never sent to AI</span>}
                         {source.archivedAt ? <span className="tag" data-testid="files-row-archived">Archived</span> : null}
+                        <FileListTag reading={source.currentRevision.reading} testId="files-row-reading" />
                       </span>
                     ) : null}
                     <a
