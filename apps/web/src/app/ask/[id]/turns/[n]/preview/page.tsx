@@ -116,7 +116,7 @@ export default async function TurnPreviewPage({ params, searchParams }: { params
           how={first(sp.how) === 'approve' ? 'approve' : 'every_request'}
           canGrant={consents?.ok ? consents.data.canGrant : false}
           mayUseAi={me.ok && (me.data.allowed?.includes('ai_execute') ?? false)}
-          resets={{ daily: usage.ok ? usage.data.dayResetsAt : null, monthly: usage.ok ? usage.data.monthResetsAt : null }}
+          resets={{ daily: usage?.ok ? usage.data.dayResetsAt : null, monthly: usage?.ok ? usage.data.monthResetsAt : null }}
           drawnJob={turn?.ok ? turn.data.jobId ?? '' : ''}
           approval={{
             ceilingDefault: CHAT_WORK_CONSENT_CEILING_USD.toFixed(2),
