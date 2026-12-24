@@ -14,7 +14,7 @@ function source(kind: SourceView['kind'], origin: Record<string, unknown>, creat
     createdByActorId, currentRevision: {
       id: id(), revisionNo: 1, contentSha256: 'x', byteLength: 1, lineCount: 1, note: null, createdAt, createdByActorId,
     },
-    revisionCount: 1, recordCount: 0, candidateCount: 0,
+    revisionCount: 1, recordCount: 0, candidateCount: 0, decidedCount: 0,
   };
 }
 
