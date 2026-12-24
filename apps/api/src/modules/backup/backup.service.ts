@@ -47,8 +47,14 @@ export type FileRestoreResult = RestoreResponse & {
 import { indexStoredRevision } from '../sources/passages.js';
 import { revisionStorageKey } from '../sources/sources.service.js'; // ADR-0023 §8
 
-// Derived columns stay out of a backup (poii.backup v1 is unchanged); a restore computes them again.
-const { searchVector: _rsv, normalisedSha256: _rns, ...revisionColumns } = getTableColumns(sourceRevision);
+// Derived columns stay out of a backup (poii.backup v1 is unchanged); a restore computes them again. So do the columns
+// of a file that is not text (ADR-0025 §9): v1 has no place for them or for the file's map, so only v2 carries them
+// (the v1 writer is to refuse a workspace that holds files once files can be brought in).
+const {
+  searchVector: _rsv, normalisedSha256: _rns,
+  readState: _frs, readReason: _frr, textMadeWith: _ftw, readLeftOut: _flo, originalFileName: _ffn,
+  ...revisionColumns
+} = getTableColumns(sourceRevision);
 const { searchVector: _rv, ...recordColumns } = getTableColumns(record);
 
 const json = z.record(z.string(), z.unknown());
