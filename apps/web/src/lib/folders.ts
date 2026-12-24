@@ -31,7 +31,11 @@ export async function foldersByProject(archived = false): Promise<Result<Map<str
  * owner's page budget), for the pages that name both. The other pages of folders, if any, as `foldersByProject`.
  */
 export async function foldersAndProjects(): Promise<{ folders: Result<Map<string, FolderView[]>>; projects: Result<ProjectView[]> }> {
-  const first = await apiTry<FolderListResponse>(`/v1/folders${query({ include: 'projects', limit: FOLDERS_PAGE })}`);
+  return fromFirstPage(await apiTry<FolderListResponse>(`/v1/folders${query({ include: 'projects', limit: FOLDERS_PAGE })}`));
+}
+
+/** The same from a first page (with its projects) another call already gave (GET /v1/ai/setup): no call more, unless there are other pages. */
+export async function fromFirstPage(first: Result<FolderListResponse>): Promise<{ folders: Result<Map<string, FolderView[]>>; projects: Result<ProjectView[]> }> {
   if (!first.ok) return { folders: first, projects: first };
   const projects: Result<ProjectView[]> = { ok: true, data: first.data.projects ?? [] };
   if (first.data.total <= first.data.items.length) return { folders: { ok: true, data: groupByProject(first.data.items) }, projects };
