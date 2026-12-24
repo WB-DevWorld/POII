@@ -27,8 +27,8 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_MESSAGE,
-  CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentsResponse, type AiConsentView, type AiSentView, type AiStatusResponse,
-  type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision,
+  CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentView, type AiSentView, type AiUsageResponse, type ChatDetail,
+  type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision,
   type ReadingMark, type ReadingView,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
@@ -50,6 +50,7 @@ import {
 import { frameCall } from '@/lib/frame';
 import { GO_ON_WORDS, scopeLine, turnAttachments, WORK_DEFAULT_TIER } from '@/lib/ai-work';
 import { meTry } from '@/lib/me';
+import { aiSetup } from '@/lib/ai-setup';
 import { consentModelsWords, consentTimeWords, consentUseWords, expiryChoices } from '@/lib/ai-consent';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query } from '@/lib/api';
@@ -96,12 +97,14 @@ export default async function ChatPage({ params, searchParams }: { params: Param
       </section>
     );
   }
-  const [detail, reading, me, person, frame] = await Promise.all([
+  // The page's own reads at once with what asking with AI needs (lib/ai-setup.ts; owner's page budget: two rounds).
+  const [detail, reading, me, person, frame, setup] = await Promise.all([
     apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ before: before ?? undefined, limit: CHAT_PAGE_TURNS })}`),
     apiTry<ReadingView>(`/v1/sources/${encodeURIComponent(id)}/reading`),
     meTry(),
     offlinePerson(),
     frameCall(),
+    aiSetup(),
   ]);
 
   if (!detail.ok) {
@@ -169,9 +172,9 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const focusPassage = focus && focus.href && !focus.recordId && focus.sourceId && focus.revisionId ? focus : undefined;
   const focusIsChat = !!focusPassage && view !== null && focusPassage.sourceId === chat.id && focusPassage.revisionId === view.revision.id;
 
-  const [status, consents, usage, scopeSource, current, sent, focusRead, checkPreview] = await Promise.all([
-    ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
-    ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
+  const status = ai ? setup.status : null;
+  const consents = ai ? setup.consents : null;
+  const [usage, scopeSource, current, sent, focusRead, checkPreview] = await Promise.all([
     // The spending left comes with the menu's own call when it is there (lib/frame).
     ai ? (frame?.ok && frame.data.aiUsage ? ({ ok: true, data: frame.data.aiUsage } as const) : apiTry<AiUsageResponse>('/v1/ai/usage')) : null,
     // The source a source chat is about is named in the chat itself (owner's page budget).
