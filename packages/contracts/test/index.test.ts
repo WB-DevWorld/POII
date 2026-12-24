@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Locator, OrganisePendingQuery, OrganiseRunRequest, RecordKind, StatementMode, statedRoles } from '../src/index.js';
+import {
+  Locator, OrganisePendingQuery, OrganiseRunRequest, Place, RecordKind, StatementMode, filePartKinds, filePartStates, fileReadReasons,
+  fileReadStates, placeKinds, statedRoles,
+} from '../src/index.js';
 
 test('vocabulary keeps attribution separate from approval', () => {
   assert.ok(statedRoles.includes('assistant'));
@@ -24,4 +27,44 @@ test('the count of what is still to organise takes a list as a run does, or one 
   assert.equal(OrganisePendingQuery.safeParse({ from: 'source:nope' }).success, false);
   assert.equal(OrganiseRunRequest.safeParse({ from: { kind: 'source', id } }).success, false, 'a run’s `from` is a list');
   assert.equal(OrganiseRunRequest.safeParse({ sources: [id] }).success, true);
+});
+
+test('ADR-0025 §3: a locator may name the place of a file it lies in; a text locator names none', () => {
+  const sha = 'a'.repeat(64);
+  const base = { revisionId: '019277a0-0000-7000-8000-000000000000', startChar: 0, endChar: 5, startLine: 1, endLine: 1, excerpt: 'hello', excerptSha256: sha };
+  assert.equal(Locator.safeParse(base).success, true, 'unchanged for text sources');
+  assert.equal('place' in Locator.parse(base), false);
+  for (const place of [
+    { kind: 'page', from: 4, to: 4 },
+    { kind: 'page', from: 4, to: 5 },
+    { kind: 'sheet', sheet: 'Prices', range: 'B2:D9' },
+    { kind: 'sheet', sheet: 'Prices', range: 'XFD1048576' },
+    { kind: 'slide', from: 7, to: 7, notes: true },
+    { kind: 'paragraph', from: 12, to: 12, heading: 'Pricing' },
+    { kind: 'paragraph', from: 1, to: 3, heading: null },
+  ]) {
+    assert.deepEqual(Locator.parse({ ...base, place }).place, place, JSON.stringify(place));
+  }
+  for (const place of [
+    { kind: 'page', from: 5, to: 4 },
+    { kind: 'page', from: 0, to: 1 },
+    { kind: 'sheet', sheet: '', range: 'B2' },
+    { kind: 'sheet', sheet: 'Prices', range: 'b2:d9' },
+    { kind: 'sheet', sheet: 'Prices', range: 'B0' },
+    { kind: 'sheet', sheet: 'Prices', range: 'B2:' },
+    { kind: 'slide', from: 7, to: 7 },
+    { kind: 'paragraph', from: 2, to: 1, heading: null },
+    { kind: 'cell', from: 1, to: 1 },
+  ]) {
+    assert.equal(Place.safeParse(place).success, false, JSON.stringify(place));
+    assert.equal(Locator.safeParse({ ...base, place }).success, false, JSON.stringify(place));
+  }
+});
+
+test('ADR-0025 §1: the codes of files that are not text', () => {
+  assert.deepEqual([...fileReadStates], ['read', 'read_in_part', 'not_read']);
+  assert.deepEqual([...fileReadReasons], ['no_text', 'locked', 'damaged', 'too_large', 'type_not_read', 'stopped']);
+  assert.deepEqual([...filePartKinds], ['page', 'sheet', 'slide', 'notes', 'heading']);
+  assert.deepEqual([...filePartStates], ['read', 'no_text']);
+  assert.deepEqual([...placeKinds], ['page', 'sheet', 'slide', 'paragraph']);
 });
