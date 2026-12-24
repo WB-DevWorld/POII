@@ -37,7 +37,7 @@ An AI or a token can do the third step. It can never do the fourth.
 
 ## 3. Reading
 
-A page in the browser asks the web server. The web server asks the API with the person's session, in at most two rounds of calls. The API answers only within the person's workspace. Answers are marked `no-store`. If the person allowed it, a copy for offline reading is kept on the device, without never-send material, and is cleared at sign-out.
+A page in the browser asks the web server. The web server asks the API with the person's session. The budget is two rounds of calls ([page budgets](../quality/page-budgets.md)). The API answers only within the person's workspace. Answers are marked `no-store`. What a person read recently is also kept on the device for offline reading, without never-send material, and is cleared at sign-out.
 
 ## 4. Asking an AI
 

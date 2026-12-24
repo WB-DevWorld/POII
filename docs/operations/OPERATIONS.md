@@ -29,7 +29,7 @@ What was last seen on each is in [LIVE-ENVIRONMENT-FACTS.md](../../LIVE-ENVIRONM
 | Up or down, every minute | An outside service calls `/health` and sends an email | [uptime-and-disk-alert](../runbooks/uptime-and-disk-alert.md) |
 | Speed, errors, jobs, backups, AI spending | Prometheus reads `/metrics`; 18 alert rules | [monitoring](../runbooks/monitoring.md), [rules](../../infra/monitoring/README.md) |
 | Single errors | GlitchTip, a fixed list of fields and no content | [error-tracking](../runbooks/error-tracking.md) |
-| What happened | JSON lines from the containers, each with a request id | The deploy tool's log view |
+| What happened | The containers' output. POII's own events are JSON lines; an error answer carries a request id to look for | The deploy tool's log view |
 | Who did what | `audit_event` in the database | — |
 
 **UNKNOWN:** whether an alert reaches a person. The record does not show that anyone was told about the outage of 17 to 21 December ([KI-10](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-10)). How long container logs are kept is not recorded either.

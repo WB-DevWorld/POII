@@ -148,4 +148,4 @@ Change these together ([L-16](../lessons/LESSONS_LEARNED.md#l-16)):
 
 A wrong value of an optional setting should switch off its feature, not the product ([L-17](../lessons/LESSONS_LEARNED.md#l-17)). Only AccessLobby does this today ([KI-21](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-21)).
 
-**Gap, VERIFIED 2026-12-24:** `.env.example` lacks `POII_ALLOW_LOCAL_OWNER_REMOTE`, `POII_UPLOAD_*`, `POII_JOBS_POLL_MS` and `POII_FILE_READ_*`.
+`.env.example` leaves out `POII_ALLOW_LOCAL_OWNER_REMOTE` on purpose, and the `POII_FILE_READ_*` limits until a format uses them.

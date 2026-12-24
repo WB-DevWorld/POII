@@ -74,7 +74,7 @@ POII is one of several independent products of the same owner. It shares sign-in
 | Acceptance | Most claims are covered by tests in CI. The open ones are listed in [release-one-status.md](../release-one-status.md). The owner has not declared release one accepted |
 | Backups | To an S3 target from staging since 2026-12-12, with one restore drill passed that day |
 | People | No newcomer has done the [first-use test](../first-use-test.md). No one has done the [screen-reader pass](../runbooks/screen-reader-pass.md) |
-| Open work | 26 pull requests and 4 issues |
+| Open work | 27 pull requests and 4 issues, most of the pull requests waiting to be merged |
 
 This table ages quickly. For today's state look at [CURRENT-WORK.md](../../CURRENT-WORK.md) and the [open pull requests](https://github.com/WB-DevWorld/POII/pulls).
 
