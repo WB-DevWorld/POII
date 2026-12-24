@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { join } from 'node:path';
 import type { Browser, Locator, Page } from '@playwright/test';
-import type { FileBroughtIn, Place, ReadingView } from '@poii/contracts';
+import type { FileBroughtIn, ReadingView } from '@poii/contracts';
 import { makePdf, NOT_READ } from '../../../packages/contracts/test/files/pdf-fixtures';
 import { bringInFile, READ_WAIT, tenPagePdf } from './files-api';
 import { expectNoSeriousAxeFindings } from './screens';
@@ -416,34 +414,10 @@ test('the offline copy and a share link read a PDF under its page headings and c
   }
 });
 
-/**
- * ADR-0025 §3: gives a citation of a file the place that ADR-0025 PR 9 works out when the citation is made, which the API
- * this branch is built on does not work out yet: written into the evidence's stored locator, as that PR stores it. A
- * locator that already has a place is left as it is, so this changes nothing once the API names places itself.
- */
-async function storePlace(databaseUrl: string, recordId: string, sourceId: string, place: Place): Promise<void> {
-  // pg is the API's dependency, not the web app's: loaded from there, as test/clean-install.ts does.
-  type Client = { connect(): Promise<void>; query(sql: string, values: unknown[]): Promise<{ rowCount: number | null }>; end(): Promise<void> };
-  const pg = createRequire(join(__dirname, '..', '..', 'api', 'package.json'))('pg') as { Client: new (config: { connectionString: string }) => Client };
-  const client = new pg.Client({ connectionString: databaseUrl });
-  await client.connect();
-  try {
-    await client.query(
-      `UPDATE record_evidence SET locator = locator || jsonb_build_object('place', $1::jsonb)
-        WHERE record_id = $2 AND source_id = $3 AND NOT (locator ? 'place')`,
-      [JSON.stringify(place), recordId, sourceId],
-    );
-  } finally {
-    await client.end();
-  }
-}
-
 test('the offline copy of a record names the page it quotes a PDF from, as the record page does, also once the PDF is deleted; a text source keeps its lines', async ({
   page,
   request,
 }, testInfo) => {
-  const databaseUrl = process.env.DATABASE_URL;
-  test.skip(!databaseUrl, 'needs DATABASE_URL (as the API under test does) to store the place of a citation of a file');
   const job = await bringInFile(request, api, { bytes: tenPagePdf(`${runId}-record`), fileName: 'depot-plan-record.pdf', title: `Depot plan cited ${runId}` });
   expect(job.status, JSON.stringify(job.error)).toBe('succeeded');
   const pdfId = (job.result as unknown as FileBroughtIn).sourceId;
@@ -468,7 +442,6 @@ test('the offline copy of a record names the page it quotes a PDF from, as the r
   });
   expect(made.status(), await made.text()).toBe(201);
   const recordId = ((await made.json()) as { id: string }).id;
-  await storePlace(databaseUrl!, recordId, pdfId, { kind: 'page', from: 5, to: 5 });
 
   /** The `offline-evidence-where` words of the passage quoting `words` on the record's offline copy. */
   const whereOf = (words: string) => page.getByTestId('offline-evidence').locator('li').filter({ hasText: words }).getByTestId('offline-evidence-where');

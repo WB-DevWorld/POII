@@ -16,6 +16,11 @@
 // 5. The source or revision, its map, passages, arrival and audit event are written in one transaction
 //    (SourcesService.storeFile).
 //
+// ADR-0025 §9: the import library brings in the PDFs and office files it read the same way (bringInFromLibrary), from
+// its item's copy of the bytes instead of an upload. The library read them in the reading child with the same extractor;
+// that reading, checked again as the child's answer is, is used when the extractor is still the same one and the file
+// was read; otherwise the file is read again here.
+//
 // Logs, job errors and audit events carry codes, sizes and hashes, never the file's name, its text or a parser's
 // message (ADR-0025 §7).
 import { createHash } from 'node:crypto';
@@ -34,18 +39,41 @@ import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import { sourceRevision, upload } from '../../db/schema/index.js';
 import type { Exec } from '../../db/types.js';
+import { BadAnswer, checkExtraction } from '../../file-reading/answer.js';
 import { notRead, type Extraction, type ExtractorInfo } from '../../file-reading/extractor.js';
 import { HEAD_BYTES, recogniseFile, type RecognisedFile } from '../../file-reading/recognise.js';
-import { EXTRACTORS, extractorInfo } from '../../file-reading/registry.js';
+import { EXTRACTORS, extractorInfo, sameExtractor } from '../../file-reading/registry.js';
 import { readInChild } from '../../file-reading/run-child.js';
 import { enqueueJob, JobCancelled, JobFailed, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { originalKey as uploadOriginalKey } from '../uploads/uploads.service.js';
 import { originalStorageKey } from './originals.service.js';
 import { findSource } from './sources.repository.js';
-import { SourcesService, type StoredFile } from './sources.service.js';
+import { SourcesService, type FileArrival, type StoredFile } from './sources.service.js';
 
 type UploadRow = typeof upload.$inferSelect;
+
+/** Where the bytes of a file to bring in are stored, and what is known of them before a byte of them is read. */
+export interface KeptBytes {
+  /** Their storage key: an upload's `originals/<sha256>`, or an import library item's copy. */
+  key: string;
+  sha256: string;
+  byteLength: number;
+  /** The name the file arrived under; recognition uses it only where the content leaves a choice. Data. */
+  fileName: string;
+}
+
+/** A finished bring-in's result: FileBroughtIn, how evidence re-anchored for a new revision, and whether the name disagreed. */
+export type FileJobResult = FileBroughtIn & { reanchored?: StoredFile['reanchored']; nameDisagrees: boolean };
+
+/**
+ * ADR-0025 §9: a reading of exactly these bytes made earlier in the reading child (the import library's), as it was
+ * stored: what read them and its answer, which is checked again before it is used.
+ */
+export interface EarlierReading {
+  extractor: ExtractorInfo;
+  extraction: unknown;
+}
 
 /**
  * ADR-0025 §2: what decided that a kept file is not read, when no extractor read it (a picture, a locked or old Office
@@ -189,23 +217,43 @@ export class FilesService implements OnModuleInit {
     }
   }
 
-  /** Reads a kept file in the reading child, or says why it is not read. */
-  private async extract(run: JobRun, recognised: RecognisedFile, key: string, row: UploadRow): Promise<{ extractor: ExtractorInfo; extraction: Extraction }> {
+  /**
+   * Reads a kept file in the reading child, or says why it is not read. `earlier`: a reading of the same bytes the import
+   * library made in the reading child; used, after the checks the child's answer passes, when the same extractor (to its
+   * version and libraries) made it and the file was read. A file that was not read is read again: a stop or a limit may
+   * not hold this time.
+   */
+  private async extract(
+    run: JobRun, recognised: RecognisedFile, key: string, bytes: KeptBytes, earlier: EarlierReading | null, report: boolean,
+  ): Promise<{ extractor: ExtractorInfo; extraction: Extraction }> {
     const extractor = recognised.handling === 'read' ? extractorFor(recognised.mediaType) : null;
     if (!extractor) {
       return { extractor: FILE_KIND_RECOGNITION, extraction: notRead(recognised.reason ?? 'type_not_read', { mediaType: recognised.mediaType }) };
     }
-    await run.progress(1, 3, 'Reading the file');
+    const reused = earlier && sameExtractor(extractor, earlier.extractor) ? this.checkedEarlier(earlier.extraction) : null;
+    if (reused) return { extractor, extraction: reused };
+    if (report) await run.progress(1, 3, 'Reading the file');
     const hash = createHash('sha256');
     const seen = { bytes: 0 };
     const reading = await readInChild({
-      extractor, input: this.checked(key, hash, seen), inputBytes: row.byteLength, limits: this.settings.files.reading,
+      extractor, input: this.checked(key, hash, seen), inputBytes: bytes.byteLength, limits: this.settings.files.reading,
     });
     // ADR-0025 §5: the original never changes. When the child read all of it, its SHA-256 must be the upload's.
-    if (seen.bytes === row.byteLength && hash.digest('hex') !== row.sha256) {
+    if (seen.bytes === bytes.byteLength && hash.digest('hex') !== bytes.sha256) {
       throw new JobFailed('original_changed', 'The original read is not the file that was uploaded (its SHA-256 differs)');
     }
     return { extractor: reading.extractor, extraction: reading.extraction };
+  }
+
+  /** An earlier reading that passes every check of the child's answer and read the file, or null. */
+  private checkedEarlier(value: unknown): Extraction | null {
+    try {
+      const extraction = checkExtraction(value, this.settings.files.reading);
+      return extraction.state === 'not_read' ? null : extraction;
+    } catch (error) {
+      if (error instanceof BadAnswer) return null;
+      throw error;
+    }
   }
 
   /** The `source.bring_in_file` job. */
@@ -229,38 +277,71 @@ export class FilesService implements OnModuleInit {
     if (again) return this.result(again, again.reading ?? null);
 
     // 2. The kind, by content.
-    const uploaded = row.storageKey ?? uploadOriginalKey(sha256);
-    const { head, whole } = await this.head(uploaded, row.byteLength);
+    const bytes: KeptBytes = { key: row.storageKey ?? uploadOriginalKey(sha256), sha256, byteLength: row.byteLength, fileName: row.fileName };
+    const { head, whole } = await this.head(bytes.key, row.byteLength);
     const recognised = recogniseFile(head, row.fileName, whole);
     if (recognised.handling === 'refused') throw new JobFailed('file_kind_refused', REFUSED_MESSAGE);
     if (recognised.handling === 'text') {
       if (arrival.sourceId) throw new JobFailed('file_kind_refused', 'This is a text file; add its text as a revision instead');
-      return this.bringInText(run, row, uploaded, recognised, arrival);
+      return this.bringInText(run, row, bytes.key, recognised, arrival);
     }
     if (await run.cancelled()) throw new JobCancelled();
+    return this.keep(run, bytes, recognised, arrival, p.note ?? null, null, true);
+  }
 
+  /**
+   * ADR-0025 §9: brings in a PDF or an office file the import library read, from its item's copy of the bytes, as the
+   * job above brings in an upload: the same bytes already a file of the workspace make nothing new (an arrival is
+   * recorded, a never-send arrival tightens); the kind is recognised again from the bytes; the original is copied into
+   * the source's own folder; and the library's own reading is used when it still holds (`earlier`, see extract).
+   * Called by the import library's `import.items` job, which has checked the batch is the asker's. Returns the job
+   * result that `POST /v1/sources/files` would give.
+   */
+  async bringInFromLibrary(run: JobRun, bytes: KeptBytes, arrival: FileArrival, earlier: EarlierReading | null): Promise<FileJobResult> {
+    requireCapability(run.ctx.actor, 'propose');
+    if (bytes.byteLength > this.settings.files.maxOriginalBytes) {
+      throw new JobFailed('file_too_large', `This file is larger than the largest file POII keeps as a source (${this.settings.files.maxOriginalBytes} bytes)`);
+    }
+    const again = await this.sources.fileArrivesAgain(run.ctx, arrival);
+    if (again) return this.result(again, null);
+    const { head, whole } = await this.head(bytes.key, bytes.byteLength);
+    const recognised = recogniseFile(head, bytes.fileName, whole);
+    // The library makes a file item only of a kind an extractor reads; the same bytes are that kind again.
+    if (recognised.handling !== 'read') throw new JobFailed('file_kind_refused', REFUSED_MESSAGE);
+    return this.keep(run, bytes, recognised, arrival, null, earlier, false);
+  }
+
+  /**
+   * Steps 3 to 5: the original into the source's own folder, read (or kept without reading), and stored. `report`: say
+   * each step on the job's progress (the import library's job reports its own).
+   */
+  private async keep(
+    run: JobRun, bytes: KeptBytes, recognised: RecognisedFile, arrival: FileArrival, note: string | null, earlier: EarlierReading | null,
+    report: boolean,
+  ): Promise<FileJobResult> {
+    const ctx = run.ctx;
     // 3. The original, into the source's own folder.
     const sourceId = arrival.sourceId ?? newId();
-    const key = originalStorageKey(sourceId, sha256);
-    const wrote = await this.copyOriginal(uploaded, key, sha256, row.byteLength);
+    const key = originalStorageKey(sourceId, bytes.sha256);
+    const wrote = await this.copyOriginal(bytes.key, key, bytes.sha256, bytes.byteLength);
     let kept = false;
     try {
       // 4. Read, or kept without reading.
-      const { extractor, extraction } = await this.extract(run, recognised, key, row);
+      const { extractor, extraction } = await this.extract(run, recognised, key, bytes, earlier, report);
       if (await run.cancelled()) throw new JobCancelled();
-      await run.progress(2, 3, 'Storing the file');
+      if (report) await run.progress(2, 3, 'Storing the file');
       // The extractor's recognition of the content stands over the first bytes' (it answers `damaged` for another kind).
       const mediaType = extraction.mediaType ?? recognised.mediaType;
       // 5. Store.
       const stored = await this.sources.storeFile(ctx, {
-        ...arrival, newSourceId: sourceId, note: p.note ?? null, original: { storageKey: key, mediaType }, extractor, extraction,
+        ...arrival, newSourceId: sourceId, note, original: { storageKey: key, mediaType }, extractor, extraction,
       }).catch((error: unknown) => {
         // A refusal (`revision_content_exists`, a source deleted meanwhile) is the file's answer: never read it again.
         if (error instanceof AppError && error.status < 500) throw new JobFailed(error.code, error.message);
         throw error;
       });
       kept = !stored.deduplicated || (await this.named(key));
-      await run.progress(3, 3, 'Done');
+      if (report) await run.progress(3, 3, 'Done');
       // The same bytes stored meanwhile by another job: the reading of the revision they already are.
       return this.result(stored, stored.deduplicated ? (stored.reading ?? null) : { state: extraction.state, reason: extraction.reason }, recognised.nameDisagrees);
     } finally {
@@ -303,7 +384,7 @@ export class FilesService implements OnModuleInit {
   }
 
   /** The job's result, exactly as FileBroughtIn says it (contracts): nothing beside it. */
-  private result(stored: StoredFile, reading: FileBroughtIn['reading'], nameDisagrees = false): Record<string, unknown> {
+  private result(stored: StoredFile, reading: FileBroughtIn['reading'], nameDisagrees = false): FileJobResult {
     const result: FileBroughtIn = {
       sourceId: stored.sourceId, revisionId: stored.revisionId, outcome: stored.outcome, deduplicated: stored.deduplicated,
       neverSendTightened: stored.neverSendTightened, mediaType: stored.mediaType, reading, nameDisagrees,

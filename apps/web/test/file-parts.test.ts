@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ReadingLayout, ReadingPart } from '@poii/contracts';
 import {
-  broughtInNotice, citationWhere, columnName, downloadWords, fileKindWords, fileLayout, filePageWords, filePages, fileStateSentences, noTextSentence,
-  numbersWords, originalHref, partHeading, placeOf, placeWords, sourceKindWords, sourceTextName, tooLargeSentence,
+  broughtInNotice, citationWhere, columnName, downloadWords, fileKindWords, fileLayout, filePageWords, filePages, fileStateSentences, LIBRARY_ACCEPT,
+  noTextSentence, numbersWords, originalHref, partHeading, placeOf, placeWords, sourceKindWords, sourceTextName, tooLargeSentence,
 } from '../src/lib/file-parts';
 import { lineRange } from '../src/lib/format';
 import { pageOf, PAGE_WEIGHT } from '../src/lib/reading';
@@ -39,6 +40,35 @@ function pdf(pages: Array<string | null>): { text: string; parts: ReadingPart[] 
   });
   return { text, parts };
 }
+
+test('ADR-0025 §9: the import library\'s upload field names what the library reads, as the API recognises it', () => {
+  const accept = LIBRARY_ACCEPT.split(',');
+  assert.equal(new Set(accept).size, accept.length, 'no kind twice');
+  const api = (path: string) => readFileSync(new URL(`../../api/src/${path}`, import.meta.url), 'utf8');
+  // The text documents are the API's own list (domain/export-library.ts DOCUMENT_EXTENSIONS); the files are those
+  // ADR-0025 §1 reads: PDF, Word, Excel and PowerPoint.
+  const documents = /DOCUMENT_EXTENSIONS = \[([^\]]+)\]/.exec(api('domain/export-library.ts'))![1]!.match(/'\.[a-z]+'/g)!.map(e => e.slice(1, -1));
+  const files = ['.pdf', '.docx', '.docm', '.xlsx', '.xlsm', '.pptx', '.pptm'];
+  assert.deepEqual(accept.filter(a => a.startsWith('.')).sort(), ['.zip', '.json', ...documents, ...files].sort());
+  // Each file kind is one the API recognises by its name as a kind its extractors read (file-reading/recognise.ts),
+  // and the field names those kinds' media types as the API writes them.
+  const recognise = api('file-reading/recognise.ts');
+  for (const ext of files) assert.match(recognise, new RegExp(`\\b${ext.slice(1)}: (PDF|DOCX|XLSX|PPTX)\\b`), ext);
+  for (const kind of ['PDF', 'DOCX', 'XLSX', 'PPTX']) {
+    const type = new RegExp(`export const ${kind} = '([^']+)'`).exec(recognise)![1]!;
+    assert.ok(accept.includes(type), `${kind}: ${type}`);
+  }
+  // Nothing the library only lists as not read: pictures, old Office files, OpenDocument and the like.
+  for (const kept of ['.doc', '.xls', '.ppt', '.png', '.jpg', '.heic', '.odt', '.ods', '.odp', '.rtf', '.epub', 'image/*']) {
+    assert.ok(!accept.includes(kept), kept);
+  }
+  // The page's size words are the API's default for the largest file kept as its original (config.ts), above which
+  // the library lists a file as not read.
+  const mb = Number(/DEFAULT_FILE_MAX_BYTES = (\d+) \* 1024 \* 1024;/.exec(api('config.ts'))![1]);
+  const page = readFileSync(new URL('../src/app/imports/library/new/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, new RegExp(`up to ${mb} MB; a larger one is listed as not read`));
+  assert.match(page, /accept=\{LIBRARY_ACCEPT\}/, 'the page gives the field this list');
+});
 
 test('numbers in words: runs of three or more as "from to"', () => {
   assert.equal(numbersWords([3]), '3');
