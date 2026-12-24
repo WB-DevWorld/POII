@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-24 11:04 UTC.** Launch day: 26 December 2026.
+**Last update: 2026-12-24 11:19 UTC.** Launch day: 26 December 2026.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `ac0db5d`; `main` is two merges ahead of it, at `22cd759`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 11:04 UTC |
+| Staging serves `ac0db5d`; `main` is two merges ahead of it, at `22cd759`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 24 December 11:19 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -37,7 +37,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | State |
 | --- | --- |
-| Four release-one items the owner wants finished before launch (24 December 10:30 UTC): raw conversation exports with JSON views; "Work with a model"; PDF and office files; saving chats from connected tools | Work on each started 24 December 10:31 UTC. Earlier unmerged work for them was found and is now on GitHub, as 42 `land/*` branches; it still has to be brought up to date with `main`. "Work with a model" is built, and its own tests pass with a stand-in for the AI (reported 10:45 UTC). Saving Claude Code chats is the first pull request, #426 (gated, off by default, checks in the queue, not ready for approval yet). Nothing is merged yet |
+| Four release-one items the owner wants finished before launch (24 December 10:30 UTC): raw conversation exports with JSON views; "Work with a model"; PDF and office files; saving chats from connected tools | Work on each started 24 December 10:31 UTC. Earlier unmerged work for them was found and is now on GitHub, as 42 `land/*` branches; it still has to be brought up to date with `main`. "Work with a model" is built, and its own tests pass with a stand-in for the AI (reported 10:45 UTC). Saving chats is built in two parts, both off by default, and its local tests pass; it is not tried on staging or with a real chat yet (reported 11:14 UTC). The first part, Claude Code, is #426 (gated, checks in the queue, not ready for approval yet). Nothing is merged yet |
 | Launch-readiness audit of this repository | Reported 23 December 11:29 UTC: what can be done without the owner is built and tested; the rest needs approvals, the builder or the owner's set-up. The CI failures below came after that report |
 | Rehearsal of all launch merges on a throwaway branch | Finished, reported by the launch work on 24 December 02:53 UTC: all 16 go in, with one small conflict in a test's text (#405 with #408). On the result, tests pass: API 839 of 839, web 624 of 624, infrastructure 238 of 238; browser 553 of 556, with 2 skipped and 1 that the test machine cannot run; pages within budget. The optional features also go in on top, after some rework in shared files |
 | Production set-up sheet | Written. The owner's part takes about 2 hours, plus about 45 minutes of waiting, in two sittings. One open point: a person who starts a production run may not approve it themselves, so the owner cannot start the dry run alone |
@@ -46,7 +46,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 24 December 11:04 UTC |
+| Pull request | State at 24 December 11:19 UTC |
 | --- | --- |
 | #366 file counts; #315 hook test in CI; #391 staging release manifests | Every check passes and the owner approved them on GitHub; ready to merge |
 | #392 dependency updates | `verify` passes; gated; the owner approved it on GitHub at 10:18 UTC |
@@ -56,7 +56,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 | #413 the Reader's Details no longer send the document text twice (that view was over the 150 KB page budget, about 160 KB) | Gated; brought up to date with `main` (`3daf88b`); every other check passes; the owner approved it on GitHub at 10:18 UTC |
 | #419 CI check that holds every page to its budgets | Gated; every other check passes; the owner approved it on GitHub at 10:18 UTC; goes in last |
 | #422 launch-risk documents; #423 lessons and history | Documents only; every check passes |
-| #424 shows the running version of POII in Settings; #425 wording on the search page and the theme choice | New; checks in the queue |
+| #424 shows the running version of POII in Settings; #425 wording on the search page and the theme choice | New; every other check passes, `verify` is running |
 
 New features the owner asked for on 23 December, each switched off by default and none needed for the launch: #402, #403, #406, #409, #410, #411, #412, #414, #415, #416, #418. The owner approved #403 (the plan) and #406 (server settings) on GitHub at 10:18 UTC. The others are not approved yet, and most of their CI runs were cancelled on purpose, to let the launch pull requests go first. GitGuardian flags #414: it is a made-up password in a test, not a real one (read in the code).
 
@@ -125,7 +125,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-24 08:34 UTC: no other team has started a production release; all of them still wait for the owner. No change in POII's pull requests; the merging machine is still offline. Forty-fifth cross-team review, nothing needs work in POII; issue 343 has no answer yet. Staging healthy.
 - 2026-12-24 08:49 UTC: no change in POII's pull requests; the merging machine is still offline. No other team has started a production release. Issue 343 has no answer yet. Staging healthy.
 - 2026-12-24 09:04 UTC: no other team has started a production release; all of them still wait for the owner. No change in POII's pull requests; the merging machine is still offline. Forty-sixth cross-team review, nothing needs work in POII; issue 343 has no answer yet. Staging healthy.
 - 2026-12-24 09:19 UTC: merging has started again: the merging machine is back since 09:11 UTC, and #417 and #399 are merged; the next ones (#398, #405, #420) are being prepared. Staging still serves the version before them and is healthy. No other team has started a production release.
@@ -137,3 +136,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-24 10:32 UTC: 26 December is at risk: the owner decided at 10:30 UTC that four unfinished release-one items are to be finished before launch, and has not set a new date. ERPNext's production update started at 10:24 UTC on the older production Dokploy, so POII's merges are asked to pause until it is finished; the last one was #421 at 10:19 UTC. #364 and #421 wait for their checks on main. Staging healthy. Forty-ninth cross-team review, no other work needed in POII; issue 343 has no answer yet.
 - 2026-12-24 10:49 UTC: merges are paused since 10:33 UTC and POII's staging deploy is held while ERPNext updates production; both of their Deploys finished without an error by 10:36, and their checks follow. Earlier work for the four added release-one items is now on GitHub (42 branches), and "Work with a model" is built and passes its own tests; none of it is merged. Staging healthy.
 - 2026-12-24 11:04 UTC: ERPNext's production update is finished (on production since 10:44 UTC, by its page), so POII's merges go on since 10:51 UTC. #364 and #421 are in their checks on main, then staging. New: #424, #425 and #426, the first of the four added release-one items. Matlao's release is next in the order and waits for the owner. Staging healthy. Fiftieth cross-team review, nothing needs work in POII; issue 343 has no answer yet.
+- 2026-12-24 11:19 UTC: saving chats from connected tools is built in two parts, off by default, with local tests passing; the first is #426. #364 and #421 are still in their checks on main, so staging serves the version before them and is healthy. No other team is releasing on the older production Dokploy; Matlao's release waits for the owner.
