@@ -2,7 +2,7 @@
 // version or revision quietly under it, then its state as a tag at the end. Used by the evidence panel, by an answer
 // without AI, and by "Where POII looked".
 import type { ChatCitationLabel, ChatTurnItemView } from '@poii/contracts';
-import { itemHref, itemName, placeWordsOf } from '@/lib/ai-ask';
+import { itemHref, placeWordsOf } from '@/lib/ai-ask';
 import { chatCitationLabelTerms, codeTitle, labelOf } from '@/lib/labels';
 import e from './chat.module.css';
 
@@ -28,13 +28,8 @@ export const LabelTag = ({ code, short = false }: { code: ChatCitationLabel; sho
 /** A place's name in its two parts: "Meeting notes", then "revision 2" quietly under it; read as "Meeting notes, revision 2". */
 export const PlaceWords = ({ title, detail }: { title: string; detail: string }) => (
   <>
-    <span>{title}</span>
-    {detail ? (
-      <>
-        <span className="visually-hidden">, </span>
-        <span className={e.placeDetail}>{detail}</span>
-      </>
-    ) : null}
+    <span>{title}{detail ? <span className={e.comma}>,</span> : null}</span>
+    {detail ? <> <span className={e.placeDetail}>{detail}</span></> : null}
   </>
 );
 
@@ -45,7 +40,7 @@ export function ItemRow({ item, testId }: { item: ChatTurnItemView; testId?: str
   return (
     <li data-testid={testId} data-code={item.label}>
       <div className={e.itemRow}>
-        {href ? <a className={e.itemLink} href={href} aria-label={itemName(item)}>{words}</a> : <span className={e.itemLink}>{words}</span>}
+        {href ? <a className={e.itemLink} href={href}>{words}</a> : <span className={e.itemLink}>{words}</span>}
         <LabelTag code={item.label} short />
       </div>
     </li>

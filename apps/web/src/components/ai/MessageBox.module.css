@@ -441,9 +441,12 @@
   .box[data-dock="home"] .lookInSelect {
     padding-inline-start: 1.125em;
   }
+  /* The model's name keeps its room before the place's: the list opens to its whole words. */
+  .box[data-dock="home"] .lookIn {
+    flex: 1 1 5rem;
+    min-width: 5rem;
+  }
   .box[data-dock="home"] .modelButton {
-    flex: none;
-    max-width: 55%;
     padding-inline: var(--space-2);
   }
   .box[data-dock="home"] .nowName {
@@ -479,10 +482,11 @@
   .box:is([data-dock="ask"], [data-dock="chat"]) .controls {
     flex-wrap: nowrap;
   }
-  /* The model's name keeps its room before the place's: the list opens to its whole words. */
+  .box[data-dock="ask"] .lookIn {
+    flex: 1 1 5rem;
+    min-width: 5rem;
+  }
   .box[data-dock="ask"] .modelButton {
-    flex: none;
-    max-width: 55%;
     padding-inline: var(--space-2);
   }
   .box:is([data-dock="ask"], [data-dock="chat"]) .nowName {
