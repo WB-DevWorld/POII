@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import {
   accountNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, settingsNav, sharingNav, showsMenu, spendingTodayNav,
   waitingFigure, waitingNav, waitingWords,
-  DEVICE_WIDTHS, menuWords,
+  DEVICE_WIDTHS, MENU_LINE, menuLine, menuWords, underPerson,
 } from '../src/lib/navigation';
 
 /** Every CSS module of the app, as text. */
@@ -251,7 +251,9 @@ test('the menu: one label and one short word per item, the current page found fr
   assert.deepEqual(current('/home'), ['Home']);
   assert.deepEqual(current('/files'), ['All files and folders']);
   assert.deepEqual(current('/files?view=waiting'), ['All files and folders']);
-  assert.deepEqual(current('/sources/abc'), ['Sources']);
+  assert.deepEqual(current('/sources/abc'), ['All files and folders']);
+  assert.deepEqual(current('/sources/abc/read'), ['All files and folders']);
+  assert.deepEqual(current('/sources/new'), ['All files and folders']);
   assert.deepEqual(current('/records?reviewState=candidate'), ['Waiting for review']);
   assert.deepEqual(current('/records?reviewState=confirmed'), ['All records']);
   assert.deepEqual(current('/records/abc/supersede'), ['All records']);
@@ -397,4 +399,20 @@ test('no name in the menu is cut to one line with an ellipsis: a project or a re
   const menu = css.slice(css.indexOf('----- 4 navigation'), css.indexOf('----- 5 components')).replace(/\/\*[\s\S]*?\*\//g, '');
   const cutting = [...menu.matchAll(/([^{}]+)\{[^{}]*text-overflow\s*:\s*ellipsis[^{}]*\}/g)].map(m => m[1]!.trim());
   assert.deepEqual(cutting, []);
+});
+
+test("a project's or a recent item's name is one line of the menu, and its two parts are always the whole name", () => {
+  assert.deepEqual(menuLine('Refine POII infrastructure'), ['Refine POII infrastructure', null]);
+  const long = 'Delivery planning, summary for the depot team';
+  assert.deepEqual(menuLine(long), ['Delivery planning, summary for', ' the depot team']);
+  // No space to cut at in the second half of the line: inside the word, never inside a letter or an emoji.
+  assert.deepEqual(menuLine('a'.repeat(MENU_LINE + 5)), ['a'.repeat(MENU_LINE), 'aaaaa']);
+  const family = '👩‍👩‍👧‍👦'.repeat(MENU_LINE + 1);
+  assert.equal(menuLine(family)[1], '👩‍👩‍👧‍👦');
+  for (const name of [long, family, 'letters that fill a whole line', 'é'.repeat(40)]) assert.equal(menuLine(name).map(part => part ?? '').join(''), name);
+});
+
+test("the person's row says what it holds, and only what this person has", () => {
+  assert.equal(underPerson([settingsNav, ...moreNav, peopleNav]), 'Settings, people, backup');
+  assert.equal(underPerson([settingsNav, ...moreNav.filter(item => !item.needs)]), 'Settings');
 });

@@ -16,8 +16,8 @@ import type { Capability } from '@poii/contracts';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  accountNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, settingsNav,
-  sharingNav, showsMenu, spendingTodayNav, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
+  accountNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuLine, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, settingsNav,
+  sharingNav, showsMenu, spendingTodayNav, underPerson, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
 } from '@/lib/navigation';
 import { BrandMark, Icon, type IconName } from './Icon';
 
@@ -52,6 +52,23 @@ function NavLink({ item, current, testId, short = false, describedBy, icon }: { 
 }
 
 /**
+ * The name of a project or a recent item, kept to about one line of the menu as the New look draws it. A longer one
+ * ends at a word with "…": the rest is still in the link's text, so its name is whole for assistive technology, and
+ * the title shows it. The cut is by characters, never by the width of the box, so a name in view stays whole when the
+ * reader spaces the text out (WCAG 1.4.12): it wraps.
+ */
+function LineName({ name }: { name: string }) {
+  const [shown, rest] = menuLine(name);
+  if (!rest) return <span className="nav-label">{name}</span>;
+  return (
+    <span className="nav-label nav-cut" title={name}>
+      {shown}
+      <span className="visually-hidden">{rest}</span>
+    </span>
+  );
+}
+
+/**
  * A list of plain links: the projects (each after a small square in one of four colours, as the New look draws them,
  * only to tell them apart at a glance; the name says which project it is) and what the person opened last.
  */
@@ -62,7 +79,7 @@ function PlainLinks({ links, labelledBy, testId, last, dots = false }: { links: 
         <li key={link.href}>
           <a href={link.href} className="nav-item">
             {dots ? <span className={`nav-dot nav-dot-${index % 4}`} aria-hidden="true" /> : null}
-            <span className="nav-label">{link.label}</span>
+            <LineName name={link.label} />
           </a>
         </li>
       ))}
@@ -253,7 +270,11 @@ export function AppNav({
                 drawn by the stylesheet from data-initials, so the name reads once. */}
             <details className="menu-person-fold" open={more.some(isCurrent)} data-testid="menu-person">
               <summary className="nav-item menu-person" data-initials={person ? initials(person) : undefined}>
-                <span id={PERSON_ID} className="nav-label">{person ?? menuWords.noName}</span>
+                <span className="nav-label menu-person-words">
+                  <span id={PERSON_ID}>{person ?? menuWords.noName}</span>
+                  {/* What the row holds, as the New look says it; only the parts this person has. */}
+                  <span className="menu-person-hint">{underPerson(more)}</span>
+                </span>
               </summary>
               <ul className="nav-list nav-secondary" aria-labelledby={PERSON_ID}>
                 {more.map(item => (
@@ -269,7 +290,7 @@ export function AppNav({
         </div>
         {/* After the menu, so that on the rail it comes after the ways in, where the stylesheet draws it, in the same order
             for the eye and for Tab (WCAG 2.4.3). On a phone it is the top bar's only part of the menu. */}
-        <button ref={opener} type="button" className="nav-item menu-open" popoverTarget={MENU_ID} data-testid="menu-open">
+        <button ref={opener} type="button" className="nav-item menu-open" popoverTarget={MENU_ID} data-testid="menu-open" data-initials={person ? initials(person) : undefined}>
           <Icon name="menu" />
           <span className="nav-label">{menuButtonName(waiting)}</span>
           <span className="nav-short" aria-hidden="true">{menuWords.title}</span>
