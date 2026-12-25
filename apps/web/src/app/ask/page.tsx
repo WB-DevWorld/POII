@@ -10,7 +10,8 @@
 //
 // ADR-0024 §13: someone who may ask with AI chooses how a new chat works: "From my records" (the default, as before) or
 // "Work with a model" (`?mode=model` starts with it). The second adds "Look in", the earlier chats, Attach, "Your own
-// instructions", the most one question may cost, and its own "How POII answers". Both modes' parts are in the one form;
+// instructions", the most one question may cost, and its own "How POII answers"; `?project=` starts its "Look in" with one
+// of the person's projects ("Ask in this project", a project's page) and is ignored for anything else. Both modes' parts are in the one form;
 // the stylesheet shows those of the mode chosen (ask.module.css, .modeForm), with or without JavaScript.
 import type { Metadata } from 'next';
 import {
@@ -89,7 +90,12 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   const consents = ai ? setup.consents : null;
   // ADR-0024 §3: "Look in" offers every project and each of its folders, read only for someone who may ask with AI.
   const filing = ai && setup.folders ? await fromFirstPage(setup.folders) : null;
-  const liveProjects = filing?.projects.ok ? filing.projects.data.filter(p => !p.archivedAt).slice(0, 50) : [];
+  const allLive = filing?.projects.ok ? filing.projects.data.filter(p => !p.archivedAt) : [];
+  // `?project=`: only a project of the person's that is not archived, and never beside a source the address names.
+  const projectParam = first(sp.project);
+  const askedProject = sourceParam ? undefined : allLive.find(p => p.id === projectParam);
+  const firstLive = allLive.slice(0, 50);
+  const liveProjects = askedProject && !firstLive.includes(askedProject) ? [askedProject, ...firstLive] : firstLive;
   const folders = filing?.folders.ok ? filing.folders.data : new Map<string, FolderView[]>();
 
   // The one source a chat may be about: not a chat, and not marked never send to AI (the API refuses both).
@@ -268,7 +274,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
               <div className={s.workPart} data-testid="ask-work-part">
                 <AskWorkFields
                   idPrefix="ask-new-work"
-                  lookIn={{ groups: lookInGroups(liveProjects, folders), selected: 'named', named: scoped ? [{ id: scoped.id, title: scoped.title }] : [] }}
+                  lookIn={{ groups: lookInGroups(liveProjects, folders), selected: askedProject ? `project:${askedProject.id}` : 'named', named: scoped ? [{ id: scoped.id, title: scoped.title }] : [] }}
                   chats={{ own: ownChats, kind: 'none', named: [], max: CHAT_SCOPE_MAX_CHATS }}
                   attach={{
                     perMessage: CHAT_ATTACHMENTS_PER_MESSAGE, maxMb: Math.round(CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)),

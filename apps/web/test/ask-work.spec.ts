@@ -86,12 +86,13 @@ test.beforeAll(async () => {
 });
 
 /** A project with a folder, and in it a source holding a decision: what "Look in" offers and the model reads. */
-async function projectWithAFile(request: APIRequestContext) {
+async function projectWithAFile(request: APIRequestContext): Promise<string> {
   const project = await call(request, 'POST', '/v1/projects', { name: PROJECT });
   const folder = await call(request, 'POST', '/v1/folders', { projectId: project.id, name: FOLDER, parentFolderId: null });
   const content = [SOURCE_TITLE, '', 'The team met to talk about prices.', '', DECISION, ''].join('\n');
   const source = await call(request, 'POST', '/v1/sources', { title: SOURCE_TITLE, kind: 'paste', content });
   await call(request, 'POST', '/v1/filing', { sourceIds: [source.id], folderId: folder.id });
+  return project.id as string;
 }
 
 test.afterAll(async () => {
@@ -101,7 +102,7 @@ test.afterAll(async () => {
 
 test('Work with a model from /ask: Look in a folder, attach a file, Ask once on Check before it is sent, then the answer with its steps and reads', async ({ page, request }) => {
   test.setTimeout(180_000);
-  await projectWithAFile(request);
+  const projectId = await projectWithAFile(request);
   const start = page.getByTestId('ask-start-form');
 
   await test.step('/ask?mode=model: the mode as two plain choices; the parts of the mode chosen show, with the stylesheet alone', async () => {
@@ -122,6 +123,17 @@ test('Work with a model from /ask: Look in a folder, attach a file, Ask once on 
     await expect(start.getByTestId('ask-work-model')).toHaveValue(/^anthropic:mid$/);
     await expectNoSeriousAxeFindings(page, '/ask, Work with a model');
     await expectTouchTargets(page, '/ask, Work with a model');
+  });
+
+  await test.step('?project= starts "Look in" with that project of the person’s; anything else in it is ignored', async () => {
+    const workLookIn = start.getByTestId('ask-work-part').getByTestId('ask-look-in');
+    await page.goto(web(`/ask?mode=model&project=${projectId}`));
+    await expect(workLookIn).toHaveValue(`project:${projectId}`);
+    for (const other of ['0'.repeat(8) + '-0000-7000-8000-' + '0'.repeat(12), 'not-an-id']) {
+      await page.goto(web(`/ask?mode=model&project=${other}`));
+      await expect(workLookIn).toHaveValue('named');
+    }
+    await page.goto(web('/ask?mode=model'));
   });
 
   await test.step('Look in a folder, attach a text file, set instructions of your own, choose Ask once, and send', async () => {
