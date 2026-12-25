@@ -27,6 +27,8 @@ const notices: Record<string, string> = {
   marked: 'Saved for review and marked in the text. Nobody has confirmed it yet.',
   sample:
     'This is a made-up sample conversation. One suggestion is already marked: open its label and confirm it. Then select the open question at the end and mark it yourself.',
+  'sample-replaced':
+    'This is a made-up sample conversation. One suggestion is already marked: open its label and confirm it. Then read on: a later message changes the day. Mark that decision too, and say that it replaces the first.',
   rejected: 'Rejected. The reason was recorded and the record is kept for history.',
   status: 'Stage updated.',
   'evidence-added': 'Passage added as evidence. The change is in the record’s history.',

@@ -252,9 +252,8 @@ export async function createSampleAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  // The notice "sample" speaks of the open question at the end, which only the backup's chat has there. The plant sale's
-  // says what is true of it: one suggestion is marked in the text and nobody has confirmed it, or it was here already.
-  redirect(`/sources/${sourceId}/read?notice=${backup ? 'sample' : again ? 'deduplicated' : 'marked'}`);
+  // Each sample's notice says its own next step; a sample brought in before says that it was here already.
+  redirect(`/sources/${sourceId}/read?notice=${backup ? 'sample' : again ? 'deduplicated' : 'sample-replaced'}`);
 }
 
 export async function addRevisionAction(_state: ActionState, fd: FormData): Promise<ActionState> {

@@ -162,9 +162,11 @@ test('the sample offered first is the plant sale: one suggestion, the Saturday d
   const first = await plain.newPage();
   await first.goto(`${clean.webUrl}/`);
   await first.getByRole('button', { name: 'Try a sample conversation' }).click();
-  await expect(first).toHaveURL(/\/read\?notice=marked/);
+  await expect(first).toHaveURL(/\/read\?notice=sample-replaced/);
   const reading = first.url().replace(/\?.*$/, '');
-  await expect(first.getByTestId('notice')).toHaveText('Saved for review and marked in the text. Nobody has confirmed it yet.');
+  await expect(first.getByTestId('notice')).toHaveText(
+    'This is a made-up sample conversation. One suggestion is already marked: open its label and confirm it. Then read on: a later message changes the day. Mark that decision too, and say that it replaces the first.',
+  );
   await plain.close();
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });

@@ -97,7 +97,7 @@ A local install listens on the owner's computer. A phone can reach it only if th
 - It is written in the format POII's own conversation import produces (`docs/conversation-import.md`), so POII shows it as a chat, one message after another, with the speaker's name.
 - Copy the file onto the device the participant will use, with the name **`Plant sale chat.md`**, in an easy place (Downloads on a computer; "Files" or "Downloads" on a phone). POII uses the file name as the title of an uploaded file, so this is the title you look for in task 2. Do not tell the participant the name beforehand.
 - Back-up for a phone where the file cannot be reached: copy the file's whole text to the clipboard so that "Paste a chat" works. Use it only if the upload fails, and write it down.
-- POII also has its own built-in sample ("Try a sample conversation", about a backup time). It does not count as bringing in the conversation. See task 1.
+- POII also has its own built-in samples: "Try a sample conversation" opens nearly the same plant-sale chat, titled as a sample, and "Another sample: choosing a backup time" opens the other. Neither counts as bringing in the conversation. See task 1.
 
 ### Optional: make "browsing folders" real
 
@@ -164,7 +164,7 @@ If they ask how to do something: "What would you try if I weren't here?" Write i
 
 **Notes.**
 - "Open an export" is for the export files from ChatGPT or Claude, which this file is not. Its page says which files it takes. If they choose `Plant sale chat.md` there anyway, it says the file is not a ChatGPT or Claude export, with the link "Bring in a conversation or document" to "Add a source". If they follow the link and save the file there, the task is a Pass; count the visit as a dead end. If they cannot go on, that is a stuck moment; note it and say nothing.
-- If they press **Try a sample conversation**, that brings in the built-in backup-time sample, titled "Sample: choosing a backup time". That is not the task. When they say they are done, say once: "That is a sample the program makes. The one I meant is the file called Plant sale chat." Write it down as a help moment and let the clock run. Task 1 is then **Help**, not Pass.
+- If they press **Try a sample conversation**, that brings in POII's own copy of the plant-sale chat, with one suggestion already marked (its title begins "Sample:", as the backup-time sample's does). That is not the task, although the words are nearly the same. When they say they are done, say once: "That is a sample the program makes. The one I meant is the file called Plant sale chat." Write it down as a help moment and let the clock run. Task 1 is then **Help**, not Pass.
 - If they type their own title, that is fine; use theirs in the later tasks.
 - If they choose the file but never press "Save source", nothing is saved. Note it.
 
