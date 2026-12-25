@@ -282,7 +282,7 @@ test('saving chats: connect Claude Code → the token shown once → its chats �
     const gaps = chat.getByTestId('capture-gaps');
     await expect(gaps.locator('[data-code="prompt_without_answer"]')).toHaveText('1 prompt without an answer');
     await expect(gaps.locator('[data-code="alone"]')).toHaveText('Not saved: an answer without its prompt (1)');
-    await expect(chat.getByTestId('capture-chat-summary')).toHaveText(/^\d+ messages saved, the last at \d{4}-\d\d-\d\d \d\d:\d\d UTC\.$/);
+    await expect(chat.getByTestId('capture-chat-summary')).toHaveText(/^\d+ messages saved, the last at \d{1,2} [A-Z][a-z]{2} \d{4}, \d\d:\d\d UTC\.$/);
     chatSource = (await chat.getByRole('link').first().getAttribute('href'))!;
     expect(chatSource).toMatch(/^\/sources\/[0-9a-f-]{36}\/read$/);
   });
