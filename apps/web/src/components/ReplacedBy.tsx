@@ -9,8 +9,7 @@ export function ReplacedBy({ replacement: r, plain = false }: { replacement: Rep
   return (
     <span data-testid="replaced-by">
       “{title(r.earlier.id, r.earlier.title)}”
-      {r.more ? ` and ${r.more === 1 ? 'one earlier decision' : `${r.more} earlier decisions`}` : ''}
-      {r.more ? ' were' : ' was'} replaced by “{title(r.later.record.id, r.later.record.title)}”
+      {r.before ? ` and ${r.before} were` : ' was'} replaced by “{title(r.later.record.id, r.later.record.title)}”
     </span>
   );
 }

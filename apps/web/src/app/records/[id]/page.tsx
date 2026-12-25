@@ -464,6 +464,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                     <a href={`/records/${s.id}`}>{s.title}</a> <ReviewBadge state={s.reviewState} />
                   </li>
                 ))}
+                {record.supersededByMore ? <li className="hint">Between the last two, more records that are not listed here.</li> : null}
               </ol>
             ) : (
               'nothing yet'

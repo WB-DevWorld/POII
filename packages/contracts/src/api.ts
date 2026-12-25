@@ -636,6 +636,8 @@ export const RecordDetail = RecordSummary.extend({
   versions: z.array(RecordVersionView),
   /** The chain of confirmed successors, nearest first. Empty when the record is current or unconfirmed. */
   supersededBy: z.array(z.object({ id: Id, title: z.string(), reviewState: ReviewState })),
+  /** True when the chain is longer than `supersededBy`: it then holds the nearest ones and, last, the end of the chain. */
+  supersededByMore: z.boolean().optional(),
   supersedes: z.object({ id: Id, title: z.string(), reviewState: ReviewState }).nullable(),
 });
 export type RecordDetail = z.infer<typeof RecordDetail>;
@@ -688,6 +690,8 @@ export const CurrentDecision = z.object({
   approval: ApprovalView,
   /** Records this decision replaced, oldest last. */
   replaced: z.array(z.object({ id: Id, title: z.string(), approvedAt: IsoTime.nullable() })),
+  /** True when it replaced more records than `replaced` names (the nearest 20); each named record's own page goes on. */
+  replacedMore: z.boolean().optional(),
   primaryEvidence: EvidenceView.nullable(),
   staleness: z.object({
     lastObservedAt: IsoTime.nullable(),
@@ -708,7 +712,7 @@ export type CurrentDecision = z.infer<typeof CurrentDecision>;
  * (`primaryEvidence`, with the source's title, the lines and the anchor state; `available: false` when the source was
  * deleted) and whether it was seen in practice lately (`staleness`).
  */
-export const RecordCurrentFacts = CurrentDecision.pick({ approval: true, replaced: true, primaryEvidence: true, staleness: true });
+export const RecordCurrentFacts = CurrentDecision.pick({ approval: true, replaced: true, replacedMore: true, primaryEvidence: true, staleness: true });
 export type RecordCurrentFacts = z.infer<typeof RecordCurrentFacts>;
 /**
  * A row of `GET /v1/records`. `current` is there only when the list was asked for with `current=true`.

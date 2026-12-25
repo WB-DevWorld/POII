@@ -50,6 +50,7 @@ export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFa
               </li>
             ))}
           </ol>
+          {facts.replacedMore ? <p className="hint">And older ones: the last record named here leads on to them.</p> : null}
         </div>
       ) : (
         <p className="hint">Replaced no earlier record.</p>
