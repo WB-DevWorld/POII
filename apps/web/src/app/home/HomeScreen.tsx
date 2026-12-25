@@ -32,8 +32,8 @@ import s from './home.module.css';
 // otherwise; the message box, with "Look in" and how POII answers, for people who may ask; "Where you stopped"; "Since
 // your last visit", whose first row is what waits for review (owner decision 23); then, quieter and one line each
 // (owner decision 22), bringing something in, the organising suggestions that wait (OrganisingWaiting), what is decided
-// now, the sample, the way to folders and the status line. While nothing is in POII yet, bringing something in is the
-// page's main action and comes first, in full. Everything Start did is here (ADR-0023 §5, "no fold loses a function"):
+// now, the sample, the way to folders and the status line. While nothing is in POII yet, the two first steps, bringing
+// a conversation in (the page's main action) and trying a sample, come first, before the message box. Everything Start did is here (ADR-0023 §5, "no fold loses a function"):
 // the PR that made this page lists each function and where it went.
 //
 // Every list row leads with the title or the words, then where and when, then its kind or state as a plain-word tag
@@ -195,25 +195,36 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
 
   const actions = empty ? (
     <div className={s.actions}>
-      <section className={s.bring} aria-labelledby="way-bring" data-testid="start-bring">
-        <h2 id="way-bring">Bring in a conversation or document</h2>
-        <ul className={s.links}>
-          <li>
-            <a className={bringFirst ? 'button' : 'button secondary'} href="/sources/new#src-content">Paste a chat</a>
-          </li>
-          <li>
-            <a className="button secondary" href="/sources/new#src-file">Upload a file</a>
-          </li>
-          <li>
-            <a className="button secondary" href="/imports">Open an export</a>
-          </li>
-        </ul>
-        <p className={s.hint}>
-          Paste a chat, or upload a text or Markdown file. &ldquo;Open an export&rdquo; takes the data export from ChatGPT or Claude: the
-          ZIP file, or the conversations.json inside it (a newer ChatGPT export splits that into conversations-000.json,
-          conversations-001.json and so on). The original is kept exactly as it was.
-        </p>
-      </section>
+      {/* The two first steps, side by side, and on a phone one under the other, both on the first screen. */}
+      <div className={s.ways}>
+        <section className={s.way} aria-labelledby="way-bring" data-testid="start-bring">
+          <h2 id="way-bring">Bring in a conversation</h2>
+          <p className={s.hint}>Paste a chat, or upload a text or Markdown file.</p>
+          <ul className={s.links}>
+            <li>
+              <a className="button" href="/sources/new#src-content">Paste a chat</a>
+            </li>
+            <li>
+              <a className="button secondary" href="/sources/new#src-file">Upload a file</a>
+            </li>
+            <li>
+              <a className="button secondary" href="/imports">Open an export</a>
+            </li>
+          </ul>
+        </section>
+        <section className={s.way} aria-labelledby="way-sample" data-testid="start-try">
+          <h2 id="way-sample">Try a sample first</h2>
+          <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" testId="start-sample">
+            <p className={s.hint}>Not ready with your own? Try it on a short, made-up conversation first. The originals never change.</p>
+            <SubmitButton className="secondary">Try a sample conversation</SubmitButton>
+          </ActionForm>
+        </section>
+      </div>
+      <p className={`${s.hint} ${s.waysHint}`}>
+        &ldquo;Open an export&rdquo; takes the data export from ChatGPT or Claude: the ZIP file, or the conversations.json inside it
+        (a newer ChatGPT export splits that into conversations-000.json, conversations-001.json and so on). The original is kept
+        exactly as it was.
+      </p>
       <OrganisingWaiting waiting={home.ok ? home.data.suggestionsWaiting : 0} />
     </div>
   ) : (
@@ -244,6 +255,11 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
         <h1 className={s.title} data-testid="home-purpose">{HOME_DESCRIPTION}</h1>
         <PageNotice notice={sp.notice} />
       </div>
+
+      {/* Bringing in and what waits: over the message box while nothing is in POII yet (there is nothing to ask about, and
+          the two first steps are the page's main ones), and otherwise under the two lists, so that on a phone "Where you
+          stopped" is on the first screen (the New look). */}
+      {empty ? actions : null}
 
       {canPropose ? (
         <section className={s.box} aria-labelledby="way-ask" data-testid="start-ask-poii">
@@ -312,9 +328,6 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
         </section>
       ) : null}
 
-      {/* Bringing in and what waits: first while nothing is in POII yet (bringing in is then the main action), and
-          otherwise under the two lists, so that on a phone "Where you stopped" is on the first screen (the New look). */}
-      {empty ? actions : null}
       <div className={s.lists}>
         {empty ? (
           <section className={s.list} aria-labelledby="way-first" data-testid="start-first">
@@ -325,10 +338,6 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
               <li>Select the sentence where something was decided, and mark it as a decision.</li>
               <li>Confirm it. It now counts as decided, with your name and the time.</li>
             </ol>
-            <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" testId="start-sample">
-              <p className={s.hint}>Not ready with your own? Try it on a short, made-up conversation first. The originals never change.</p>
-              <SubmitButton className="secondary">Try a sample conversation</SubmitButton>
-            </ActionForm>
           </section>
         ) : (
           // What the person opened, their chats, records and exports, newest first (HomeLists, lib/home-lists).

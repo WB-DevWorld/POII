@@ -1,5 +1,6 @@
 import type { APIRequestContext } from '@playwright/test';
 import { startCleanInstall, type CleanInstall } from './clean-install';
+import { expectNoSeriousAxeFindings, expectSoundLayout } from './screens';
 import { expect, test } from './security-guard';
 
 // Home (ADR-0023 §4; Start until then), the current picture and the record's story (ADR-0015 §3), against the real
@@ -43,6 +44,44 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   // With nothing in POII yet, bringing something in is the page's one main action.
   await expect(page.getByTestId('start-bring').getByRole('link', { name: 'Paste a chat' })).toHaveClass('button');
   await expect(page.getByTestId('start-ask-form').getByRole('button', { name: 'Send', exact: true })).toHaveClass(/secondary/);
+
+  // The two first steps: side by side on a computer; on a phone under each other, both above the docked message box, its
+  // controls saying their whole words.
+  const bring = page.getByTestId('start-bring');
+  const sample = page.getByTestId('start-try');
+  await expect(bring.getByRole('heading', { level: 2 })).toHaveText('Bring in a conversation');
+  await expect(bring.getByRole('link')).toHaveText(['Paste a chat', 'Upload a file', 'Open an export']);
+  await expect(sample.getByRole('heading', { level: 2 })).toHaveText('Try a sample first');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [bringWide, sampleWide] = [(await bring.boundingBox())!, (await sample.boundingBox())!];
+  expect(sampleWide.y, 'side by side on a computer').toBe(bringWide.y);
+  expect(sampleWide.x).toBeGreaterThanOrEqual(bringWide.x + bringWide.width);
+  expect(sampleWide.y + sampleWide.height, 'on the first screen of a computer').toBeLessThanOrEqual(900);
+  await expectSoundLayout(page, 'Home with nothing in POII, on a computer');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = page.getByTestId('start-ask-poii');
+  await expect(box).toHaveCSS('position', 'fixed');
+  const chipsTop = (await page.getByTestId('ask-chips').boundingBox())!.y;
+  for (const [name, control] of [
+    ['Open an export', bring.getByRole('link', { name: 'Open an export' })],
+    ['the sample', sample.getByRole('button', { name: 'Try a sample conversation' })],
+  ] as const) {
+    const at = (await control.boundingBox())!;
+    expect(at.y + at.height, `${name} is above the docked box on the first screen of a phone`).toBeLessThanOrEqual(chipsTop);
+  }
+  expect(await page.getByTestId('ask-menu-button').locator('[data-how="without_ai"] > span').evaluate(el => el.scrollWidth - el.clientWidth), 'its words are not cut').toBeLessThanOrEqual(0);
+  expect(
+    await page.getByTestId('home-look-in').evaluate((el: HTMLSelectElement) => {
+      const style = getComputedStyle(el);
+      const pen = document.createElement('canvas').getContext('2d')!;
+      pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText(el.selectedOptions[0]!.text).width;
+    }),
+    '"All of my workspace" is not cut',
+  ).toBeGreaterThanOrEqual(-0.5);
+  await expectSoundLayout(page, 'Home with nothing in POII, on a phone');
+  await expectNoSeriousAxeFindings(page, 'Home with nothing in POII, on a phone');
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await page.getByRole('button', { name: 'Try a sample conversation' }).click();
   await expect(page).toHaveURL(/\/read\?notice=sample/);
