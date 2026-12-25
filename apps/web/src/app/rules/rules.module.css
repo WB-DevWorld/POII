@@ -13,28 +13,9 @@
   margin-bottom: var(--space-2);
 }
 
-/* The three boxes of this page have a card's edge and room (globals.css .card), without its containment. */
-.empty,
-.rule,
-.create {
-  min-width: 0;
-  padding: var(--space-5) 1.75rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  box-shadow: var(--shadow-card);
-}
-
-p.empty.empty {
-  max-width: none;
-}
-
-@media (width < 43.75em) {
-  .empty,
-  .rule,
-  .create {
-    padding: 1.125rem var(--space-4) var(--space-4);
-  }
+.lede {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
 }
 
 .empty {
@@ -57,6 +38,12 @@ p.empty.empty {
 }
 
 .rule {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  background: var(--surface);
   scroll-margin-top: var(--space-4);
 }
 
@@ -71,12 +58,11 @@ p.empty.empty {
   gap: var(--space-1) var(--space-3);
 }
 
-/* A rule's name heads its card as a card's title: the body's family, 17 px, 600 (ADR-0023 §3 "h3"), and so does the form's. */
-.ruleName,
-.createTitle {
+/* A rule's name heads its card as a sub-heading: the body's family, 15 px, 600 (ADR-0023 §3 "h3"). */
+.ruleName {
   margin: 0;
   font-family: var(--font-sans);
-  font-size: var(--text-card);
+  font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: 0;
@@ -164,7 +150,13 @@ p.empty.empty {
 }
 
 .create {
-  margin-top: var(--space-5);
+  min-width: 0;
+  margin-top: var(--space-6);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  background: var(--surface);
 }
 
 /* A phone with the browser's text size raised (under 20em, globals.css section 8; WCAG 1.4.4): the form's sides keep
@@ -177,7 +169,7 @@ p.empty.empty {
 }
 
 .createTitle {
-  margin-bottom: var(--space-3);
+  margin: 0 0 var(--space-2);
 }
 
 .form {
