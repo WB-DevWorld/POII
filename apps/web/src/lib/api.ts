@@ -180,7 +180,7 @@ export async function apiRaw(path: string, init: JsonInit = {}): Promise<Respons
 }
 
 /** A readable problem: the API's error code and message, or a connection failure. */
-export type Problem = { code: string; message: string; status?: number; requestId?: string; issues?: string[]; plain?: string };
+export type Problem = { code: string; message: string; status?: number; requestId?: string; issues?: string[]; plain?: string; link?: { href: string; text: string } };
 
 export function toProblem(error: unknown): Problem {
   if (error instanceof ApiError && error.status === 401) {

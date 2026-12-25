@@ -37,6 +37,11 @@ export function ProblemNotice({ problem, title, id, focusable }: { problem: Prob
           {words.next}
         </p>
       ) : null}
+      {problem.link ? (
+        <p className={s.next}>
+          <a href={problem.link.href}>{problem.link.text}</a>
+        </p>
+      ) : null}
       <TechnicalDetails
         testId="problem-details"
         rows={[
