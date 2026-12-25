@@ -67,6 +67,7 @@ export class RecordsService {
       const fromChat = input.fromChatId ? await ownChatProposal(tx, ctx, input.fromChatId, input) : null;
       const attribution = await this.resolveAttribution(tx, ctx, fromChat?.attribution ?? {
         statedByActorId: input.statedByActorId ?? null, statedRole: input.statedRole, statementMode: input.statementMode,
+        statedName: input.statedName ?? null,
       }, true);
       const times = mergeTimes(DEFAULT_TIMES, input, true);
       // A replacement may keep the sources its predecessor's competing values name (the supersede form starts from them).
@@ -98,11 +99,14 @@ export class RecordsService {
     return loadDetail(this.db.orm, ctx.workspace.id, id);
   }
 
-  /** Attribution is not approval: validates who said it, in what role, and how it reached POII. */
+  /**
+   * Attribution is not approval: validates who said it, in what role, and how it reached POII. `statedName` is the name
+   * as the source writes it: kept as text beside the rest, it never chooses an actor or a role, and nothing here fills it.
+   */
   private async resolveAttribution(
     exec: Exec,
     ctx: RequestContext,
-    wanted: { statedByActorId: string | null; statedRole: StatedRole; statementMode: StatementMode },
+    wanted: { statedByActorId: string | null; statedRole: StatedRole; statementMode: StatementMode; statedName: string | null },
     statementModeChanged: boolean,
   ) {
     // ADR-0015 §13: an assistant acting through the connector states only its own candidates: stated by itself, in role
@@ -110,6 +114,9 @@ export class RecordsService {
     const assistantActing = ctx.actor.kind === 'ai_assistant';
     if (assistantActing && (wanted.statedByActorId !== ctx.actor.id || wanted.statedRole !== 'assistant')) {
       throw badRequest('attribution_mismatch', 'An assistant acting through the connector can only state its own candidates, in role assistant');
+    }
+    if (assistantActing && wanted.statedName !== null) {
+      throw badRequest('attribution_mismatch', 'An assistant acting through the connector states its own candidates; they carry no name written in the source');
     }
     // AI output only: the AI-execution path (the system actor) and an assistant acting through the connector.
     if (wanted.statementMode === 'ai_extracted' && statementModeChanged && ctx.actor.kind !== 'system' && !assistantActing) {
@@ -138,7 +145,7 @@ export class RecordsService {
         throw badRequest('attribution_mismatch', 'An ai_assistant actor can only be stated in role assistant');
       }
     }
-    return { statedByActorId, statedRole: wanted.statedRole, statementMode: wanted.statementMode };
+    return { statedByActorId, statedRole: wanted.statedRole, statementMode: wanted.statementMode, statedName: wanted.statedName };
   }
 
   /**
@@ -292,7 +299,7 @@ export class RecordsService {
       const changed = <K extends keyof RecordRow>(key: K, value: RecordRow[K] | undefined) => value !== undefined && value !== row[key];
       const contentChanged = changed('title', input.title) || changed('body', input.body) || changed('kind', input.kind)
         || changed('statedByActorId', input.statedByActorId) || changed('statedRole', input.statedRole)
-        || changed('statementMode', input.statementMode);
+        || changed('statementMode', input.statementMode) || changed('statedName', input.statedName);
       if (row.reviewState === 'confirmed') {
         requireCapability(ctx.actor, 'confirm');
         if (contentChanged) {
@@ -304,13 +311,16 @@ export class RecordsService {
       if (changed('body', input.body)) patch.body = input.body!;
       if (changed('kind', input.kind)) patch.kind = input.kind!;
       if (changed('statedByActorId', input.statedByActorId) || changed('statedRole', input.statedRole) || changed('statementMode', input.statementMode)) {
-        const attribution = await this.resolveAttribution(tx, ctx, {
+        const { statedName: _kept, ...attribution } = await this.resolveAttribution(tx, ctx, {
           statedByActorId: input.statedByActorId !== undefined ? input.statedByActorId : row.statedByActorId,
           statedRole: input.statedRole ?? row.statedRole,
           statementMode: input.statementMode ?? row.statementMode,
+          statedName: row.statedName,
         }, changed('statementMode', input.statementMode));
         Object.assign(patch, attribution);
       }
+      // The written name stands apart: it changes no actor, role or mode, and they do not change it.
+      if (changed('statedName', input.statedName)) patch.statedName = input.statedName!;
       const statusOnly = !Object.keys(patch).length;
       if (changed('lifecycleStatus', input.lifecycleStatus)) patch.lifecycleStatus = input.lifecycleStatus!;
       const before = timesOf(row);

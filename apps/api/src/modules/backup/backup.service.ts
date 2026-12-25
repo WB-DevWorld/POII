@@ -85,6 +85,8 @@ const ArrivalB = z.object({
 });
 const RecordB = z.object({
   id: Id, workspaceId: Id, kind: RecordKind, title: z.string(), body: z.string(), reviewState: ReviewState, lifecycleStatus: LifecycleStatus,
+  // Optional: a document made before the written name existed (migration 0030) has none.
+  statedName: z.string().nullable().default(null),
   statedByActorId: Id.nullable(), statedRole: StatedRole, statementMode: StatementMode, recordedAt: ts, effectiveAt: tsN,
   effectiveAtStatus: TimeStatus, observedAt: tsN, observedAtStatus: TimeStatus, timeConflicts: z.array(json).nullable(),
   supersedesRecordId: Id.nullable(), rejectedAt: tsN, rejectionReason: z.string().nullable(), aiAllowed: z.boolean(),

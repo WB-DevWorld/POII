@@ -50,7 +50,8 @@ const ROUTES: Record<string, Route> = {
     const view = await s.records.create(ctx, {
       ...input,
       // The assistant's own statement, drafted by AI; never a replacement of another record (no tool offers that).
-      statedByActorId: ctx.actor.id, statedRole: 'assistant', statementMode: 'ai_extracted', supersedesRecordId: undefined,
+      statedByActorId: ctx.actor.id, statedRole: 'assistant', statementMode: 'ai_extracted', statedName: undefined,
+      supersedesRecordId: undefined,
     }, 'create', true);
     return { status: 201, body: view };
   },

@@ -135,7 +135,7 @@ async function writeSource(
       await tx.insert(record).values({
         id: r.id, workspaceId: ids.workspaceId, kind: r.kind, title: r.title, body: r.body, reviewState: r.reviewState,
         statedRole: r.statedRole, statedByActorId: r.statedRole === 'assistant' ? ids.actors[s.kind === 'import' && s.origin.provider === 'claude' ? 'claude' : 'chatgpt'] : null,
-        statementMode: 'quoted', aiAllowed: s.aiAllowed, createdByActorId: ids.ownerId,
+        statedName: r.statedName, statementMode: 'quoted', aiAllowed: s.aiAllowed, createdByActorId: ids.ownerId,
         ...(r.reviewState === 'rejected' ? { rejectedAt: new Date(), rejectionReason: 'Not what was agreed.' } : {}),
       });
       await tx.insert(recordEvidence).values({

@@ -1,6 +1,7 @@
 // What the Reader says about a passage a link points to (`?start=<a>&end=<b>`, ADR-0023 §5). Where it is in the text and on
 // which page is worked out in packages/contracts/src/reader/passage.ts, which the API and this app share. Pure, no React.
-import type { PassagePlace } from '@poii/contracts/reader';
+import type { ReadingPageView } from '@poii/contracts';
+import { STATED_NAME_MAX, type PassagePlace } from '@poii/contracts/reader';
 
 export { passageRequest, placePassage, type PassagePiece, type PassagePlace, type PassageRequest } from '@poii/contracts/reader';
 
@@ -42,4 +43,26 @@ export function passageWhere(place: PlacedPassage): string {
   if (!place.messages.length) return '';
   const [from, to] = [place.messages[0], place.messages[place.messages.length - 1]];
   return from === to ? `in message ${from}` : `in messages ${from} to ${to}`;
+}
+
+/** What the written name of a marked passage is read from: parts of `ReadingPageView`. */
+export type WrittenNameView = {
+  source: { kind: ReadingPageView['source']['kind']; origin: Record<string, unknown> };
+  format: ReadingPageView['format'];
+  opened: { message: NonNullable<ReadingPageView['opened']>['message'] } | null;
+};
+
+/**
+ * The name of who wrote the marked passage, exactly as the source writes it, to offer as a record's `statedName`; null
+ * when the source gives none. Only a passage inside one message has one, and only where the text itself names the
+ * speaker: in a chat POII laid out (an import, a saved chat, a hooked session, an Ask POII chat) the line above a message
+ * is POII's own wording ("Account user (ChatGPT export)"), not a name written in the source. A name too long to keep is
+ * not cut: there is none to offer. It says nothing of who that person is, and chooses no "Who said it".
+ */
+export function writtenSpeakerName(view: WrittenNameView): string | null {
+  const message = view.opened?.message;
+  if (!message?.whole || view.format !== 'conversation_import') return null;
+  if (view.source.kind === 'chat' || typeof view.source.origin.importedFrom === 'string') return null;
+  const name = message.speaker;
+  return name.trim() && name.length <= STATED_NAME_MAX && !/[\p{Cc}\u2028\u2029]/u.test(name) ? name : null;
 }

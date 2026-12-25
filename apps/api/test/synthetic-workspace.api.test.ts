@@ -36,6 +36,7 @@ describe('synthetic workspace and search speed, tiny', { skip: skipIntegration }
     assert.equal(await count('SELECT count(*) AS n FROM source_passage'), filled.passages);
     assert.equal(await count('SELECT count(*) AS n FROM record'), filled.records);
     assert.equal(await count('SELECT count(*) AS n FROM record_evidence'), filled.records);
+    assert.ok(await count('SELECT count(*) AS n FROM record WHERE stated_name IS NOT NULL') > 0, 'some carry a name as written in the source');
     assert.equal(await count('SELECT count(*) AS n FROM source_arrival'), filled.revisions);
     assert.equal(await count('SELECT count(*) AS n FROM source WHERE NOT ai_allowed'), filled.neverSend);
     // Every revision is indexed as at creation: its normalised hash and its passages are there.
