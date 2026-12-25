@@ -25,7 +25,7 @@ export function TurnOnForm() {
           <h2 id="second-step-first" tabIndex={-1}>1. Add POII to your authenticator app</h2>
           <p>In the app, add an account by typing its key, and choose &quot;time-based&quot; if it asks.</p>
           <label htmlFor="second-step-key">Key</label>
-          <input id="second-step-key" readOnly className="mono" value={keyOf(setup.uri) ?? ''} data-testid="second-step-key" />
+          <textarea id="second-step-key" readOnly className="raw" rows={2} value={keyOf(setup.uri) ?? ''} data-testid="second-step-key" />
           <p><a href={setup.uri} data-testid="second-step-link">Open it in the app on this device</a></p>
           <h2>2. Keep your recovery codes</h2>
           <label htmlFor="second-step-recovery">Recovery codes</label>
