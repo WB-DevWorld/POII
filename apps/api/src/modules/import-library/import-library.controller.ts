@@ -4,6 +4,7 @@ import {
   type ImportBatchView, type ImportItemList, type ImportItemPreview, type ImportReviewView,
 } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
+import { LongDatabaseWork } from '../../common/long-database-work.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
@@ -37,6 +38,7 @@ export class ImportLibraryController {
   }
 
   @Delete(':id')
+  @LongDatabaseWork()
   @HttpCode(204)
   async remove(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<void> {
     requireCapability(ctx.actor, 'propose');
@@ -64,6 +66,7 @@ export class ImportLibraryController {
 
   /** ADR-0015 §5: export projects become POII projects; their imported items are filed there by rule. */
   @Post(':id/projects')
+  @LongDatabaseWork()
   @HttpCode(200)
   acceptProjects(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<AcceptExportProjectsResponse> {
     requireCapability(ctx.actor, 'confirm');

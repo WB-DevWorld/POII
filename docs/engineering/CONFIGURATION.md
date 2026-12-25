@@ -103,6 +103,20 @@ Off by default: while off, its routes answer 404 ([ADR-0026](../adr/0026-capture
 | `POII_JOBS_POLL_MS` | 1000 | No | How often jobs are looked for |
 | `POII_SEARCH_RANK_LIMIT` | 5000 | Yes | Passages ranked for one search ([why](../runbooks/search-speed.md)) |
 
+### Database time limits
+
+How long PostgreSQL lets the work of one request run, in milliseconds. 0 turns a limit off. Over a limit, the request answers `503 database_timeout` ([API](../api.md)).
+
+| Setting | Default | On the server | Limits |
+| --- | --- | --- | --- |
+| `POII_DB_STATEMENT_TIMEOUT_MS` | 30000 | No | One statement |
+| `POII_DB_LOCK_TIMEOUT_MS` | 25000 | No | One wait for a lock |
+| `POII_DB_IDLE_TRANSACTION_TIMEOUT_MS` | 60000 | No | A transaction left open with nothing running |
+
+- **No limit:** background jobs, migrations, the backup runner, the drill and the other command-line tools. The same holds for a few routes that rightly take long: new sources and revisions, deleting a source, conversation import, whole backup and restore, exports, and applying a rule (`@LongDatabaseWork()` in the controllers).
+- **Two pools:** long work has its own connections, up to 10, beside the 10 for requests. PostgreSQL must allow 20 for the API.
+- **In the address:** a limit set in `DATABASE_URL` (`?statement_timeout=…`, or in its `options`) or in `PGOPTIONS` wins over these. It then applies to everything that uses that address, jobs too.
+
 ### Reading files that are not text
 
 No format is connected on `main` yet, so these have no effect today. Defaults are in `apps/api/src/file-reading/limits.ts`. None is passed on the server.

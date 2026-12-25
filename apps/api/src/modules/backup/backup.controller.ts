@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Res, StreamableFile } from '@nestjs/common';
 import { RestoreRequest, type BackupDocument, type BackupView, type JobView, type RestoreResponse } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
+import { LongDatabaseWork } from '../../common/long-database-work.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
@@ -16,6 +17,7 @@ export class BackupController {
 
   /** poii.backup v1, built in memory and returned in the reply (kept for compatibility; prefer POST /v1/backups). */
   @Post('backup')
+  @LongDatabaseWork()
   @HttpCode(200)
   backup(@Ctx() ctx: RequestContext): Promise<BackupDocument> {
     requireCapability(ctx.actor, 'backup');
@@ -63,6 +65,7 @@ export class BackupController {
    * any size, restored by the `backup.restore` job (202).
    */
   @Post('restore')
+  @LongDatabaseWork()
   @HttpCode(200)
   async restore(@Ctx() ctx: RequestContext, @Body() body: unknown, @Res({ passthrough: true }) res: PoiiResponse): Promise<RestoreResponse | JobView> {
     requireCapability(ctx.actor, 'restore');

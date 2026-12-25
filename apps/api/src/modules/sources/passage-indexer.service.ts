@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional, type OnApplicationShutdown } from '@nestj
 import { backgroundFailed } from '../../common/background-failure.js';
 import { DB } from '../../common/tokens.js';
 import type { Db } from '../../db/client.js';
+import { longDatabaseWork } from '../../db/long-work.js';
 import { ErrorReporter } from '../../error-tracking/reporter.js';
 import { backfillPassages, type BackfillResult } from './passages.js';
 
@@ -36,7 +37,7 @@ export class PassageIndexer implements OnApplicationShutdown {
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
     const startedAt = Date.now();
-    this.running = backfillPassages(this.db.orm, { shouldStop: () => this.stopping, log })
+    this.running = longDatabaseWork(() => backfillPassages(this.db.orm, { shouldStop: () => this.stopping, log }))
       .then(result => {
         this.failures = 0;
         if (result.revisions || result.failed || result.stopped) {

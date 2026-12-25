@@ -9,6 +9,7 @@ import { LocalOwnerIdentity } from './adapters/local-owner.identity.js';
 import { OffAiExecution } from './adapters/off.ai-execution.js';
 import { ContextInterceptor } from './common/context.interceptor.js';
 import { ApiExceptionFilter } from './common/exception.filter.js';
+import { useBodyLimits } from './common/body-limits.js';
 import { requestIdMiddleware } from './common/request-id.middleware.js';
 import { AI_EXECUTION_PORT, DB, IDENTITY_PORT, SETTINGS, STORAGE_PORT } from './common/tokens.js';
 import { BackupController } from './modules/backup/backup.controller.js';
@@ -126,7 +127,10 @@ import { ChatsService } from './modules/chats/chats.service.js';
 
 export { DB, SETTINGS };
 
-/** Largest accepted JSON body: a 20 MB source plus envelope, or a restore document with base64 originals. */
+/**
+ * Largest accepted JSON body, on the routes that need it (common/body-limits.ts): a 20 MB source plus envelope, or a
+ * restore document with base64 originals. Every other route reads SMALL_BODY_LIMIT.
+ */
 export const JSON_BODY_LIMIT = '100mb';
 /** ADR-0017: the largest upload part (POII_UPLOAD_CHUNK_BYTES allows up to 32 MiB). */
 export const UPLOAD_PART_BODY_LIMIT = '33mb';
@@ -145,7 +149,7 @@ export function createPorts(settings: Settings, db: Db): Ports {
   };
 }
 
-export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl), ports: Ports = createPorts(settings, db)) {
+export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl, undefined, settings.dbLimits), ports: Ports = createPorts(settings, db)) {
   const connector = settings.connector !== null; // ADR-0015 §13
   const capture = settings.capture !== null; // ADR-0026
   @Module({
@@ -227,13 +231,16 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
 /**
  * HTTP-level setup that must run before the app initializes (call before listen/init), on an app created with
  * `{ bodyParser: false }`. Order matters: Better Auth's handler (local-signin) is mounted at /v1/auth first so it
- * reads the raw request body itself; Nest's JSON and urlencoded parsers come after it.
+ * reads the raw request body itself; Nest's JSON and urlencoded parsers come after it. useBodyLimits comes before both
+ * and leaves Better Auth's paths alone.
  */
 export function configureHttpApp(app: INestApplication, ports: Ports): void {
   const http = app as NestExpressApplication;
   // ADR-0015 §8: counts and times every request for GET /metrics, so it goes first; only while POII_METRICS_TOKEN is set.
   const metrics = app.get(ApiMetrics);
   if (metrics.enabled) http.use(metrics.middleware());
+  // Every route but the few that carry a whole text, export, backup or file part reads a small body only.
+  useBodyLimits(http, ports.identity, signInAdapter(ports) ? AUTH_BASE_PATH : null);
   // #14 auth and tokens
   const signin = signInAdapter(ports);
   if (signin) http.use(AUTH_BASE_PATH, ...signin.httpHandlers());

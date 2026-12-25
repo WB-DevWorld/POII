@@ -2,6 +2,7 @@
 import { Body, Controller, Get, Inject, Param, Post, Res } from '@nestjs/common';
 import { AgentInstructionsRequest, type AgentInstructionsResponse } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
+import { LongDatabaseWork } from '../../common/long-database-work.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
@@ -13,6 +14,7 @@ export class AgentInstructionsController {
 
   /** 201. Same capability as context packs: `read`. */
   @Post('agent-instructions')
+  @LongDatabaseWork()
   create(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<AgentInstructionsResponse> {
     requireCapability(ctx.actor, 'read');
     parse(AgentInstructionsRequest, body);

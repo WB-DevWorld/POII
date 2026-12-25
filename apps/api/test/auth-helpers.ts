@@ -24,7 +24,7 @@ export async function startApiWith(databaseUrl: string, env: Record<string, stri
   const settings = config({
     DATABASE_URL: databaseUrl, GIT_SHA: 'test', PORT: '0', POII_STORAGE_LOCAL_DIR: storageDir, WEB_BASE_URL: WEB_ORIGIN, ...env,
   });
-  const db = createDb(databaseUrl, 4);
+  const db = createDb(databaseUrl, 4, settings.dbLimits);
   const { module, ports } = createApp(settings, db);
   const app = await NestFactory.create(module, { logger: false, bodyParser: false });
   configureHttpApp(app, ports);

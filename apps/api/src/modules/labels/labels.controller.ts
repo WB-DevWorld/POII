@@ -9,6 +9,7 @@ import {
 } from '@poii/contracts';
 import { aiContextRequested } from '../../ai/disclosure.js';
 import { requireCapability } from '../../authorization/authorization.js';
+import { LongDatabaseWork } from '../../common/long-database-work.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
@@ -114,6 +115,7 @@ export class RulesController {
 
   /** 201. The rule applies at once to every source it matches. */
   @Post()
+  @LongDatabaseWork()
   create(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<RuleRunResponse> {
     requireCapability(ctx.actor, 'manage_organising');
     return this.rules.create(ctx, parse(CreateRuleRequest, body));
@@ -126,12 +128,14 @@ export class RulesController {
   }
 
   @Post(':id/run')
+  @LongDatabaseWork()
   @HttpCode(200)
   run(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<RuleRunResponse> {
     return this.rules.run(ctx, parseId(id));
   }
 
   @Post(':id/undo')
+  @LongDatabaseWork()
   @HttpCode(200)
   undo(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<RuleUndoResponse> {
     return this.rules.undo(ctx, parseId(id));
@@ -139,6 +143,7 @@ export class RulesController {
 
   /** Undoes the rule, then removes it. */
   @Delete(':id')
+  @LongDatabaseWork()
   @HttpCode(204)
   async remove(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<void> {
     await this.rules.remove(ctx, parseId(id));

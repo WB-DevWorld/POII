@@ -13,6 +13,7 @@ import { DB, SETTINGS } from '../common/tokens.js';
 import { newId } from '../common/util.js';
 import type { Settings } from '../config.js';
 import type { Db } from '../db/client.js';
+import { longDatabaseWork } from '../db/long-work.js';
 import { actor, job, workspace } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
 import { ErrorReporter } from '../error-tracking/reporter.js';
@@ -134,11 +135,14 @@ export class JobRunner implements OnModuleDestroy {
   }
 
   /** Claims and runs one due job. False when there was nothing to do. */
-  async runOnce(): Promise<boolean> {
-    const claimed = await this.claim();
-    if (!claimed) return false;
-    await this.execute(claimed);
-    return true;
+  runOnce(): Promise<boolean> {
+    // A job may keep the database busy as long as it needs: the request limits are not for it (db/long-work.ts).
+    return longDatabaseWork(async () => {
+      const claimed = await this.claim();
+      if (!claimed) return false;
+      await this.execute(claimed);
+      return true;
+    });
   }
 
   private async claim(): Promise<JobRow | null> {

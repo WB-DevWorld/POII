@@ -7,6 +7,7 @@ import {
 } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { Ctx, type RequestContext } from '../../common/request-context.js';
+import { LongDatabaseWork } from '../../common/long-database-work.js';
 import { parse } from '../../common/util.js';
 import { ImportsService } from './imports.service.js';
 
@@ -24,6 +25,7 @@ export class ImportsController {
 
   /** Imports exactly the selected conversations; per-conversation outcomes in the body. */
   @Post()
+  @LongDatabaseWork()
   @HttpCode(200)
   importSelected(@Ctx() ctx: RequestContext, @Body() body: unknown): Promise<ConversationImportResponse> {
     requireCapability(ctx.actor, 'propose');
