@@ -16,6 +16,7 @@ import { newLabelGroups, suggestionsApiPath, suggestionsHref } from '@/lib/sugge
 import {
   archiveLabelAction, createLabelAction, mergeLabelAction, moveTopicAction, promoteTagAction, saveLabelAction,
 } from './actions';
+import { Count } from './Count';
 import s from './labels.module.css';
 
 // Topics and tags (ADR-0015 §6): the topic tree with its synonyms, the tags, and the mentions grouped by what they
@@ -142,11 +143,13 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
   return (
     <section className={s.page}>
       <header className={s.head}>
-        <h1>Topics and tags</h1>
-        <p className={s.lede} data-testid="page-purpose">
-          Labels say what your sources, passages and records are about, so that you can find them again by topic, by tag or by who and
-          what they mention.
-        </p>
+        <div className={s.headWords}>
+          <h1>Topics and tags</h1>
+          <p className="lede" data-testid="page-purpose">
+            Labels say what your sources, passages and records are about, so that you can find them again by topic, by tag or by who and
+            what they mention.
+          </p>
+        </div>
         <p className={s.headActions}>
           <a className="button" href="/labels?new=topic#new-topic" data-testid="main-action">
             New topic
@@ -154,6 +157,29 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
           <a className="button secondary" href="/labels/topics.ttl" download data-testid="skos-download">
             Download topics (SKOS)
           </a>
+        </p>
+      </header>
+      <PageNotice notice={sp.notice} />
+      {!allResult.ok ? <ProblemNotice problem={allResult.problem} title="The labels could not be shown." /> : null}
+      {matchResult && !matchResult.ok ? <ProblemNotice problem={matchResult.problem} title="The filter could not be applied." /> : null}
+
+      <div className={s.bar}>
+        <form method="get" action="/labels" className={s.filter} role="search" aria-label="Filter labels">
+          {place.archived ? <input type="hidden" name="archived" value="1" /> : null}
+          <label htmlFor="labels-q" className="visually-hidden">
+            Filter by name or synonym
+          </label>
+          <input id="labels-q" type="search" name="q" defaultValue={place.q ?? ''} placeholder="Name or synonym" maxLength={200} />
+          <button type="submit" className="secondary">
+            Filter
+          </button>
+          {place.q ? (
+            <a className={s.textLink} href={labelsHref({ archived: place.archived })} data-testid="labels-clear">
+              Show all
+            </a>
+          ) : null}
+        </form>
+        <p className={s.ways}>
           <a className={s.textLink} href="/rules">
             Rules that add labels
           </a>
@@ -161,28 +187,9 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
             All suggestions
           </a>
         </p>
-      </header>
-      <PageNotice notice={sp.notice} />
-      {!allResult.ok ? <ProblemNotice problem={allResult.problem} title="The labels could not be shown." /> : null}
-      {matchResult && !matchResult.ok ? <ProblemNotice problem={matchResult.problem} title="The filter could not be applied." /> : null}
-
-      <form method="get" action="/labels" className={s.filter} role="search" aria-label="Filter labels">
-        {place.archived ? <input type="hidden" name="archived" value="1" /> : null}
-        <label htmlFor="labels-q" className="visually-hidden">
-          Filter by name or synonym
-        </label>
-        <input id="labels-q" type="search" name="q" defaultValue={place.q ?? ''} placeholder="Name or synonym" maxLength={200} />
-        <button type="submit" className="secondary">
-          Filter
-        </button>
-        {place.q ? (
-          <a className={s.textLink} href={labelsHref({ archived: place.archived })} data-testid="labels-clear">
-            Show all
-          </a>
-        ) : null}
-      </form>
+      </div>
       {place.q ? (
-        <p className={s.lede} role="status" data-testid="labels-filtered">
+        <p className={s.found} role="status" data-testid="labels-filtered">
           {shown.length ? `${plural(shown.length, 'label matches', 'labels match')} “${place.q}”, by name or synonym.` : `No label matches “${place.q}”.`}
         </p>
       ) : null}
@@ -191,7 +198,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
       {groups.length ? (
         <section id="new-labels" className={`${s.panel} ${s.newLabels}`} aria-labelledby="new-labels-title" data-testid="new-labels">
           <h2 id="new-labels-title" className={s.panelTitle}>
-            New labels suggested by AI · {groups.length}
+            New labels suggested by AI<Count n={groups.length} />
           </h2>
           <p className={s.hint}>
             {canConfirm
@@ -342,7 +349,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Searc
         </div>
       </div>
 
-      <p className={s.hint}>
+      <p className={`${s.hint} ${s.note}`}>
         Topics form one shared tree with synonyms; tags are quick labels of your own; mentions name people, apps, technologies,
         organisations, links and publications. A label never changes what it is on.
       </p>
@@ -422,22 +429,24 @@ function ChangePanel({ label, place, live, choices, into, rules, canConfirm }: C
   return (
     <section id="change" className={s.changePanel} aria-labelledby="change-title" data-testid="change-panel" data-label={label.id}>
       <div className={s.changeHead}>
-        <h2 id="change-title" className={s.changeTitle}>
-          Change “{label.name}”
-        </h2>
-        <span className="tag" data-code={label.kind} title={codeTitle(labelKindTerms, label.kind)}>
-          {labelOf(labelKindTerms, label.kind)}
-        </span>
-        {label.archivedAt ? <span className="tag warn">Archived</span> : null}
+        <div className={s.changeName}>
+          <h2 id="change-title" className={s.changeTitle}>
+            Change “{label.name}”
+          </h2>
+          <span className="tag" data-code={label.kind} title={codeTitle(labelKindTerms, label.kind)}>
+            {labelOf(labelKindTerms, label.kind)}
+          </span>
+          {label.archivedAt ? <span className="tag warn">Archived</span> : null}
+        </div>
+        <p className={s.changeLinks}>
+          <a className={s.textLink} href={`/labels/${label.id}`}>
+            See what it is on
+          </a>
+          <a className={s.textLink} href={done} data-testid="change-done">
+            Done
+          </a>
+        </p>
       </div>
-      <p className={s.changeLinks}>
-        <a className={s.textLink} href={`/labels/${label.id}`}>
-          See what it is on
-        </a>
-        <a className={s.textLink} href={done} data-testid="change-done">
-          Done
-        </a>
-      </p>
 
       <div className={s.changeGrid}>
         <ActionForm action={saveLabelAction} aria-label="Name, synonyms and description" className={s.changeForm} testId="label-save">

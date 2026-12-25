@@ -14,6 +14,7 @@ import { type SearchParams } from '@/lib/notices';
 import {
   RUNS_API_PATH, SUGGESTIONS_PAGE, actorNames, parseSuggestionsPlace, runLabel, runsByPreview, suggestionsApiPath, suggestionsHref,
 } from '@/lib/suggestions';
+import { Count } from '../labels/Count';
 import s from './suggestions.module.css';
 
 // All suggestions (ADR-0021 §10): every label, new label and filing an AI or an agent suggested, waiting by default,
@@ -76,7 +77,7 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
       <form method="get" action="/suggestions" className={s.filter} role="search" aria-label="Filter suggestions" data-testid="suggestions-filter">
         {place.source ? <input type="hidden" name="source" value={place.source} /> : null}
         {place.label ? <input type="hidden" name="label" value={place.label} /> : null}
-        <div className={s.field}>
+        <div className={`${s.field} ${s.stateField}`}>
           <label htmlFor="suggestions-state">Show</label>
           <select id="suggestions-state" name="state" defaultValue={place.state ?? ''}>
             <option value="">{labelOf(assignmentStateTerms, 'suggested')}: waiting for a decision</option>
@@ -115,7 +116,7 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
           </select>
         </div>
         {runChoices.length || place.run ? (
-          <div className={s.field}>
+          <div className={`${s.field} ${s.runField}`}>
             <label htmlFor="suggestions-run">Organising run</label>
             <select id="suggestions-run" name="run" defaultValue={place.run ?? ''} data-testid="suggestions-run">
               <option value="">Every run, and asked one by one</option>
@@ -170,7 +171,7 @@ export default async function SuggestionsPage({ searchParams }: { searchParams: 
 
       <section id="list" className={s.listPanel} aria-labelledby="list-title" data-testid="suggestions-list">
         <h2 id="list-title" className={s.listTitle} title={codeTitle(assignmentStateTerms, state)}>
-          {labelOf(assignmentStateTerms, state)} · {total}
+          {labelOf(assignmentStateTerms, state)}<Count n={total} />
         </h2>
         {items.length ? (
           <>

@@ -14,21 +14,35 @@
   margin-bottom: var(--space-2);
 }
 
+.head :global(.lede) {
+  margin: 0;
+}
+
+/* Which state is shown takes the room its longest words need ("Suggested: waiting for a decision"); the others share
+   the rest of the line, or go under it. */
 .filter {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-2) var(--space-3);
-  margin: var(--space-3) 0;
+  gap: var(--space-4) var(--space-3);
+  margin: var(--space-5) 0;
 }
 
 .field {
-  flex: 1 1 12rem;
+  flex: 1 1 9rem;
   min-width: 0;
 }
 
+.stateField {
+  flex: 2 1 18.5rem;
+}
+
+.runField {
+  flex-basis: 18.5rem;
+}
+
 .field label {
-  margin: 0 0 var(--space-1);
+  margin: 0 0 0.375rem;
 }
 
 .field select {
@@ -42,7 +56,7 @@
 
 .chips {
   list-style: none;
-  margin: 0 0 var(--space-3);
+  margin: calc(-1 * var(--space-2)) 0 var(--space-5);
   padding: 0;
   display: flex;
   flex-wrap: wrap;
@@ -81,7 +95,7 @@
 
 .listPanel {
   min-width: 0;
-  margin-top: var(--space-3);
+  margin-top: var(--space-6);
   scroll-margin-top: var(--space-4);
 }
 
@@ -91,14 +105,19 @@
 }
 
 .hint {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-4);
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
+.head .hint {
+  margin: var(--space-2) 0 0;
+}
+
 /* Nothing to show: the New look's empty card, centred, with one quiet way on. */
 .empty {
-  margin: var(--space-4) 0;
+  margin: var(--space-3) 0 0;
+  padding-block: 2.5rem;
   text-align: center;
 }
 
@@ -111,6 +130,7 @@
 }
 
 .emptyText {
+  max-width: 36em;
   margin: var(--space-2) auto 0;
   color: var(--muted);
 }
@@ -132,4 +152,8 @@
 .pageText {
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+.emptyText:has(> :global(.button)) {
+  margin-top: var(--space-5);
 }
