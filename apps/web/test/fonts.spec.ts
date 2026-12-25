@@ -67,7 +67,7 @@ function watch(page: Page) {
       }))(),
     );
   });
-  return { fonts: () => Promise.all(fonts), origins };
+  return { fonts: () => Promise.all(fonts), count: () => fonts.length, origins };
 }
 
 /** The fonts a page preloads: `Link` headers of its own response, and <link rel="preload" as="font"> in its HTML. */
@@ -128,9 +128,17 @@ test('a cold load takes its fonts from POII itself: static build files, Geist an
     expect(response?.status() ?? 0, `${path} answers without a server error`).toBeLessThan(500);
     await fontsReady(page, path);
     // The words in a closed fold are laid out when the browser is next idle, which can ask for one more file just after
-    // the network went quiet: wait for that, so the file is counted and its answer is read before the page closes.
-    await page.evaluate(() => new Promise(done => requestIdleCallback(() => setTimeout(done, 300))));
-    await page.waitForLoadState('networkidle');
+    // the network went quiet: wait for that, so the file is counted and its answer is read before the page closes. On a
+    // busy machine the file comes later still, so this goes on until an idle moment passes with no new file and none on
+    // its way (the load state "networkidle" was reached once already and would not wait again).
+    let files: number;
+    do {
+      files = seen.count();
+      await page.evaluate(async () => {
+        await new Promise(done => requestIdleCallback(() => setTimeout(done, 300)));
+        await document.fonts.ready;
+      });
+    } while (seen.count() > files);
     const fonts = await seen.fonts();
     const preloaded = await preloadedFonts(page, response);
     const type = await typeOf(page);
