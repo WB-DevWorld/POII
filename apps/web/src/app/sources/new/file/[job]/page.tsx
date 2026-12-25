@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { BRING_IN_FILE_JOB, FileBroughtIn, type JobView } from '@poii/contracts';
 import { JobWatcher } from '@/components/JobWatcher';
+import { PageHead } from '@/components/PageHead';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry } from '@/lib/api';
 import { broughtInNotice } from '@/lib/file-parts';
@@ -45,7 +46,7 @@ export default async function FileReadingPage({ params, searchParams }: { params
           </p>
         )}
         <p className="row">
-          <a href={here}>Check again</a> <a href="/sources">Sources</a>
+          <a className="button" href={here}>Check again</a> <a className="button secondary" href="/sources">Sources</a>
         </p>
       </section>
     );
@@ -62,23 +63,25 @@ export default async function FileReadingPage({ params, searchParams }: { params
   const ended = view.status === 'failed' || view.status === 'cancelled' || view.status === 'succeeded';
   return (
     <section>
-      <h1>{ended ? 'The file was not brought in' : 'Reading the file'}</h1>
       {ended ? (
         <>
+          <h1>The file was not brought in</h1>
           <p className="notice danger" role="alert" data-testid="file-job-failed" data-code={view.error?.code ?? view.status}>
             {view.status === 'succeeded' ? 'POII brought the file in, but could not say where it is. Look for it under Sources.' : failedWords(view)}
           </p>
           <p className="row">
-            <a className="button" href={back.href}>{back.text}</a> <a href="/sources">Sources</a>
+            <a className="button" href={back.href}>{back.text}</a> <a className="button secondary" href="/sources">Sources</a>
           </p>
         </>
       ) : (
         <>
-          <p className="lede" data-testid="page-purpose">
+          <PageHead title="Reading the file">
             POII keeps the file unchanged and reads its text in the background. It opens in the Reader when it is done.
-          </p>
-          <JobWatcher jobId={view.id} label="Reading the file" checkHref={here} />
-          <p className="hint">You can leave this page: the file is read all the same, and it is listed under Sources once it is in.</p>
+          </PageHead>
+          <div className="card">
+            <JobWatcher jobId={view.id} label="Reading the file" checkHref={here} />
+            <p className="hint">You can leave this page: the file is read all the same, and it is listed under Sources once it is in.</p>
+          </div>
         </>
       )}
     </section>

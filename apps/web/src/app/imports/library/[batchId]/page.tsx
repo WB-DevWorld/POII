@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ImportBatchView, ImportItemList, JobView, ProjectView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { JobWatcher } from '@/components/JobWatcher';
+import { PageHead } from '@/components/PageHead';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { apiTry } from '@/lib/api';
@@ -92,12 +93,11 @@ export default async function BatchPage({ params, searchParams }: { params: Para
   return (
     <section className={s.library} data-testid="batch">
       <Crumbs trail={[{ href: '/imports', label: 'Import' }, { href: '/imports/library', label: 'Import library' }]} />
-      <h1>{name}</h1>
-      <p className={s.lede} data-testid="page-purpose">
+      <PageHead title={name}>
         Everything POII found in this upload, for you to read and choose what to bring in; nothing becomes part of POII until you
         import it.
-      </p>
-      <p className={s.meta} data-testid="batch-files">
+      </PageHead>
+      <p className={`${s.meta} ${s.upload}`} data-testid="batch-files">
         {b.uploads.map(u => u.fileName).join(', ')} · brought in {formatTime(b.createdAt)}{' '}
         <span className={`tag ${b.status === 'ready' ? 'ok' : ''}`.trim()} data-code={b.status} title={codeTitle(importBatchStatusTerms, b.status)}>
           {labelOf(importBatchStatusTerms, b.status)}
@@ -157,8 +157,8 @@ export default async function BatchPage({ params, searchParams }: { params: Para
           </p>
 
           {b.notRead.length || b.problems.length ? (
-            <details className={s.panel} data-testid="not-read">
-              <summary>
+            <details className={s.foldPanel} data-testid="not-read">
+              <summary className={`fold ${s.foldLine}`}>
                 What was not read ({b.notRead.reduce((n, x) => n + x.count, 0) + b.counts.unreadable})
               </summary>
               <ul className={s.notRead}>
@@ -193,7 +193,7 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                     {b.progress.bringIn} {b.progress.bringIn === 1 ? 'item is' : 'items are'} marked “Bring in”. Items already imported are not
                     imported again.
                   </p>
-                  <label>
+                  <label className="check">
                     <input type="checkbox" name="neverSendToAi" /> Never send these to AI
                   </label>
                   <SubmitButton>Import the chosen items</SubmitButton>
@@ -236,12 +236,14 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                         </p>
                       ) : (
                         <>
-                          <label>
-                            <input type="checkbox" name="accept" value={p.id} />{' '}
-                            <strong>{nameOf(p)}</strong>
-                            <span className={s.meta}>
-                              {' '}
-                              · {PROVIDER[p.provider] ?? p.provider} · {p.itemCount} {p.itemCount === 1 ? 'item' : 'items'}
+                          <label className="check">
+                            <input type="checkbox" name="accept" value={p.id} />
+                            <span>
+                              <strong>{nameOf(p)}</strong>
+                              <span className={s.meta}>
+                                {' '}
+                                · {PROVIDER[p.provider] ?? p.provider} · {p.itemCount} {p.itemCount === 1 ? 'item' : 'items'}
+                              </span>
                             </span>
                           </label>
                           <label className={s.into}>
@@ -265,59 +267,63 @@ export default async function BatchPage({ params, searchParams }: { params: Para
             </div>
           ) : null}
 
-          <form method="get" action={here} className={`${s.panel} ${s.filters}`} aria-label="Filter the items">
-            <label>
-              Words
-              <input name="q" defaultValue={filter.q ?? ''} maxLength={200} />
-            </label>
-            <label>
-              Project
-              <select name="project" defaultValue={filter.project ?? ''}>
-                <option value="">Any</option>
-                <option value="none">Not in a project</option>
-                {b.projects.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {nameOf(p)} ({p.itemCount})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Started from
-              <input type="date" name="from" defaultValue={filter.from ?? ''} />
-            </label>
-            <label>
-              Started until
-              <input type="date" name="to" defaultValue={filter.to ?? ''} />
-            </label>
-            <label>
-              Your choice
-              <select name="decision" defaultValue={filter.decision ?? ''}>
-                <option value="">Any</option>
-                {Object.entries(importDecisionTerms).map(([code, t]) => (
-                  <option key={code} value={code}>{t.label}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Compared with POII
-              <select name="state" defaultValue={filter.state ?? ''}>
-                <option value="">Any</option>
-                {Object.entries(importStateTerms).map(([code, t]) => (
-                  <option key={code} value={code}>{t.label}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Kind
-              <select name="kind" defaultValue={filter.kind ?? ''}>
-                <option value="">Any</option>
-                <option value="conversation">Conversations</option>
-                <option value="document">Documents</option>
-              </select>
-            </label>
-            <button type="submit" className="secondary">Show</button>
-          </form>
+          {/* The filters are one line until wanted; open while one is in use. */}
+          <details className={s.foldPanel} open={filtered} data-testid="item-filters">
+            <summary className={`fold ${s.foldLine}`}>Filter the items</summary>
+            <form method="get" action={here} className={s.filters} aria-label="Filter the items">
+              <label>
+                Words
+                <input name="q" defaultValue={filter.q ?? ''} maxLength={200} />
+              </label>
+              <label>
+                Project
+                <select name="project" defaultValue={filter.project ?? ''}>
+                  <option value="">Any</option>
+                  <option value="none">Not in a project</option>
+                  {b.projects.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {nameOf(p)} ({p.itemCount})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Started from
+                <input type="date" name="from" defaultValue={filter.from ?? ''} />
+              </label>
+              <label>
+                Started until
+                <input type="date" name="to" defaultValue={filter.to ?? ''} />
+              </label>
+              <label>
+                Your choice
+                <select name="decision" defaultValue={filter.decision ?? ''}>
+                  <option value="">Any</option>
+                  {Object.entries(importDecisionTerms).map(([code, t]) => (
+                    <option key={code} value={code}>{t.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Compared with POII
+                <select name="state" defaultValue={filter.state ?? ''}>
+                  <option value="">Any</option>
+                  {Object.entries(importStateTerms).map(([code, t]) => (
+                    <option key={code} value={code}>{t.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Kind
+                <select name="kind" defaultValue={filter.kind ?? ''}>
+                  <option value="">Any</option>
+                  <option value="conversation">Conversations</option>
+                  <option value="document">Documents</option>
+                </select>
+              </label>
+              <button type="submit" className="secondary">Show</button>
+            </form>
+          </details>
 
           {list.ok ? (
             <ActionForm action={decideAction} aria-label="Choose what to bring in" testId="decide-form">
@@ -345,23 +351,25 @@ export default async function BatchPage({ params, searchParams }: { params: Para
                   {list.data.total > PAGE ? ` · showing ${offset + 1} to ${Math.min(offset + PAGE, list.data.total)}` : ''}
                 </p>
               )}
-              <div className={s.bulk}>
-                <span>Ticked items:</span>
-                <SubmitButton className={canImport ? 'secondary' : undefined} name="do" value="selected:bring_in">Bring in</SubmitButton>
-                <SubmitButton className="secondary" name="do" value="selected:skip">Skip</SubmitButton>
-                <SubmitButton className="secondary" name="do" value="selected:later">Later</SubmitButton>
-              </div>
-              <div className={s.bulk}>
-                <span>All {list.data.total} matching:</span>
-                <SubmitButton className="secondary" name="do" value="all:bring_in">Bring in all</SubmitButton>
-                <SubmitButton className="secondary" name="do" value="all:skip">Skip all</SubmitButton>
-                <SubmitButton className="secondary" name="do" value="all:later">Later for all</SubmitButton>
+              <div className={s.bulkBar}>
+                <div className={s.bulk}>
+                  <span>Ticked items:</span>
+                  <SubmitButton className={canImport ? 'secondary' : undefined} name="do" value="selected:bring_in">Bring in</SubmitButton>
+                  <SubmitButton className="secondary" name="do" value="selected:skip">Skip</SubmitButton>
+                  <SubmitButton className="secondary" name="do" value="selected:later">Later</SubmitButton>
+                </div>
+                <div className={s.bulk}>
+                  <span>All {list.data.total} matching:</span>
+                  <SubmitButton className="secondary" name="do" value="all:bring_in">Bring in all</SubmitButton>
+                  <SubmitButton className="secondary" name="do" value="all:skip">Skip all</SubmitButton>
+                  <SubmitButton className="secondary" name="do" value="all:later">Later for all</SubmitButton>
+                </div>
               </div>
               <ul className={s.items} data-testid="items">
                 {list.data.items.map(item => (
                   <li key={item.id} className={s.item} data-testid="item" data-decision={item.decision}>
                     <input type="checkbox" name="itemId" value={item.id} aria-label={`Tick ${item.title}`} />
-                    <div>
+                    <div className={s.itemHead}>
                       <a className={s.itemTitle} href={`${here}/items/${item.id}`}>{item.title}</a>
                       {/* After the title: the project and the date, then its size. What it is, is a tag (ADR-0023 §6). */}
                       <p className={s.meta}>

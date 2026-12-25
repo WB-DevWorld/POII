@@ -2,8 +2,9 @@
 
 // #20 conversation import: choose the export file, review its conversations, import the selected ones.
 // The file is read in the browser (size and JSON check) and sent to the API through server actions.
-import { useState, useTransition } from 'react';
+import { useState, useTransition, type ReactNode } from 'react';
 import type { ConversationImportResponse, ConversationPreviewResponse } from '@poii/contracts';
+import { FilePick } from '@/components/FilePick';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import type { Problem } from '@/lib/api';
@@ -18,7 +19,8 @@ import {
 
 const PROVIDER: Record<string, string> = { chatgpt: 'ChatGPT', claude: 'Claude.ai' };
 
-export function ImportConversations() {
+/** `children`: which files it takes and what happens to them, under the field (written by the page, on the server). */
+export function ImportConversations({ children }: { children?: ReactNode }) {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ConversationPreviewResponse | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -89,13 +91,12 @@ export function ImportConversations() {
   return (
     <div className="stack">
       <div className="card">
+        <h2>A few conversations from an export file</h2>
         <label htmlFor="import-file">Export file (conversations.json)</label>
-        <input id="import-file" type="file" accept=".json,application/json" ref={input} onChange={e => choose(e.currentTarget.files)} disabled={pending} data-testid="import-file" />
-        <p className="hint">
-          Unzip the export from ChatGPT or Claude.ai and choose its <span className="mono">conversations.json</span>, or one of the{' '}
-          <span className="mono">conversations-000.json</span>, <span className="mono">conversations-001.json</span> … files a newer
-          ChatGPT export splits it into (up to 50 MB). The file is only listed until you import; nothing is stored before that.
-        </p>
+        <FilePick words="Or drop the file here.">
+          <input id="import-file" type="file" accept=".json,application/json" ref={input} onChange={e => choose(e.currentTarget.files)} disabled={pending} data-testid="import-file" />
+        </FilePick>
+        {children}
       </div>
 
       {notExport ? (

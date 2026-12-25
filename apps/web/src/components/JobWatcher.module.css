@@ -1,0 +1,11 @@
+/* A job's progress (components/JobWatcher.tsx): what is happening, in words, over a thin bar in the accent. */
+.job p {
+  margin: 0 0 var(--space-2);
+}
+
+.job progress {
+  display: block;
+  width: 100%;
+  height: 0.5rem;
+  accent-color: var(--accent);
+}

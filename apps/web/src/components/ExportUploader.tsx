@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { useEarlyFiles } from '@/lib/early-files';
 import { sendFile, UploadProblem, type FileLike, type UploadProgress } from '@/lib/uploader';
+import { FilePick } from './FilePick';
 import styles from './ExportUploader.module.css';
 
 // ADR-0015 §4: bring in a full export or many files. Each file is sent in parts and kept unchanged; a dropped
@@ -81,17 +82,19 @@ export function ExportUploader({ accept }: { accept: string }) {
   };
 
   return (
-    <div className={styles.uploader} data-testid="export-uploader">
+    <div className={`card ${styles.uploader}`} data-testid="export-uploader">
       <label htmlFor="export-files">Choose the export, or the files</label>
-      <input
-        id="export-files"
-        type="file"
-        ref={input}
-        multiple
-        accept={accept}
-        onChange={e => choose(e.currentTarget.files)}
-        disabled={busy}
-      />
+      <FilePick words="Or drop them here. Large files go up in parts.">
+        <input
+          id="export-files"
+          type="file"
+          ref={input}
+          multiple
+          accept={accept}
+          onChange={e => choose(e.currentTarget.files)}
+          disabled={busy}
+        />
+      </FilePick>
       {rows.length ? (
         <ul className={styles.files} data-testid="upload-files">
           {rows.map(row => (

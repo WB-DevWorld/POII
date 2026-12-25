@@ -1,0 +1,37 @@
+/* A file field as a drop zone (components/FilePick.tsx). The field and the words share one grid cell: the field is the
+   box itself, its button at the top, and the words sit under the button without taking the pointer from it. */
+.zone {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.zone > * {
+  grid-area: 1 / 1;
+}
+
+.zone input[type='file'] {
+  height: 100%;
+  padding: var(--space-4);
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+}
+
+.zone input[type='file']:hover {
+  border-color: var(--accent);
+}
+
+.zone .words {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .zone .words {
+    display: block;
+    margin: 0;
+    padding: calc(var(--space-4) + var(--control-height) + var(--space-3)) var(--space-4) var(--space-4) calc(var(--space-4) + 2px);
+    color: var(--muted);
+    font-size: var(--text-sm);
+    pointer-events: none;
+  }
+}

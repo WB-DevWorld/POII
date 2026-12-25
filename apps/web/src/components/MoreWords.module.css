@@ -1,0 +1,26 @@
+/* "Which files", "What happens to them": explanations out of the way, one step down (components/MoreWords.tsx). */
+.more {
+  border-top: 1px solid var(--line-soft);
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: 500;
+}
+
+.body {
+  padding: 0 0 var(--space-3) 1.25rem;
+  color: var(--fg-2);
+  font-size: var(--text-ui);
+}
+
+.body > * {
+  max-width: var(--measure);
+  margin: 0 0 var(--space-2);
+}
+
+.body > :last-child {
+  margin-bottom: 0;
+}
