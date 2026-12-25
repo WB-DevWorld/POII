@@ -103,6 +103,76 @@ export function TimeInputs({
   );
 }
 
+function KindAndStage({ idPrefix, defaults, folded = false }: { idPrefix: string; defaults: RecordDefaults; folded?: boolean }) {
+  return (
+    <div className="inline-fields">
+      <div>
+        <label htmlFor={`${idPrefix}-kind`}>Kind of record</label>
+        <select id={`${idPrefix}-kind`} name="kind" required={!folded} defaultValue={defaults.kind ?? ''}>
+          <option value="" disabled>
+            Choose…
+          </option>
+          {kinds.map(k => (
+            <option key={k} value={k}>
+              {labelOf(recordKindTerms, k)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label htmlFor={`${idPrefix}-status`}>Stage</label>
+        <select id={`${idPrefix}-status`} name="lifecycleStatus" defaultValue={defaults.lifecycleStatus ?? 'unknown'}>
+          {statuses.map(s => (
+            <option key={s} value={s}>
+              {labelOf(lifecycleStatusTerms, s)}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+type DetailProps = { idPrefix: string; actors: ActorView[]; defaults: RecordDefaults; conflictSources?: ConflictSource[] };
+
+function SaidAndTimes({ idPrefix, actors, defaults, conflictSources }: DetailProps) {
+  return (
+    <>
+      <AttributionFields idPrefix={idPrefix} actors={actors} defaults={defaults} />
+      <TimeInputs
+        field="effective"
+        idPrefix={idPrefix}
+        status={defaults.effectiveAtStatus}
+        value={defaults.effectiveAt}
+        conflicts={defaults.timeConflicts}
+        sources={conflictSources}
+      />
+      <TimeInputs
+        field="observed"
+        idPrefix={idPrefix}
+        status={defaults.observedAtStatus}
+        value={defaults.observedAt}
+        conflicts={defaults.timeConflicts}
+        sources={conflictSources}
+      />
+    </>
+  );
+}
+
+/**
+ * Every field of a record but its title and text, for a form that starts from an earlier record and folds them away
+ * with that record's values (with `wordsOnly` below for the rest). They are sent as they stand, open or closed, so
+ * none of them is required here: a closed fold could not show what it asks for.
+ */
+export function OtherRecordFields({ idPrefix, actors, defaults, conflictSources }: DetailProps) {
+  return (
+    <>
+      <KindAndStage idPrefix={idPrefix} defaults={defaults} folded />
+      <SaidAndTimes idPrefix={idPrefix} actors={actors} defaults={defaults} conflictSources={conflictSources} />
+    </>
+  );
+}
+
 /** Attribution fields: who said it, in which role and mode. Kept apart from approval. */
 export function AttributionFields({ idPrefix, actors, defaults }: { idPrefix: string; actors: ActorView[]; defaults: RecordDefaults }) {
   const selectable = actors.filter(a => a.kind === 'person' || a.kind === 'ai_assistant');
@@ -174,6 +244,7 @@ export function RecordFields({
   title,
   onTitleChange,
   conflictSources,
+  wordsOnly = false,
 }: {
   idPrefix: string;
   actors: ActorView[];
@@ -182,58 +253,20 @@ export function RecordFields({
   onTitleChange?: (value: string) => void;
   /** Sources a competing time value can be said to come from. */
   conflictSources?: ConflictSource[];
+  /** Only the title and the text; `OtherRecordFields` gives the others. */
+  wordsOnly?: boolean;
 }) {
   const titleProps = onTitleChange
     ? { value: title ?? '', onChange: (e: { target: { value: string } }) => onTitleChange(e.target.value) }
     : { defaultValue: defaults.title ?? '' };
   return (
     <>
-      <div className="inline-fields">
-        <div>
-          <label htmlFor={`${idPrefix}-kind`}>Kind of record</label>
-          <select id={`${idPrefix}-kind`} name="kind" required defaultValue={defaults.kind ?? ''}>
-            <option value="" disabled>
-              Choose…
-            </option>
-            {kinds.map(k => (
-              <option key={k} value={k}>
-                {labelOf(recordKindTerms, k)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor={`${idPrefix}-status`}>Stage</label>
-          <select id={`${idPrefix}-status`} name="lifecycleStatus" defaultValue={defaults.lifecycleStatus ?? 'unknown'}>
-            {statuses.map(s => (
-              <option key={s} value={s}>
-                {labelOf(lifecycleStatusTerms, s)}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      {wordsOnly ? null : <KindAndStage idPrefix={idPrefix} defaults={defaults} />}
       <label htmlFor={`${idPrefix}-title`}>Title</label>
       <input id={`${idPrefix}-title`} name="title" required maxLength={500} {...titleProps} />
       <label htmlFor={`${idPrefix}-body`}>Text (optional)</label>
       <textarea id={`${idPrefix}-body`} name="body" className="short" maxLength={100000} defaultValue={defaults.body ?? ''} />
-      <AttributionFields idPrefix={idPrefix} actors={actors} defaults={defaults} />
-      <TimeInputs
-        field="effective"
-        idPrefix={idPrefix}
-        status={defaults.effectiveAtStatus}
-        value={defaults.effectiveAt}
-        conflicts={defaults.timeConflicts}
-        sources={conflictSources}
-      />
-      <TimeInputs
-        field="observed"
-        idPrefix={idPrefix}
-        status={defaults.observedAtStatus}
-        value={defaults.observedAt}
-        conflicts={defaults.timeConflicts}
-        sources={conflictSources}
-      />
+      {wordsOnly ? null : <SaidAndTimes idPrefix={idPrefix} actors={actors} defaults={defaults} conflictSources={conflictSources} />}
     </>
   );
 }
