@@ -214,31 +214,12 @@ export const MENU_ID = 'menu';
 export const MENU_SEARCH_ID = 'menu-search';
 
 /** A line of the menu that leads somewhere and has no icon: a project, or a recent item. */
-export type MenuLink = { href: string; label: string };
-
-/** The most characters of a project's or a recent item's name the menu shows: about one line of the side menu. */
-export const MENU_LINE = 30;
-
-/**
- * A name for one line of the menu: what is shown, and the rest, null when all of it is. Cut after a whole word where
- * one ends in the second half of the line, otherwise inside the word. Counted in characters as a person sees them, so
- * no letter or emoji is split. The two parts together are always the whole name.
- */
-export function menuLine(name: string): [shown: string, rest: string | null] {
-  const letters = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(name), part => part.segment);
-  if (letters.length <= MENU_LINE) return [name, null];
-  const line = letters.slice(0, MENU_LINE);
-  // A word that ends exactly at the line's end stays whole.
-  const space = letters[MENU_LINE] === ' ' ? MENU_LINE : line.lastIndexOf(' ');
-  const shown = line.slice(0, space >= MENU_LINE / 2 ? space : MENU_LINE).join('');
-  return [shown, name.slice(shown.length)];
-}
-
-/** What the person's row holds, said under their name: "Settings, people, backup" for the owner, less for a role with less. */
-export function underPerson(items: readonly NavItem[]): string {
-  const named = [settingsNav, peopleNav, moreNav.find(item => item.href === '/backup')].filter(item => item && items.includes(item));
-  return named.map((item, index) => (index ? item!.label.toLocaleLowerCase('en') : item!.label)).join(', ');
-}
+export type MenuLink = {
+  href: string;
+  label: string;
+  /** The start of a long label, all the menu's one line shows of it (lib/menu-line); left out when it shows all of it. */
+  shown?: string;
+};
 
 /** How many projects and how many recent items the menu lists before "All projects" and "All files and folders". */
 export const MENU_PROJECTS = 5;

@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import {
   accountNav, connectorNav, menuButtonName, moreNav, newChatNav, offered, openingRedirect, peopleNav, primaryNav, searchNav, settingsNav, sharingNav, showsMenu, spendingTodayNav,
   waitingFigure, waitingNav, waitingWords,
-  DEVICE_WIDTHS, MENU_LINE, menuLine, menuWords, underPerson,
+  DEVICE_WIDTHS, menuWords,
 } from '../src/lib/navigation';
+import { initials, MENU_LINE, menuLine, underPerson } from '../src/lib/menu-line';
 
 /** Every CSS module of the app, as text. */
 function moduleCss(): string[] {
@@ -401,18 +402,21 @@ test('no name in the menu is cut to one line with an ellipsis: a project or a re
   assert.deepEqual(cutting, []);
 });
 
-test("a project's or a recent item's name is one line of the menu, and its two parts are always the whole name", () => {
-  assert.deepEqual(menuLine('Refine POII infrastructure'), ['Refine POII infrastructure', null]);
+test("a project's or a recent item's name is one line of the menu, cut after a word and never inside a letter", () => {
+  assert.equal(menuLine('Refine POII infrastructure'), undefined);
   const long = 'Delivery planning, summary for the depot team';
-  assert.deepEqual(menuLine(long), ['Delivery planning, summary for', ' the depot team']);
+  assert.equal(menuLine(long), 'Delivery planning, summary for');
   // No space to cut at in the second half of the line: inside the word, never inside a letter or an emoji.
-  assert.deepEqual(menuLine('a'.repeat(MENU_LINE + 5)), ['a'.repeat(MENU_LINE), 'aaaaa']);
-  const family = '👩‍👩‍👧‍👦'.repeat(MENU_LINE + 1);
-  assert.equal(menuLine(family)[1], '👩‍👩‍👧‍👦');
-  for (const name of [long, family, 'letters that fill a whole line', 'é'.repeat(40)]) assert.equal(menuLine(name).map(part => part ?? '').join(''), name);
+  assert.equal(menuLine('a'.repeat(MENU_LINE + 5)), 'a'.repeat(MENU_LINE));
+  const family = '👩‍👩‍👧‍👦';
+  assert.equal(menuLine(family.repeat(MENU_LINE + 1)), family.repeat(MENU_LINE));
+  // The menu shows the rest from where the start ends: together they are always the whole name.
+  for (const name of [long, family.repeat(40), 'é'.repeat(40)]) assert.ok(name.startsWith(menuLine(name)!));
 });
 
-test("the person's row says what it holds, and only what this person has", () => {
-  assert.equal(underPerson([settingsNav, ...moreNav, peopleNav]), 'Settings, people, backup');
-  assert.equal(underPerson([settingsNav, ...moreNav.filter(item => !item.needs)]), 'Settings');
+test("the person's row says who they are and what it holds, and only what this person has", () => {
+  assert.equal(initials('Sam Lee'), 'SL');
+  assert.equal(initials(' sam '), 'S');
+  assert.equal(underPerson(['manage_people', 'backup']), 'Settings, people, backup');
+  assert.equal(underPerson(['propose']), 'Settings');
 });
