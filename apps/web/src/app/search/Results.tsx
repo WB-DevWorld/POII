@@ -1,10 +1,11 @@
 import { Fragment, type ReactNode } from 'react';
 import type { SearchPageRecord } from '@poii/contracts';
 import { AiBadge, KindBadge, RetoldTag, ReviewBadge } from '@/components/Badges';
+import { Icon, type IconName } from '@/components/Icon';
 import { actorName, formatDay, headlineParts, type HeadlinePart } from '@/lib/format';
 import {
   hitHref, hitOpens, nameParts, quoteFrom, READ_WHERE_SAID, snippetBeyondTitle, titleParts, type Hit, type JumpRow, type RowPlace, type RowQuote,
-  type RowSource,
+  type RowSource, withoutQuoteMarks,
 } from './logic';
 import s from './search.module.css';
 
@@ -17,6 +18,17 @@ import s from './search.module.css';
 //
 // The record row follows the markup of the shared record row that is being written for every list (the same parts
 // in the same order, the same test ids), so this page can take that component when it lands. Until then it lives here.
+
+/** The tile that opens a row (ADR-0023 §3), decorative: the row's words say what it is. */
+function Tile({ name }: { name: IconName }) {
+  return (
+    <span className={s.tile} aria-hidden="true">
+      <Icon name={name} />
+    </span>
+  );
+}
+
+const JUMP_ICON: Record<JumpRow['kind'], IconName> = { project: 'picture', folder: 'files', file: 'document', chat: 'chat' };
 
 /** Text with the words the search found marked. Bold and underlined, never by colour alone (search.module.css). */
 function Marked({ parts }: { parts: readonly HeadlinePart[] }) {
@@ -31,12 +43,15 @@ export function JumpGroup({ rows, words }: { rows: readonly JumpRow[]; words: re
       <ul className={s.list} data-testid="jump-hits">
         {rows.map(row => (
           <li key={`${row.kind}-${row.id}`} className={`${s.row} ${s.jump}`} data-testid="jump-row" data-jump={row.kind}>
-            <a href={row.href} className={s.name} data-testid="jump-hit">
-              <Marked parts={nameParts(row.name, words)} />
-            </a>
-            <p className={s.where} data-testid="jump-row-what">
-              {row.what}
-            </p>
+            <Tile name={JUMP_ICON[row.kind]} />
+            <div className={s.words}>
+              <a href={row.href} className={s.name} data-testid="jump-hit">
+                <Marked parts={nameParts(row.name, words)} />
+              </a>
+              <p className={s.where} data-testid="jump-row-what">
+                {row.what}
+              </p>
+            </div>
           </li>
         ))}
       </ul>
@@ -74,29 +89,32 @@ export function PassageRow({
   if (opens) parts.push(parts.length ? `opens ${opens}` : `Opens ${opens}`);
   return (
     <li className={s.row} data-testid="passage-row" data-source-id={hit.id}>
-      <p className={`headline ${s.said}`}>
-        <Marked parts={headlineParts(hit.headline)} />
-      </p>
-      <p className={s.source}>
-        <a href={hitHref(hit)} data-testid="source-hit">
-          {hit.title}
-        </a>
-      </p>
-      {parts.length ? (
-        <p className={s.where} data-testid="passage-row-where">
-          {parts.map((part, i) => (
-            <Fragment key={i}>
-              {i ? ' · ' : ''}
-              {part}
-            </Fragment>
-          ))}
+      <Tile name="sources" />
+      <div className={s.words}>
+        <p className={`headline ${s.said}`}>
+          <Marked parts={headlineParts(withoutQuoteMarks(hit.headline))} />
         </p>
-      ) : null}
-      {source && !source.aiAllowed ? (
-        <p className={`row tags ${s.tags}`} data-testid="passage-row-tags">
-          <AiBadge allowed={false} />
+        <p className={s.source}>
+          <a href={hitHref(hit)} data-testid="source-hit">
+            {hit.title}
+          </a>
         </p>
-      ) : null}
+        {parts.length ? (
+          <p className={s.where} data-testid="passage-row-where">
+            {parts.map((part, i) => (
+              <Fragment key={i}>
+                {i ? ' · ' : ''}
+                {part}
+              </Fragment>
+            ))}
+          </p>
+        ) : null}
+        {source && !source.aiAllowed ? (
+          <p className={`row tags ${s.tags}`} data-testid="passage-row-tags">
+            <AiBadge allowed={false} />
+          </p>
+        ) : null}
+      </div>
     </li>
   );
 }
@@ -118,62 +136,65 @@ export function RecordRow({
   const beyond = snippetBeyondTitle(hit.title, found);
   return (
     <li className={s.row} data-testid="record-row" data-record-id={hit.id}>
-      <a href={hitHref(hit)} className={s.title} data-testid="record-hit">
-        <Marked parts={titleParts(hit.title, found)} />
-      </a>
-      {beyond.length ? (
-        <p className={`headline ${s.found}`} data-testid="record-row-found">
-          <Marked parts={beyond} />
-        </p>
-      ) : null}
-      {quote ? (
-        <div className={s.quoted} data-kind={hit.kind ?? undefined}>
-          {quote.text ? (
-            <blockquote className={s.quote} data-testid="record-row-quote">
-              {quote.text}
-            </blockquote>
-          ) : null}
-          <p className={s.from} data-testid="record-row-from">
-            {quoteFrom(quote) ? `${quoteFrom(quote)} · ` : ''}
-            {quote.retold ? <><RetoldTag /> </> : null}
-            {quote.href ? (
-              <a href={quote.href} data-testid="record-row-read" aria-label={`${READ_WHERE_SAID}: ${hit.title}`}>
-                {READ_WHERE_SAID}
-              </a>
-            ) : (
-              'Where it was said is no longer available.'
-            )}
+      <Tile name="records" />
+      <div className={s.words}>
+        <a href={hitHref(hit)} className={s.title} data-testid="record-hit">
+          <Marked parts={titleParts(hit.title, found)} />
+        </a>
+        {beyond.length ? (
+          <p className={`headline ${s.found}`} data-testid="record-row-found">
+            <Marked parts={beyond} />
           </p>
-        </div>
-      ) : detail ? (
-        <p className={s.from}>It quotes no passage that is still available.</p>
-      ) : null}
-      {detail ? (
-        <p className={s.where} data-testid="record-row-where">
-          <span data-testid="stated-by">
-            {detail.statedByDisplayName ? `Said by ${actorName(detail.statedByDisplayName)}` : 'Who said it was not recorded'}
-          </span>
-          {place ? (
-            <>
-              {' · '}
-              <a href={place.href} data-testid="record-row-project">
-                {place.name}
-              </a>
-            </>
-          ) : null}
-          {' · '}Saved on <time dateTime={detail.recordedAt}>{formatDay(detail.recordedAt)}</time>
-        </p>
-      ) : null}
-      <p className={`row tags ${s.tags}`} data-testid="record-row-tags">
-        {hit.kind ? <KindBadge kind={hit.kind} /> : null}
-        {hit.reviewState ? <ReviewBadge state={hit.reviewState} /> : null}
-        {detail?.supersededByReviewState === 'confirmed' ? (
-          <span className="tag open" data-code="superseded" title="A confirmed record replaced this one (supersededByRecordId)">
-            replaced
-          </span>
         ) : null}
-        {detail && !detail.aiAllowed ? <AiBadge allowed={false} /> : null}
-      </p>
+        {quote ? (
+          <div className={s.quoted} data-kind={hit.kind ?? undefined}>
+            {quote.text ? (
+              <blockquote className={s.quote} data-testid="record-row-quote">
+                {quote.text}
+              </blockquote>
+            ) : null}
+            <p className={s.from} data-testid="record-row-from">
+              {quoteFrom(quote) ? `${quoteFrom(quote)} · ` : ''}
+              {quote.retold ? <><RetoldTag /> </> : null}
+              {quote.href ? (
+                <a href={quote.href} data-testid="record-row-read" aria-label={`${READ_WHERE_SAID}: ${hit.title}`}>
+                  {READ_WHERE_SAID}
+                </a>
+              ) : (
+                'Where it was said is no longer available.'
+              )}
+            </p>
+          </div>
+        ) : detail ? (
+          <p className={s.from}>It quotes no passage that is still available.</p>
+        ) : null}
+        {detail ? (
+          <p className={s.where} data-testid="record-row-where">
+            <span data-testid="stated-by">
+              {detail.statedByDisplayName ? `Said by ${actorName(detail.statedByDisplayName)}` : 'Who said it was not recorded'}
+            </span>
+            {place ? (
+              <>
+                {' · '}
+                <a href={place.href} data-testid="record-row-project">
+                  {place.name}
+                </a>
+              </>
+            ) : null}
+            {' · '}Saved on <time dateTime={detail.recordedAt}>{formatDay(detail.recordedAt)}</time>
+          </p>
+        ) : null}
+        <p className={`row tags ${s.tags}`} data-testid="record-row-tags">
+          {hit.kind ? <KindBadge kind={hit.kind} /> : null}
+          {hit.reviewState ? <ReviewBadge state={hit.reviewState} /> : null}
+          {detail?.supersededByReviewState === 'confirmed' ? (
+            <span className="tag open" data-code="superseded" title="A confirmed record replaced this one (supersededByRecordId)">
+              replaced
+            </span>
+          ) : null}
+          {detail && !detail.aiAllowed ? <AiBadge allowed={false} /> : null}
+        </p>
+      </div>
     </li>
   );
 }

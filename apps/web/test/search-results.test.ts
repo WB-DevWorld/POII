@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { BrowseResponse, FolderView, Place, SourceFiling } from '@poii/contracts';
 import {
   browseWord, groupHits, hitHref, hitLine, hitOpens, jumpRows, nameHolds, nameParts, nameWords, queryOf, quoteFrom, rowPlace, rowQuote, rowSource,
-  shortQuote, snippetBeyondTitle, summaryLine, titleParts, unique, JUMP_EACH, QUERY_MAX, ROW_QUOTE_CHARS, type Hit,
+  shortQuote, snippetBeyondTitle, summaryLine, titleParts, unique, withoutQuoteMarks, JUMP_EACH, QUERY_MAX, ROW_QUOTE_CHARS, type Hit,
 } from '../src/app/search/logic';
 import { headlineParts } from '../src/lib/format';
 
@@ -238,4 +238,10 @@ test('"Jump to" lists projects, folders, then files and chats whose names hold t
   assert.equal(jumpRows('kiln', [], new Map(), many).length, JUMP_EACH);
   assert.deepEqual(jumpRows('-kiln', projects, folders, items), []);
   assert.deepEqual(jumpRows('studio -street', projects, folders, items), []);
+});
+
+test('a passage snippet loses the quote marks at the start of its lines, and nothing else', () => {
+  assert.equal(withoutQuoteMarks('why each <b>price</b> was chosen.\n&gt;\n&gt; When someone opens it'), 'why each <b>price</b> was chosen.\n\nWhen someone opens it');
+  assert.equal(withoutQuoteMarks('&gt; &gt; the <b>price</b>'), 'the <b>price</b>');
+  assert.equal(withoutQuoteMarks('a &gt; b, and <b>price</b> &gt; 4'), 'a &gt; b, and <b>price</b> &gt; 4');
 });

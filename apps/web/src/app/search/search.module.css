@@ -1,20 +1,17 @@
-/* The search results page (ADR-0023 §4 to §6). One column at every width: the field, what the search covers (a quiet
-   box, as the New look draws it), then the results. From 43.75em (700 px) a row gets more room. Lines of text stay
+/* The search results page (ADR-0023 §4 to §6). One column at every width: the field, what the search covers (one
+   quiet line that opens), then the results. From 43.75em (700 px) a row gets more room. Lines of text stay
    near 70 characters at every width. */
-.page {
-  max-width: 68rem;
-}
-
 /* The field and its button: one row where the field has room for its hint in full, the button under the field where
    it has not (a narrow phone). The field takes the spare room of a row; the button keeps its word whole and fills a
    row of its own. */
 .page .form {
   flex-wrap: wrap;
-  max-width: 44rem;
-  margin-bottom: 0;
+  margin: 0;
 }
 
 .page .form input {
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-4);
   flex: 999 1 15rem;
   min-height: var(--target);
 }
@@ -25,8 +22,7 @@
 }
 
 .help {
-  max-width: 44rem;
-  margin: var(--space-1) 0 0;
+  margin: var(--space-2) 0 0;
 }
 
 .next {
@@ -39,33 +35,38 @@
   margin-top: var(--space-4);
 }
 
-/* What the search covers: a quiet box above the results. A "Find only, no AI" tag, what was searched and what was
-   left out, then the way to ask the same in a chat. */
+/* What the search covers, above the results: one line with its tag, which opens to what was searched and what was left
+   out, and the way to ask the same in a chat at the right (under it on a phone). */
 .scope {
-  max-width: 44rem;
-  margin-top: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  color: var(--fg);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-4);
+  margin-top: var(--space-2);
+  color: var(--muted);
   font-size: var(--text-sm);
 }
 
 .scope p {
-  max-width: var(--measure);
   margin: 0;
 }
 
-.scope p + p {
-  margin-top: var(--space-2);
+.coversLine {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target);
 }
 
-.scope .ask {
-  margin-top: var(--space-1);
+.covers p {
+  padding-block: var(--space-1);
+  color: var(--fg);
 }
 
-/* A link in a line of small text: a full-size target around the words. */
+.covers p:last-child {
+  padding-bottom: var(--space-3);
+}
+
 .scope .ask a {
   display: inline-flex;
   align-items: center;
@@ -78,27 +79,14 @@
   overflow-wrap: anywhere;
 }
 
-/* Nothing typed yet, or nothing found: what to do next. */
-.empty {
-  max-width: 44rem;
+/* Links inside the sentences of an empty card: a full-size target around the words. */
+.page :global(.card.empty) a {
+  padding-block: 0.8125rem;
 }
 
-.empty h2 {
-  margin: 0 0 var(--space-2);
-  overflow-wrap: anywhere;
-}
-
-.empty p {
-  margin: 0 0 var(--space-2);
-}
-
-.empty p:last-child {
-  margin-bottom: 0;
-}
-
-.empty a {
-  display: inline-block;
-  padding: 0.5rem 0;
+.page :global(.card.empty) h2 {
+  font-family: var(--font-display);
+  font-weight: 400;
 }
 
 .group {
@@ -119,25 +107,43 @@
   padding: 0;
 }
 
-/* One result. Every line wraps a long unbroken run (a path, markup typed into a title) instead of pushing the page
+/* One result, as the prototype draws a row: a 40 px tile, then its words. Every line wraps a long unbroken run (a path, markup typed into a title) instead of pushing the page
    sideways. */
 .row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 0.875rem;
+  padding: 0.875rem 0;
+  border-top: 1px solid var(--line-soft);
+  overflow-wrap: anywhere;
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-field);
+  background: var(--surface-2);
+  color: var(--fg-2);
+}
+
+.tile :global(.icon) {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.words {
   display: flex;
   flex-direction: column;
-  gap: 0.125rem;
   min-width: 0;
-  max-width: 44rem;
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--line);
-  overflow-wrap: anywhere;
 }
 
 .row:first-child {
   border-top: 0;
 }
 
-/* The words the search found. Bold and underlined, so they never stand out by colour alone; the yellow marker stays
-   for the words a record quotes. */
+/* The words the search found. Bold and underlined, so they never stand out by colour alone. */
 .row mark {
   background: none;
   color: inherit;
@@ -145,6 +151,17 @@
   text-decoration-line: underline;
   text-decoration-thickness: 0.14em;
   text-underline-offset: 0.18em;
+}
+
+/* In a passage they are words a source is quoted on, so they take the yellow marker too (ADR-0023 §3); in a name or a
+   record's sentence they do not. */
+.row .said mark {
+  padding: 0.125rem 0.1875rem;
+  border-radius: 0.25rem;
+  background: var(--mark);
+  color: var(--on-mark);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* A passage leads with what was said, in the body face at full contrast and the reading line height. */
@@ -159,23 +176,39 @@
 .title {
   align-self: flex-start;
   display: inline-block;
-  padding: 0.5625rem 0;
+  padding: 0.5rem 0;
+  color: var(--fg);
+  font-size: var(--text-card);
   font-weight: 600;
-  font-size: var(--text-lg);
+  text-decoration: none;
 }
 
-/* A name under "Jump to": a link with a full-size target, what it is and where under it. */
+.title:hover,
+.title:focus-visible,
+.name:hover,
+.name:focus-visible {
+  text-decoration: underline;
+}
+
+/* A name under "Jump to": a link with a full-size target, what it is and where under it. The words are the link's own
+   text, never flex items, so a word the search marked keeps the spaces around it. */
 .name {
   align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
+  display: inline-block;
+  padding-block: 0.6875rem;
+  margin-block: -0.6875rem;
+  color: var(--fg);
   font-weight: 600;
+  text-decoration: none;
 }
 
 .row.jump {
-  gap: 0;
-  padding: var(--space-2) 0;
+  align-items: center;
+  padding: 0.75rem 0;
+}
+
+.row.jump .words {
+  gap: 0.125rem;
 }
 
 /* Where else in the record the words were found. */
@@ -189,14 +222,12 @@
   max-width: var(--measure);
 }
 
-/* The quote, edged and tinted in the record's kind colour (data-kind on the box, globals.css section 6). */
+/* The quote, set as a quotation, with the marker down its side as every quoted block has (globals.css .excerpt). */
 .quote {
-  margin: 0;
-  padding: var(--space-2) 0.875rem;
-  border-left: 3px solid var(--kind-line, var(--accent));
-  background: var(--kind-bg, var(--bg));
+  margin: 0 0 var(--space-1);
+  padding: 0 0 0 0.875rem;
+  border-left: 3px solid var(--mark);
   color: var(--fg);
-  font-family: var(--font-serif);
   line-height: var(--leading-reading);
 }
 
@@ -217,11 +248,20 @@
   font-size: var(--text-sm);
 }
 
-/* Links inside a line of small text: a 44 px target around the words. */
+/* Links inside a line of small text: a 44 px target around the words, which leaves the line its height; the lines that
+   hold one stand far enough apart for it. */
 .from a,
 .where a {
-  display: inline-block;
-  padding: 0.75rem 0;
+  padding-block: 0.875rem;
+}
+
+.quoted + .where,
+.source + .where:has(a) {
+  margin-top: var(--space-3);
+}
+
+.where:has(a) + .tags {
+  margin-top: var(--space-2);
 }
 
 .tags {
@@ -278,12 +318,8 @@
 
 /* Tablet (700 px and wider): more air around a row. */
 @media (width >= 43.75em) {
-  .row {
-    padding: var(--space-4) 0;
-  }
-
   .scope {
-    padding: var(--space-4) var(--space-5);
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .technical .pairs {
@@ -299,5 +335,10 @@
   .row mark {
     background: none;
     color: inherit;
+  }
+
+  .row .said mark {
+    background: Highlight;
+    color: HighlightText;
   }
 }

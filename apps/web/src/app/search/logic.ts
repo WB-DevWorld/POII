@@ -15,6 +15,15 @@ export const SEARCH_LIMIT = 50;
 /** The longest query the API takes. */
 export const QUERY_MAX = 500;
 
+/**
+ * A passage's snippet as a line of words. A conversation is kept as Markdown, each message as a quote, so a snippet holds
+ * the quote marks of its lines ("> > When someone"). They are taken off the start of a line for display only: the text
+ * itself and where the result opens (`span`) are untouched, and a ">" inside a line stays.
+ */
+export function withoutQuoteMarks(headline: string): string {
+  return headline.replace(/(^|\n)[ \t]*(?:&gt;[ \t]?)+/g, '$1');
+}
+
 /** The words to search for, from `?q=`: trimmed and cut to what the API takes. Empty: nothing is searched. */
 export function queryOf(value: string | undefined): string {
   return (value ?? '').trim().slice(0, QUERY_MAX);
