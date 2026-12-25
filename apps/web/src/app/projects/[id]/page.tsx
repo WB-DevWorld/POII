@@ -16,11 +16,12 @@ import {
 } from '@/lib/project-page';
 import { shortQuote } from '@/lib/short-quote';
 import { suggestionsHref } from '@/lib/suggestions';
+import { ProjectActivity } from './ProjectActivity';
 import { ProjectConnections } from './ProjectConnections';
 import s from './project.module.css';
 
 // A project's own page (ADR-0023 §4, step 4): what it is, where it stands, its chats, files and records, and where they
-// come from, in five sections: Overview, Chats, Files and folders, Records, Connections (ProjectConnections.tsx).
+// come from, in five sections: Overview (its last five weeks, ProjectActivity.tsx), Chats, Files and folders, Records, Connections (ProjectConnections.tsx).
 // Timeline comes after launch (the owner's decision of 2026-12-15). The sections are links, each its own address, so
 // the page works without JavaScript and a section can be linked to. Filing, folders and the rest of organising stay in
 // All files and folders, which every section links to. Each part is a card; a row leads with its words (§6): a stands
@@ -216,6 +217,8 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const archived = !!project.archivedAt;
   // Adding a source from here files it in this project (sources/new reads `?project=`).
   const addHref = `/sources/new?project=${project.id}`;
+  const { counts, activity } = page.data;
+  const tabCounts: Partial<Record<ProjectSection, number>> = { chats: counts.chats, files: total, records: counts.records };
   const nothingYet =
     section === 'overview' && !!decisions?.ok && !decisions.data.length && !!questions?.ok && !questions.data.length && sources.ok && total === 0;
   const standRows = [
@@ -248,8 +251,8 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           </div>
           {project.archivedAt ? null : (
             <p className={`${s.actions} ${s.headActions}`} data-testid="project-bring-in">
-              <a className={`button secondary ${s.bringIn}`} href="/imports/library/new">Bring in an export or files</a>
-              <a className="button" href={addHref} data-testid="project-add-source">Add a source</a>
+              <a className={`button secondary ${s.bringIn}`} href="/imports/library/new"><Icon name="import" />Bring in an export or files</a>
+              <a className="button" href={addHref} data-testid="project-add-source"><Icon name="plus" />Add a source</a>
             </p>
           )}
         </div>
@@ -261,12 +264,12 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
             <li key={key}>
               <a href={projectHref(project.id, key)} aria-current={key === section ? 'page' : undefined} data-code={key}>
                 {PROJECT_SECTION_LABELS[key]}
-                {key === 'files' && sources.ok ? (
+                {tabCounts[key] === undefined ? null : (
                   <>
                     {' '}
-                    <span className={s.count} data-testid="project-files-count">{total}</span>
+                    <span className={s.count} data-testid={`project-${key}-count`}>{tabCounts[key]}</span>
                   </>
-                ) : null}
+                )}
               </a>
             </li>
           ))}
@@ -295,6 +298,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
 
       {section === 'overview' && !nothingYet ? (
         <div className={s.overview}>
+          {activity && !archived ? <ProjectActivity activity={activity} /> : null}
           <section className={`card ${s.card} ${s.stands}`} aria-labelledby="stands">
             <h2 id="stands">Where this project stands</h2>
             <p className={s.hint}>Decisions in force, questions still open and what waits for review, from the sources filed here.</p>
@@ -318,7 +322,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           </section>
           <div className={s.stack}>
           <section className={`card ${s.card}`} aria-labelledby="latest-chats">
-            <CardHead id="latest-chats" title="Latest chats" href={projectHref(project.id, 'chats')} link="All chats" />
+            <CardHead id="latest-chats" title="Latest chats" href={projectHref(project.id, 'chats')} link={<>All {counts.chats}<span className="visually-hidden"> chats</span></>} />
             <Rows result={sources} rows={chats.slice(0, OVERVIEW_ROWS)} empty="No chats filed here yet." title="The chats">
               {source => <SourceRow key={source.id} source={source} />}
             </Rows>

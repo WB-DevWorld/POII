@@ -62,6 +62,23 @@
   color: var(--muted);
 }
 
+/* The page's opening sentence, as on every other page: 18 px from a tablet up. */
+.project .purpose {
+  max-width: 36em;
+  text-wrap: pretty;
+}
+
+@media (width >= 43.75em) {
+  .project .purpose {
+    font-size: var(--text-lg);
+  }
+}
+
+.headActions :global(.icon) {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -79,7 +96,7 @@
 
 /* The sections: links, one address each, so they work without JavaScript. They read as the prototype's tabs: 48 px
    tall, 28 px apart, muted words; the one in view says so (aria-current) and is in the text colour, heavier, with a
-   2 px underline, never by colour alone. "Files and folders" carries its count in a pill. */
+   2 px underline, never by colour alone. Chats, Files and folders and Records carry their counts in a pill. */
 .sections {
   margin: 0 0 var(--space-5);
   border-bottom: 1px solid var(--line);
@@ -169,6 +186,26 @@
   padding-bottom: var(--space-1);
 }
 
+/* The Overview's cards are its sections, so their headings are section headings in the serif, as drawn. */
+.project .cardHead h2,
+.project .stands h2,
+.project .nothing h2 {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 400;
+  font-synthesis-weight: none;
+  line-height: 1.15;
+  letter-spacing: -0.012em;
+}
+
+@media (width >= 43.75em) {
+  .project .cardHead h2,
+  .project .stands h2,
+  .project .nothing h2 {
+    font-size: var(--text-2xl);
+  }
+}
+
 .link {
   display: inline-flex;
   align-items: center;
@@ -201,6 +238,138 @@
   .overview {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .overview > .activity {
+    grid-column: 1 / -1;
+  }
+}
+
+/* "Five weeks of this project" (ProjectActivity.tsx): 35 days side by side, each its ring, files over chats, on one
+   line. Seven days to a week, so the five dates under them stand at the start of their own week. */
+.activity {
+  padding-bottom: var(--space-3);
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.key i {
+  width: 0.625rem;
+  height: 0.625rem;
+}
+
+.strip {
+  display: flex;
+  align-items: flex-end;
+  height: 6rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--space-2);
+}
+
+.day {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.day svg,
+.noBar {
+  display: block;
+  flex: none;
+  width: 0.375rem;
+}
+
+.chatsBar,
+.filesBar {
+  border-radius: 3px;
+  background: var(--accent);
+  forced-color-adjust: none;
+}
+
+.filesBar {
+  background: var(--chart-gold);
+}
+
+.noBar {
+  height: 3px;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.ring {
+  flex: none;
+  width: 0.5625rem;
+  height: 0.5625rem;
+  border: 2px solid var(--fg);
+  border-radius: var(--radius-pill);
+}
+
+.day .ring {
+  margin-bottom: 1px;
+}
+
+@media (width >= 43.75em) {
+  .strip {
+    height: 7.5rem;
+  }
+
+  .day svg,
+  .noBar {
+    width: 0.625rem;
+  }
+}
+
+.weeks {
+  display: flex;
+  margin-top: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.weeks span {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.activityWords {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-ui);
+}
+
+.dayList {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  columns: 16rem;
+}
+
+.dayList li {
+  padding: var(--space-1) 0;
+  break-inside: avoid;
+}
+
+.dayName {
+  display: inline-block;
+  min-width: 4rem;
+  color: var(--muted);
 }
 
 /* A card's heading inside a section ("Decided now", "Still open"): the section heading's serif, as the cards of the
@@ -386,9 +555,9 @@
   padding: var(--space-2) 0;
 }
 
-@container (min-width: 30rem) {
+@container (min-width: 26rem) {
   .stand {
-    grid-template-columns: 8rem minmax(0, 1fr) auto;
+    grid-template-columns: 7.75rem minmax(0, 1fr) auto;
     grid-template-areas: 'tag text end';
   }
 }

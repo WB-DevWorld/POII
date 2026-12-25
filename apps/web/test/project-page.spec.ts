@@ -38,7 +38,7 @@ test('a project page: where it stands, its files and folders, and its records, w
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Harbour depot ${runId}`);
   await expect(page.getByTestId('project-purpose')).toHaveText(`Moving the depot to the harbour (${runId}).`);
   const sections = page.getByTestId('project-sections');
-  await expect(sections.getByRole('link')).toHaveText(['Overview', 'Chats', /^Files and folders\s*1$/, 'Records', 'Connections']);
+  await expect(sections.getByRole('link')).toHaveText(['Overview', /^Chats\s*0$/, /^Files and folders\s*1$/, /^Records\s*2$/, 'Connections']);
   await expect(sections.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('project-files-count')).toHaveText('1');
 
@@ -56,6 +56,14 @@ test('a project page: where it stands, its files and folders, and its records, w
   await expect(sourceRow.getByTestId('project-source-waiting')).toHaveText('1 awaiting review');
   await expect(page.getByText('No chats filed here yet.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'All 1 files and folders' })).toHaveAttribute('href', `/projects/${project.id}?section=files`);
+
+  // Its last five weeks: a day for each, one picture with a sentence, and the same days in words.
+  const activity = page.getByTestId('project-activity');
+  await expect(activity.getByRole('heading', { name: 'Five weeks of this project' })).toBeVisible();
+  await expect(activity.locator('[data-day]')).toHaveCount(35);
+  await expect(activity.getByRole('img')).toHaveAccessibleName(/^Activity by day from .+ to .+\. The busiest day is .+, with 1 file and 1 decision\.$/);
+  await activity.getByText('Each day in words').click();
+  await expect(activity.getByTestId('project-activity-days').getByRole('listitem')).toHaveText([/1 file and 1 decision$/]);
 
   await sections.getByRole('link', { name: 'Files and folders' }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${project.id}\\?section=files$`));

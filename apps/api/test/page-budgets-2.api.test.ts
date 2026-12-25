@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
   AI_CONTEXT_HEADER, ChatCreatedResponse, ChatDetail, CreatedTokenResponse, CurrentDecision, FolderListResponse, FolderView, LabelPageResponse, LabelView,
-  PicturePageResponse, ProjectPageResponse, ProjectView, ReaderContextResponse, RecordDetail, RecordPageResponse, RecordSummary, SourceView, SuggestionsResponse,
+  PicturePageResponse, PROJECT_ACTIVITY_DAYS, ProjectPageResponse, ProjectView, ReaderContextResponse, RecordDetail, RecordPageResponse, RecordSummary, SourceView, SuggestionsResponse,
 } from '@poii/contracts';
 import { DAY, fromNow, session, startSigninApi, type Browserish } from './auth-helpers.js';
 import { createFreshDatabase, nonce, skipIntegration, span, type TestApi } from './helpers.js';
@@ -95,11 +95,24 @@ describe('page budgets, second batch (integration, fresh database)', { skip: ski
     assert.equal(overview.waiting, SuggestionsResponse.parse(await ok(c.get(`/v1/suggestions?projectId=${p.id}&limit=1`))).total);
     assert.equal(overview.folders, null);
     assert.equal(overview.connections, null);
+    const questions = await ok<unknown[]>(c.get(`/v1/questions/open?projectId=${p.id}`));
+    assert.deepEqual(overview.counts, { chats: overview.browse.items.filter(i => ['import', 'chat'].includes(i.source.kind)).length, records: decisions.length + questions.length });
+    // The days of the chart: all of them, oldest first, today last, holding what was filed and confirmed today.
+    assert.ok(overview.activity);
+    assert.equal(overview.activity.length, PROJECT_ACTIVITY_DAYS);
+    assert.deepEqual(overview.activity.map(d => d.day), [...overview.activity.map(d => d.day)].sort());
+    const sum = (key: 'chats' | 'files' | 'decisions') => overview.activity!.reduce((n, d) => n + d[key], 0);
+    assert.deepEqual([sum('chats') + sum('files'), sum('decisions')], [overview.browse.total, decisions.length]);
+    const lastDay = overview.activity.at(-1)!;
+    const created = overview.browse.items.map(i => i.source.createdAt.slice(0, 10));
+    assert.equal(lastDay.chats + lastDay.files, created.filter(d => d === lastDay.day).length);
 
     const files = await page('section=files');
     assert.deepEqual(files.folders, await ok(c.get(`/v1/projects/${p.id}/folders`)));
     const records = await page('section=records');
     assert.deepEqual(records.decisions, decisions);
+    assert.deepEqual(records.counts, overview.counts);
+    assert.equal(records.activity, null);
     assert.equal(records.browse.items.length, 1, 'Records reads only the count of the sources');
 
     const connections = await page('section=connections&sourcesLimit=200&linksRead=50');
