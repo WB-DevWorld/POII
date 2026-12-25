@@ -2,6 +2,42 @@
 
 Newest entry first. Every entry says what was run and what was not. Mocked work is labelled mocked.
 
+## Launch pull requests, second part, and the page budget check — 2026-12-24 UTC
+
+Docs only: this entry. It continues "Launch pull requests merged one group at a time" below, with the same method and the same sources (GitHub, and `/health/version` on staging).
+
+| Live on staging (UTC) | `main` | Pull requests | Deploy run |
+| --- | --- | --- | --- |
+| 12-24 14:38 | `8be0654` | [#407](https://github.com/WB-DevWorld/POII/pull/407) (gated): a source's old details page folds into the Reader. [#428](https://github.com/WB-DevWorld/POII/pull/428): counts on the Files page. Docs and records: [#427](https://github.com/WB-DevWorld/POII/pull/427), [#391](https://github.com/WB-DevWorld/POII/pull/391) (gated) | [51605231963](https://github.com/WB-DevWorld/POII/actions/runs/51605231963), second attempt |
+| 12-24 15:26 | `b57acd5` | [#413](https://github.com/WB-DevWorld/POII/pull/413) (gated): the Reader's Details send the source text once. Docs: [#429](https://github.com/WB-DevWorld/POII/pull/429) | [51614069086](https://github.com/WB-DevWorld/POII/actions/runs/51614069086) |
+| 12-24 16:38 | `cee92c0` | [#408](https://github.com/WB-DevWorld/POII/pull/408) (gated): a save without an answer reads as not confirmed. [#315](https://github.com/WB-DevWorld/POII/pull/315) (gated, CI only): the hook's test against the real API | [51626154732](https://github.com/WB-DevWorld/POII/actions/runs/51626154732) |
+| 12-24 18:57 | `2eb1984` | [#392](https://github.com/WB-DevWorld/POII/pull/392) (gated): 13 package updates. [#397](https://github.com/WB-DevWorld/POII/pull/397) was closed: the hono security fix it was for came with this one | [51643053956](https://github.com/WB-DevWorld/POII/actions/runs/51643053956), second attempt |
+| 12-24 19:57 | `c2ae584` | [#406](https://github.com/WB-DevWorld/POII/pull/406) (gated): the ADR-0027 feature settings reach the API, each off by default. [#432](https://github.com/WB-DevWorld/POII/pull/432): on a phone the AI tag under a title starts its own line | [51656739086](https://github.com/WB-DevWorld/POII/actions/runs/51656739086) |
+| 12-24 20:52 | `9588fc1` | [#419](https://github.com/WB-DevWorld/POII/pull/419) (gated, CI and tests only): the page budget check | [51664855055](https://github.com/WB-DevWorld/POII/actions/runs/51664855055) |
+
+Every pull request the owner had approved by then is merged. Open when this was written: [#426](https://github.com/WB-DevWorld/POII/pull/426) (gated, saving Claude Code chats, migration `0024_capture`) and [#433](https://github.com/WB-DevWorld/POII/pull/433) (gated, the AccessLobby refusal message), both waiting for the owner's approval.
+
+**The page budget check** (#419) now runs on every pull request: at most 6 API calls, 2 rounds and 150 KB of JSON for one render of each page of `apps/web/test/screens.ts`. Before the merge it was run on `c2ae584` with #419: 75 pages, all within. With #426 added, the Assistants page took 3 rounds. #426 was corrected, and its CI on `6a54bef` shows 5 calls in 2 rounds.
+
+**Two second attempts.** The first attempt on `8be0654` was cancelled by mistake at 14:37 UTC, when staging already served the new version; the second wrote the manifest. The first on `2eb1984` was cancelled before it deployed, because the Dokploy that POII shares was being maintained.
+
+**Learned**
+
+- CI on `2eb1984` failed once in `apps/web/test/fonts.spec.ts`: a record page moved by 0.2192 against the limit of 0.1. The same commit passed on a rerun. The cause is older than #392: when two late fonts arrive in the same frame, the AI tag could change lines. #432 removes the cause; the limit was not changed.
+- `main` runs one CI at a time. A leftover duplicate run on an older commit held up `cee92c0` by about 25 minutes. Such a run is now cancelled when a newer commit is on `main`.
+- CI on `8be0654` failed once because the public image registry refused a download ("Data limit exceeded"); a rerun passed.
+
+**Not done:** nobody looked at the changed pages on staging by hand for this entry. The staging manifests after 2026-12-21 are not recorded yet. Production does not exist yet and was not touched.
+
+## AccessLobby on staging: the client secret on POII's side — 2026-12-24 UTC
+
+Staging `2eb1984`, client `poii-staging`. Done by the owner in a browser and reported by the session that worked with the owner; no tokens or personal data recorded.
+
+- **Client secret (AccessLobby's register-poii step 7):** the owner set `POII_ACCESSLOBBY_CLIENT_SECRET` and `POII_API_MEMORY_LIMIT=1536m` in Dokploy and redeployed at about 19:19 UTC. `/health/version` afterwards: ready, `accesslobby: on`.
+- **Passed:** the owner's AccessLobby sign-in after the redeploy (about 19:25 UTC). An AccessLobby account without a POII grant is refused (`no_access`), and nothing is created.
+- **Found:** after that refusal the page did not say why, and the next try reused the refused account. #433 corrects both; not merged when this was written.
+- **Still open:** AccessLobby makes the client confidential (its step 8). Then one sign-in, one renewal and one sign-out are to be checked; sessions from before the secret renew only after one more sign-in. Also open: Disconnect at AccessLobby, and rollback.
+
 ## Launch pull requests merged one group at a time — 2026-12-23 to 2026-12-24 UTC
 
 Docs only: this entry. The facts come from GitHub (merge commits, reviews on the merged heads, workflow runs) and from `/health/version` on staging. Every number of tests is the pull request's own report and is not repeated here.
