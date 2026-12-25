@@ -34,20 +34,22 @@
   display: inline-block;
 }
 
+/* 44 px in CSS pixels, not in rem: with the browser's text at 200% a line is tall enough by itself, and nothing needs to
+   reach out of its box. */
 .title::after,
 .from a::after,
 .where a::after {
   content: "";
   position: absolute;
-  inset: -0.6875rem 0;
+  inset: min(0px, calc((100% - 44px) / 2)) 0;
 }
 
 .from a::after {
-  inset: -1.375rem 0 -0.125rem;
+  inset: min(-2px, calc(100% + 2px - 44px)) 0 -2px;
 }
 
 .where a::after {
-  inset: -0.125rem 0 -1.375rem;
+  inset: -2px 0 min(-2px, calc(100% + 2px - 44px));
 }
 
 /* The sentence: the largest thing in the row. */
@@ -187,7 +189,7 @@
 
 /* Over a card's project link there is less room below, so this target reaches further up. */
 .card .from a::after {
-  inset: -1.75rem 0 -0.125rem;
+  inset: min(-2px, calc(100% + 2px - 48px)) 0 -2px;
 }
 
 .card > .where {

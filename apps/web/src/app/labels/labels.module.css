@@ -324,7 +324,7 @@
 .quote::after {
   content: '';
   position: absolute;
-  inset: calc((1lh - var(--target)) / 2) 0;
+  inset: min(0px, calc((1lh - 44px) / 2)) 0;
 }
 
 /* A link in the small words under a title stays above the title's target. */

@@ -1,8 +1,7 @@
 import type { RecordDetail, RecordSummary } from '@poii/contracts';
-import { actorName } from '@/lib/format';
+import { actorName, formatTime } from '@/lib/format';
 import { changeKindTerms, labelOf, lifecycleStatusTerms, markStateTerms, recordKindTerms, statedRoleTerms } from '@/lib/labels';
 import { markStateOf } from '@/lib/reading';
-import { formatTime } from '@/lib/format';
 import { READ_WHERE_SAID, readWhereSaidHref } from '@/lib/rows';
 import s from './RecordStory.module.css';
 
