@@ -4,7 +4,7 @@ import { supersedeRecordAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { RecordFields } from '@/components/RecordFields';
+import { OtherRecordFields, RecordFields } from '@/components/RecordFields';
 import { apiTry } from '@/lib/api';
 import { conflictSourceList, lineRange } from '@/lib/format';
 import { codeTitle, evidenceRoleTerms, labelOf } from '@/lib/labels';
@@ -40,6 +40,9 @@ export default async function SupersedePage({ params }: { params: Params }) {
   }
   const record = result.data;
   const available = record.evidence.filter(e => e.available && e.sourceId);
+  // Who said it is chosen from the list of people: when that list lacks the old record's speaker, the fold that keeps
+  // the other details starts open, so the loss is seen.
+  const keepsSpeaker = !record.statedByActorId || (actors.ok && actors.data.some(a => a.id === record.statedByActorId));
   // Sources a competing time value can be said to come from: what the old record cites, and what its values already name.
   const timeSources = conflictSourceList(
     available.map(e => ({ id: e.sourceId as string, title: e.sourceTitle ?? 'Source' })),
@@ -64,6 +67,8 @@ export default async function SupersedePage({ params }: { params: Params }) {
         draft={draftSpec(person, 'record-supersede', [record.id], `record:${record.id}`, recordDerived(record))}
       >
         <input type="hidden" name="recordId" value={record.id} />
+        {/* What changes comes first: the new words, then the passages they rest on. */}
+        <RecordFields idPrefix="sup" actors={[]} defaults={record} wordsOnly />
         <fieldset>
           <legend>Evidence to keep</legend>
           {available.length === 0 ? <p className="hint">The old record has no passage that can still be shown; add one below.</p> : null}
@@ -87,6 +92,12 @@ export default async function SupersedePage({ params }: { params: Params }) {
               </span>
             </label>
           ))}
+          {available.length ? (
+            <p className="notice warn" data-testid="old-quotes-only">
+              These are the old record’s own words. Add the passage where the new words were said: by its position below, or, once this
+              is saved, with “Cite another passage” on the new record’s page.
+            </p>
+          ) : null}
           <details>
             <summary className="fold">Add another passage by position</summary>
             <p className="hint">
@@ -120,7 +131,10 @@ export default async function SupersedePage({ params }: { params: Params }) {
             </div>
           </details>
         </fieldset>
-        <RecordFields idPrefix="sup" actors={actors.ok ? actors.data : []} defaults={{ ...record, timeConflicts: record.timeConflicts }} conflictSources={timeSources} />
+        <details data-testid="old-details" open={!keepsSpeaker}>
+          <summary className="fold">Other details, kept from the old record: its kind, stage, who said it and times</summary>
+          <OtherRecordFields idPrefix="sup" actors={actors.ok ? actors.data : []} defaults={{ ...record, timeConflicts: record.timeConflicts }} conflictSources={timeSources} />
+        </details>
         <p className={`hint ${s.closing}`}>
           Once the replacement is confirmed, the old record stops being current and the confirmation records which record it replaced.
           Nothing is deleted.

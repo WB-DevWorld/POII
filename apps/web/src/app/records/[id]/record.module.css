@@ -91,16 +91,27 @@
   border-radius: 0;
 }
 
-.form > input[type='hidden'] + fieldset {
+.form > input[type='hidden'] + label {
   margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
+}
+
+.form > details {
+  margin-top: 1rem;
+  border-top: 1px solid var(--line-soft);
+  padding-top: 0.5rem;
 }
 
 .form legend {
   float: left;
   width: 100%;
   padding: 0 0 0.5rem;
+}
+
+/* A fold that is closed over a field the browser refuses (a letter in a position, half a date) shows what it holds, so
+   the browser can point at the field instead of not sending and saying nothing. */
+.form details:not([open]):has(:invalid)::details-content {
+  display: block;
+  content-visibility: visible;
 }
 
 .form legend + * {

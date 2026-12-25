@@ -137,6 +137,22 @@ test('people journey: invite → join → the link is spent → remove → signe
     await expect(p.getByTestId('people-not-allowed')).toBeVisible();
   });
 
+  await test.step('"Save and confirm" is offered to the owner, and never to someone who may not confirm', async () => {
+    await page.goto('/sources/new');
+    await page.locator('#src-title').fill(`Shared notes ${runId}`);
+    await page.locator('#src-content').fill(`We lock the depot at eight (${runId}).`);
+    await page.getByRole('button', { name: 'Save source', exact: true }).click();
+    await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?/);
+    const read = new URL(page.url()).pathname;
+    for (const [who, offered] of [[page, 1], [joined!.page, 0]] as const) {
+      for (const [query, place] of [['select=0-7', 'new-mark'], ['panel=details&fold=write', 'details-write-fold']] as const) {
+        await who.goto(`${read}?${query}`);
+        await expect(who.getByTestId(place)).toBeVisible();
+        await expect(who.getByRole('button', { name: 'Save and confirm' }), `${place}, offered: ${offered}`).toHaveCount(offered);
+      }
+    }
+  });
+
   await test.step('the same link again is refused, with a way to sign in', async () => {
     const visitor = await stranger(browser, viewerLink);
     await expect(visitor.page.getByRole('heading', { level: 1 })).toHaveText('This link has been used');
