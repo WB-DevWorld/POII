@@ -17,7 +17,7 @@ import { DB, STORAGE_PORT } from '../../common/tokens.js';
 import { newId, sha256Hex } from '../../common/util.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import type { Db } from '../../db/client.js';
-import { chat, record, recordEvidence, source, sourceArrival, sourceRevision, sourceTombstone } from '../../db/schema/index.js';
+import { chat, importItem, record, recordEvidence, source, sourceArrival, sourceRevision, sourceTombstone } from '../../db/schema/index.js';
 import type { Exec, SourceRow } from '../../db/types.js';
 import { computeLocator, DELETED_EXCERPT, reanchor } from '../../domain/locator.js';
 import { normalisedSha256 } from '../../domain/normalise.js';
@@ -537,6 +537,21 @@ export class SourcesService {
     return rows.map(r => r.recordId);
   }
 
+  /**
+   * Deleting a source clears the import items holding the same content: title, first lines, file name and stored text. The
+   * item's row stays, marked `deleted`, so the batch's counts and review add up. Items whose content differs are their own
+   * material and are not touched. Returns the storage keys to delete.
+   */
+  private async forgetImportItems(tx: Exec, workspaceId: string, sourceId: string): Promise<string[]> {
+    const items = await tx.update(importItem)
+      .set({ title: DELETED_EXCERPT, preview: '', fileName: null, existingState: 'deleted' })
+      .where(and(eq(importItem.workspaceId, workspaceId), or(
+        eq(importItem.sourceId, sourceId), and(eq(importItem.existingSourceId, sourceId), eq(importItem.existingState, 'unchanged')),
+      )))
+      .returning({ key: importItem.storageKey });
+    return items.map(i => i.key);
+  }
+
   /** Hard delete: content, revisions, originals and search entries go; a tombstone stays; evidence becomes unavailable. */
   async remove(ctx: RequestContext, id: string, input: DeleteSource): Promise<void> {
     requireCapability(ctx.actor, 'delete');
@@ -569,7 +584,8 @@ export class SourcesService {
       await audit(tx, ctx, 'source.deleted', 'source', id, {
         reason: input.reason ?? null, revisionCount: revisions.length, affectedRecordIds: recordIds,
       });
-      return revisions.map(r => r.storageKey).filter((k): k is string => !!k);
+      const itemKeys = await this.forgetImportItems(tx, ctx.workspace.id, id);
+      return [...revisions.map(r => r.storageKey).filter((k): k is string => !!k), ...itemKeys];
     });
     for (const key of keys) await this.storage.delete(key).catch(() => undefined);
   }
