@@ -22,7 +22,7 @@ Rules are marked **required** or **recommended** so that an agent implementing t
 - Use the glossary words: a candidate is "awaiting review", supersede is "replace", a span is a "passage", attribution is "who said it", lifecycle status is "stage", approval is "confirmed by". Write for a colleague who has never seen POII.
 - Name an action by its real effect: "Save for review", not "Create candidate"; "Write a replacement…", not "Supersede…". A button never claims more than happens. Saving a record does not confirm it, and an export does not mean an agent has read it.
 - After an action, say what changed and what did not ("The record it replaces stays current until …"). Before a destructive action, say what is lost, what stays, and whether it can be undone.
-- Keep "not known" apart from "no" or "never" everywhere: unknown times, an unknown stage and a speaker who was not recorded are shown as such, never as an empty field or a negative.
+- Keep "not known" apart from "no" or "never" everywhere: unknown times, an unknown stage and a speaker who was not recorded are shown as such, never as an empty field or a negative. One exception (owner's decision of 2026-12-25): a row in a list leaves out the tag "Stage not known", because on nearly every row it hides the tags that matter. The record's own page still says it, the stage filter still finds those records, and a stage that is known is shown in every list.
 - Do not show certainty that is not there. Who said something, whether it was confirmed, whether it was replaced, and whether its quoted passage still matches are separate facts, shown separately, never one combined badge.
 
 ### 3. Messages (required)

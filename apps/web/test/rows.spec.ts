@@ -1,6 +1,6 @@
 import { request as apiRequest, type Locator, type Page } from '@playwright/test';
 import {
-  anchorResultTerms, assignmentMadeByTerms, assignmentStateTerms, changeKindTerms, evidenceRoleTerms, labelKindTerms, lifecycleStatusTerms, markStateTerms,
+  anchorResultTerms, assignmentMadeByTerms, assignmentStateTerms, changeKindTerms, evidenceRoleTerms, labelKindTerms, labelOf, lifecycleStatusTerms, markStateTerms,
   mentionTypeTerms, recordKindTerms, reviewStateTerms, sourceKindTerms, stalenessTerms, statedRoleTerms, statementModeTerms,
 } from '../src/lib/labels';
 import { READ_WHERE_SAID, leadsWithCode } from '../src/lib/rows';
@@ -170,14 +170,49 @@ test('the records list and the waiting list: the sentence first, then who said i
   await expect(waiting.getByTestId('row-edit')).toHaveAttribute('href', `/records/${seed.candidateId}?edit=1#edit`);
   await expect(waiting.getByTestId('row-open')).toHaveAttribute('href', `/records/${seed.candidateId}`);
   await expect(waiting.getByTestId('row-add-passage')).toHaveAttribute('href', `/files?addTo=${seed.candidateId}`);
-  // A card here says its kind, that it awaits review and its stage, nothing more; the sentence is the card's heading.
-  await expect(waiting.getByTestId('lifecycle-status')).toHaveCount(1);
+  // A card here says its kind and that it awaits review, and its stage once somebody said it (nobody did for this
+  // one), nothing more; the sentence is the card's heading.
+  await expect(waiting.getByTestId('record-row-tags').locator('.tag')).toHaveText([labelOf(recordKindTerms, 'requirement'), labelOf(reviewStateTerms, 'candidate')]);
   await expect(waiting.getByTestId('record-row-tags').locator('[data-testid="stated-role"], [data-testid="statement-mode"]')).toHaveCount(0);
   await expect(waiting.getByRole('heading', { level: 2 })).toHaveText(`Delivery notes name the driver (${seed.runId})`);
   // No main action at the head of the waiting list, no review filter, and its chip is the one marked.
   await expect(page.getByTestId('main-action')).toHaveCount(0);
   await expect(page.getByTestId('records-review')).toHaveCount(0);
   await expect(page.getByTestId('records-chip-waiting')).toHaveAttribute('aria-current', 'page');
+});
+
+test('a list leaves out "Stage not known", and the record’s own page says it; "Never checked" stays', async ({ page, request }) => {
+  const words = 'We keep the weekly delivery on Tuesdays.';
+  const source = (await (await request.get(`${api}/v1/sources/${seed.sourceId}`)).json()) as { currentRevision: { contentText: string } };
+  const startChar = source.currentRevision.contentText.indexOf(words);
+  const made = await request.post(`${api}/v1/records`, {
+    data: {
+      kind: 'decision', title: `Tuesdays stay as they are (${seed.runId})`, statedRole: 'owner', statementMode: 'quoted',
+      evidence: [{ sourceId: seed.sourceId, startChar, endChar: startChar + words.length }],
+    },
+  });
+  expect(made.ok()).toBe(true);
+  const { id } = (await made.json()) as { id: string };
+  expect((await request.post(`${api}/v1/records/${id}/confirm`, { data: {} })).ok()).toBe(true);
+
+  const lists = ['/records', '/records?current=true', '/records?current=true&kind=decision', `/picture?area=${seed.projectId}`];
+  const row = page.locator(`main [data-record-id="${id}"]`).filter({ has: page.getByTestId('record-row-title') });
+  for (const list of lists) {
+    await page.goto(list);
+    await expect(row, list).toHaveCount(1);
+    await expect(row.getByTestId('lifecycle-status'), list).toHaveCount(0);
+    // Whether it was seen in practice is said as before, on the lists of what counts now.
+    await expect(row.getByTestId('staleness'), list).toHaveCount(list === '/records' ? 0 : 1);
+  }
+  await page.goto(`/records/${id}`);
+  await expect(page.locator('main').getByTestId('lifecycle-status').first()).toHaveText(labelOf(lifecycleStatusTerms, 'unknown'));
+
+  // Once its stage is set, every list says it.
+  expect((await request.post(`${api}/v1/records/${id}/status`, { data: { lifecycleStatus: 'implemented', observedAt: null, observedAtStatus: 'unknown' } })).ok()).toBe(true);
+  for (const list of lists) {
+    await page.goto(list);
+    await expect(row.getByTestId('lifecycle-status'), list).toHaveAttribute('data-code', 'implemented');
+  }
 });
 
 test('an empty list says what to do first', async ({ page }) => {
