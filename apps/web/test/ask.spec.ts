@@ -174,7 +174,7 @@ test('Ask once from /ask: Enter sends, the chat opens at the answer with labels,
     // The box's button names the model chosen, the recommended one (the settings' provider at Ask POII's tier); the
     // line under the box says what the way chosen does.
     await expect(start.getByTestId('ask-menu-button')).toContainText('Recommended');
-    await expect(start.getByTestId('ask-line')).toHaveText(/^Ask once: approve for this chat: You approve once/, { useInnerText: true });
+    await expect(start.getByTestId('ask-line')).toHaveText(/^You approve sending to AI once for this chat\./, { useInnerText: true });
     // Behind it: the models, only those that can be used, as radio buttons, and "How POII answers" with the approval.
     await openMenu(start);
     await expect(start.getByRole('radio', { name: 'Ask once: approve for this chat' })).toBeChecked();
@@ -312,7 +312,7 @@ test('Ask once from /ask: Enter sends, the chat opens at the answer with labels,
     // chosen, here the approval (ADR-0023 §2).
     const next = page.getByTestId('ask-message-form');
     expect(await next.getByTestId('ask-menu').evaluate(el => el.hasAttribute('popover') && !el.matches(':popover-open'))).toBe(true);
-    await expect(next.getByTestId('ask-line')).toHaveText(/^Under your approval for this chat: POII sends without asking again/, { useInnerText: true });
+    await expect(next.getByTestId('ask-line')).toHaveText(/^Sending to AI is approved for this chat\./, { useInnerText: true });
     await expect(next.getByTestId('ask-menu-button')).not.toHaveText('', { useInnerText: true });
     await expect(next.getByTestId('ask-message-field')).toHaveAttribute('placeholder', 'Ask a follow-up');
     await expectNoSeriousAxeFindings(page, 'an answered chat');
@@ -558,11 +558,19 @@ test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in on
         expect(await quoteStyle(page.locator('#turn-1 blockquote').first()), 'quoted words on a phone: the serif at 22 px').toEqual({ family: 'Instrument Serif', size: '22px', rule: 'none', chip: 'Geist' });
       }
     }
-    // /ask's question box is in the page's flow. A chat's message box is docked at the foot of the screen (ADR-0023 §2,
-    // amending ADR-0020 §9), and nothing at the end of the page stays under it: the page keeps room for it.
+    // The message box of /ask and of a chat is docked at the foot of the screen (ADR-0023 §2, amending ADR-0020 §9), and
+    // nothing at the end of the page stays under it: the page keeps room for it.
     await page.goto(web(`/ask?source=${sourceId}`));
     await expect(page.getByTestId('ask-start-form').getByTestId('ask-message-field')).toBeVisible();
-    expect(await page.getByTestId('ask-start-form').evaluate(el => getComputedStyle(el.closest('section') ?? el).position)).toBe('static');
+    const first = page.getByTestId('ask-start-form').locator('[data-dock="ask"]');
+    expect(await first.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
+    const firstAt = (await first.boundingBox())!;
+    expect(Math.round(firstAt.y + firstAt.height), "/ask's box sits on the foot of the screen").toBe(740);
+    expect(firstAt.height, "/ask's box leaves most of the screen to the page").toBeLessThan(740 / 3);
+    await expect(first.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({ ratio: 1 });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const last = (await page.locator('#main').boundingBox())!;
+    expect(last.y + last.height, "the end of /ask clears its box").toBeLessThanOrEqual(firstAt.y + 0.5);
     await page.goto(web(`/ask/${chatId}`));
     const box = page.locator('#ask-message');
     expect(await box.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
@@ -725,7 +733,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
       const box = (await sheet.boundingBox())!;
       expect(Math.round(box.y + box.height), 'the sheet sits on the foot of the screen').toBe(844);
       expect(box.width).toBe(390);
-      expect(Math.round(box.height), 'it takes 60% of the screen, as a mark\'s card does').toBe(Math.round(844 * 0.6));
+      expect(Math.round(box.height), 'it takes 84% of the screen, less what keeps the top bar and the head row in view').toBe(Math.min(Math.round(844 * 0.84), 844 - 132));
       const title = (await plain.getByRole('heading', { level: 1 }).boundingBox())!;
       expect(title.y + title.height, 'it never reaches the page\'s title').toBeLessThanOrEqual(box.y);
       // At 200% text the head row grows taller than the room above a sheet that still holds its close button and a few
