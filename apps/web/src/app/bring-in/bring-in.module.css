@@ -2,6 +2,7 @@
    The whole card is the link's target; its name is the title alone. */
 .ways {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   margin: var(--space-6) 0 var(--space-4);
   padding: 0;
@@ -39,8 +40,10 @@
 .words {
   display: grid;
   flex: 1;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .title {
@@ -56,19 +59,20 @@
   content: "";
 }
 
-/* The ring goes round the card, which is what a press lands on. */
-.title:focus-visible {
-  outline: none;
-}
-
-.title:focus-visible::after {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .text {
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+/* Very large text on a phone: the room goes to the words. */
+@media (width < 20em) {
+  .way {
+    padding: var(--space-3);
+  }
+
+  .tile {
+    display: none;
+  }
 }
 
 .go {
