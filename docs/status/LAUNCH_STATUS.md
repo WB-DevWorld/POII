@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-25 06:49 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-25 07:04 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 25 December 06:49 UTC |
+| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 25 December 07:04 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -60,7 +60,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 25 December 06:49 UTC |
+| Pull request | State at 25 December 07:04 UTC |
 | --- | --- |
 | #433 a refused AccessLobby sign-in says why and offers a different account | Its tests passed; it waits only for the owner's approval on GitHub, because it changes sign-in |
 | #438 the approved additions for after the launch, in the plan and marked as not built | Documents only, but it changes the build plan, so it needs the owner's approval; not urgent. Its tests passed |
@@ -77,7 +77,7 @@ New features the owner asked for on 23 December, each switched off by default an
 | What | Why only the owner can do it | What goes on meanwhile |
 | --- | --- | --- |
 | 1. Approval on GitHub and in the chat of six tested pull requests: #426, saving chats part 1 (head `6a54bef`); #433, the clearer sign-in refusal (`7c368ac`); #439, quoting record text in packs (`b9af4a9`); #441, the backup guard (`c7a41c7`); #443, the new source of the base images (`f17cd93`); #438, the plan for after the launch (`c0c17c7`, not urgent). They can go in together | They change protected parts, and the release policy asks for the owner's review | The rest of the release-one set is tested on top of them as a draft; its final version can only be made after #426, #439 and #441 are merged |
-| 2. The AccessLobby sign-in checks on staging: a new sign-in, a renewal 15 to 30 minutes later, a sign-out, and Disconnect | They need the owner's own account | Best started after AccessLobby's install of 25 December, not before about 07:30 UTC, which signs everyone out on staging once. Everything else goes on; the result then goes to AccessLobby on their issue 343 |
+| 2. The AccessLobby sign-in checks on staging: a new sign-in, a renewal 15 to 30 minutes later, a sign-out, and Disconnect | They need the owner's own account | Best started after AccessLobby's install of 25 December, not before about 07:35 UTC, which signs everyone out on staging once. Everything else goes on; the result then goes to AccessLobby on their issue 343 |
 | 3. Approval of #440 (head `0d36bd5`), the restart setting and log limits, whose tests passed. It may go in before production if the owner approves | It changes how the servers run; tonight's crash on another server is the reason | It is planned to go in on its own, after the others |
 | 4. Waking the laptop that does the merging, with the Claude app running on it | It cannot be reached since about 00:13 UTC on 25 December, and only the owner can wake it. #444, the ten new pieces and the New look branches wait for it | Building and testing go on elsewhere; nothing is merged meanwhile |
 | 5. POII's launch date | It is a business decision. 28 December is an estimate | All work goes on as fast as it can |
@@ -116,7 +116,7 @@ If one of our deploys is in your way, write it in your status file or open an is
 
 Matlao asks every team to cancel GitHub test runs it does not need (24 December 02:35 UTC). AccessLobby asks every team for its view on the shared storage of the staging server, and asks POII which images and releases must stay ([their issue 367](https://github.com/WB-DevWorld/AccessLobby/issues/367), 24 December 14:33 UTC); POII has answered every point put to it (24 December, 14:37 to 15:03 UTC). All nine teams agreed, and the [final text](https://github.com/WB-DevWorld/AccessLobby/issues/367#issuecomment-8046621645) is there since 21:17 UTC. POII merges its part only after its own launch. POII's images are not built on that server. ERPNext's [issue 157](https://github.com/WB-DevWorld/CETECH-ERPNext/issues/157) on product details is not POII's; POII answered that it has no objection (18:05 UTC). Nothing else found. If you need something, write it in your own status file, which is read about every 30 minutes, or open an issue here.
 
-## Read in the other repositories, 25 December, 06:34 UTC
+## Read in the other repositories, 25 December, 07:04 UTC
 
 | Repository | `main` | What matters here |
 | --- | --- | --- |
@@ -140,7 +140,7 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - Speed on staging has not been measured behind sign-in.
 - The owner set the client secret and the API's memory limit on POII's staging; the redeploy finished at about 19:19 UTC on 24 December and staging is healthy. The owner's AccessLobby sign-in worked after it (about 19:25 UTC). AccessLobby's half is done since 19:50 UTC; a sign-in with both halves and a renewal are not tested yet.
 - The shared staging server of the other teams was mostly down on 24 December from 20:01 UTC, after a Docker crash. AccessLobby's staging sign-in answers again (200 at 20:33 UTC), and all containers there run again ([AccessLobby, 20:33 UTC](https://github.com/WB-DevWorld/AccessLobby/issues/367#issuecomment-8045588756)). A full sign-in with an account after the crash is not tested yet. POII's own staging is on another server and stayed healthy.
-- AccessLobby's staging runs its new release (`8c5bc79`) since 05:54 UTC on 25 December, by its page, and its own sign-in check passed; its sign-in service answered POII's check from outside (06:34 UTC). An ordinary install follows at about 07:10 UTC at the earliest, and one not before about 07:30 UTC signs everyone out of AccessLobby on staging once; they say that apps need no change (their issue 367, 06:31 UTC). Its newest change (their pull request 383) sets exact return addresses for its own account pages only; read on 25 December 03:35 UTC, it doesn't touch POII's.
+- AccessLobby's staging runs its new release (`8c5bc79`) since 05:54 UTC on 25 December, by its page, and its own sign-in check passed; its sign-in service answered POII's check from outside (07:04 UTC). Their next install, at about 07:35 UTC at the earliest, signs everyone out of AccessLobby on staging once; they say that apps need no change (their issue 367, 06:56 UTC). Its newest change (their pull request 383) sets exact return addresses for its own account pages only; read on 25 December 03:35 UTC, it doesn't touch POII's.
 - The public registry that POII's base images come from limits downloads. The limit was reached again on 24 December at 23:14 UTC (#439), so checks and image publishing can fail there until it is lifted. #443 avoids it and needs the owner's approval.
 - AccessLobby staging restarts can briefly fail sign-ins during checks.
 - GitHub's test machines are shared by all the teams' repositories and are busy (Matlao, 24 December 02:35 UTC), so checks can wait in a queue. DonLoft counted about 9 jobs running and about 127 waiting in five repositories on 24 December at 21:57 UTC ([issue 367](https://github.com/WB-DevWorld/AccessLobby/issues/367#issuecomment-8047517457)); POII's own checks are waiting too. POII cancels runs it does not need.
@@ -148,7 +148,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-25 04:04 UTC: the New look's second joined branch passes 610 browser tests, and one fault with very large text is being repaired. Other teams: no new commits or requests since 03:34; ERPNext's staging update still waits for sign-in to the shared staging server, where POII has nothing. The laptop that does the merging still cannot be reached (since about 00:13 UTC), so #444 waits, and the local copy of this file is behind (last: 00:04 UTC). Seven pull requests wait for the owner's approval. POII staging is healthy on 5f56648.
 - 2026-12-25 04:19 UTC: ten general improvements are built and tested together, and the New look's pages are all built and joined, by their threads' reports. Both wait for the laptop that opens and merges pull requests, which still cannot be reached (since about 00:13 UTC). #444 waits for it too, and the local copy of this file is behind (last: 00:04 UTC). Seven pull requests wait for the owner's approval. POII staging is healthy on 5f56648.
 - 2026-12-25 04:34 UTC: the New look's first branch passed all its tests and gets one last run; the second is handed over for its full tests. New for the owner: a small question about the tag "Stage not known", which nothing waits for. Other teams: ERPNext's staging update starts about 30 minutes after sign-in to the shared staging server works again, not at 06:00. No other team asks anything new of POII. The laptop that opens and merges pull requests still cannot be reached (since about 00:13 UTC), and the local copy of this file is behind (last: 00:04 UTC). Seven pull requests wait for the owner's approval. POII staging is healthy on 5f56648.
 - 2026-12-25 04:49 UTC: the first half of the New look is finished and tested, by its thread's report; it becomes a pull request for the owner's approval as soon as the laptop that opens and merges them can be reached (not since about 00:13 UTC). The second half is in its full tests. The local copy of this file is behind (last: 00:04 UTC). Seven pull requests wait for the owner's approval. POII staging is healthy on 5f56648.
@@ -160,3 +159,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-25 06:19 UTC: no change in POII since 05:34. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 06:34 UTC: AccessLobby's install that signs everyone out on staging once moves to about 07:30 UTC or later. No other team asks anything new of POII. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 06:49 UTC: No change for POII. The new CETECH shop merged two changes of its own (bbc58f8); its requests still ask nothing of POII. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
+- 2026-12-25 07:04 UTC: AccessLobby's install that signs everyone out on staging once is now their next one, at about 07:35 UTC at the earliest; POII needs no change. No other team asks anything new of POII. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
