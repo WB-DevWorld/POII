@@ -24,6 +24,8 @@ permissions:
   actions: read
   # staging-release.mjs finds the commit's CI run through its check runs (ci-passed.mjs).
   checks: read
+  # image-provenance.sh reads the signed build provenance.
+  attestations: read
 defaults:
   run:
     shell: bash  # bash -eo pipefail
@@ -184,6 +186,19 @@ jobs:
             echo "web_image=$web"
           } >> "$GITHUB_OUTPUT"
           { echo "### Images"; echo; echo "- API: \`$api\`"; echo "- Web: \`$web\`"; echo; } >> "$GITHUB_STEP_SUMMARY"
+
+      # Report-only until the repository variable POII_REQUIRE_IMAGE_PROVENANCE is `true`
+      # (docs/runbooks/security-checks.md, section 7).
+      - name: Check the signed provenance and the parts list of both images
+        if: steps.fresh.outputs.proceed == 'true'
+        continue-on-error: ${{ vars.POII_REQUIRE_IMAGE_PROVENANCE != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          REQUIRE: ${{ vars.POII_REQUIRE_IMAGE_PROVENANCE }}
+          API_IMAGE: ${{ steps.images.outputs.api_image }}
+          WEB_IMAGE: ${{ steps.images.outputs.web_image }}
+        run: bash infra/scripts/image-provenance.sh "$API_IMAGE" "$WEB_IMAGE"
 
       - name: Point Dokploy at the new digests and deploy
         id: dokploy

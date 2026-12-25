@@ -136,6 +136,7 @@ Read by Compose only: `POII_DB_MEMORY_LIMIT` (1g), `POII_DB_CPUS`, `POII_API_MEM
 | `POII_AGENT_*` | The bot's token script ([setup](../runbooks/owner-setup.md)) |
 | `POII_HOOK_DEBUG`, `POII_HOOK_TIMEOUT_MS` | The Claude Code hook ([guide](../claude-code-hook.md)) |
 | `POII_STAGING_ENABLED`, `POII_PRODUCTION_ENABLED` | GitHub variables that switch deploys on |
+| `POII_REQUIRE_IMAGE_PROVENANCE` | GitHub variable: `true` makes the provenance check of a deploy required ([security checks](../runbooks/security-checks.md), section 7) |
 
 ## Adding a setting
 

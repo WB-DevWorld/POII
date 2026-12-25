@@ -27,6 +27,12 @@ jobs:
     concurrency:
       group: publish-main
       cancel-in-progress: false
+    env:
+      # The parts list (SBOM) of each pushed image, made by BuildKit's own scanner, version 1.13.0 pinned by digest.
+      # It goes into the image index in GHCR, private like the image, and is neither signed separately nor sent to a
+      # public log.
+      # Raise the version and the digest together (docs/runbooks/security-checks.md, section 7).
+      SBOM: generator=mirror.gcr.io/docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
     outputs:
       api_digest: ${{ steps.api.outputs.digest }}
       web_digest: ${{ steps.web.outputs.digest }}
@@ -84,6 +90,7 @@ jobs:
           context: .
           file: apps/api/Dockerfile
           push: true
+          sbom: ${{ env.SBOM }}
           build-args: GIT_SHA=${{ github.event.workflow_run.head_sha || github.sha }}
           tags: ghcr.io/wb-devworld/poii-api:sha-${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: docker/build-push-action@v7
@@ -92,6 +99,7 @@ jobs:
           context: .
           file: apps/web/Dockerfile
           push: true
+          sbom: ${{ env.SBOM }}
           build-args: GIT_SHA=${{ github.event.workflow_run.head_sha || github.sha }}
           tags: ghcr.io/wb-devworld/poii-web:sha-${{ github.event.workflow_run.head_sha || github.sha }}
       # ci.yml scans its own build of the same Dockerfiles. This reads the bytes that were pushed: each image is
@@ -132,5 +140,29 @@ jobs:
           name: poii-release-${{ github.event.workflow_run.head_sha || github.sha }}
           path: release.txt
           retention-days: 90
+  # Signed build provenance for both pushed digests: this repository, this workflow, this run. The digest is that of
+  # the image index, which names the parts list by digest, so one signature covers the image and its parts list.
+  # The repository is public, so the signature also goes to Sigstore's public log and stays there. It holds image
+  # names, digests, the commit and the run, all public already, and never the parts list. It is kept with GitHub,
+  # not pushed to GHCR (push-to-registry stays off): no digest, tag or image size changes.
+  # A job of its own, so the signing permission never reaches the job that builds. It signs only images that passed
+  # every scan above. Until POII_REQUIRE_IMAGE_PROVENANCE is `true` a failure here does not fail the publish.
+  sign:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: ${{ vars.POII_REQUIRE_IMAGE_PROVENANCE != 'true' }}
+    permissions:
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, web]
+    steps:
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/wb-devworld/poii-${{ matrix.image }}
+          subject-digest: ${{ needs.images.outputs[format('{0}_digest', matrix.image)] }}
   # Staging deployment by digest is added in M2 once the Dokploy project and scoped token exist.
   # Production promotion stays inactive until the owner's activation phrase is recorded.

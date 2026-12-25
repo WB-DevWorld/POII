@@ -6,6 +6,7 @@ What checks the security target of ADR-0015 ("security headers rated A; no high 
 | --- | --- | --- |
 | Header grade (`apps/web/test/header-grade.ts`) | `apps/web/test/security.spec.ts`, in CI's browser smoke: a second server of the built app with an https `WEB_BASE_URL`, as staging runs it | any page or route handler below A+ |
 | Image scan (`infra/scripts/image-vuln-scan.mjs`, Trivy pinned by version and digest) | `ci.yml` on the images it builds; `publish.yml` before it pushes | a HIGH or CRITICAL finding with a fixed version |
+| Image provenance and parts list (`infra/scripts/image-provenance.sh`) | `deploy-staging.yml` and `deploy-production.yml`, before Dokploy is touched | nothing yet: report-only (section 7) |
 | Dependency audit | `ci.yml`: `pnpm audit --prod --audit-level high`, then `pnpm audit --audit-level high` | a high or critical advisory in any dependency, development dependencies included |
 
 Agents never send POII's addresses to an outside scanning service. Section 1 is the owner's, by hand.
@@ -70,3 +71,33 @@ Written 2026-12-23, after 21 December. That day a new busybox finding (CVE-2026-
 Do not: mark the scan step `continue-on-error`, skip it on a label, re-run CI hoping the finding goes away, or push images built outside `publish.yml`. Each of those weakens the check for every later change, and the workflows are gated anyway.
 
 What would need a policy change: an exception the agent could add without the owner (today any change to the exceptions file waits for the owner's review), or a repair path that publishes despite a failed scan. **A proposal for the owner, not adopted:** if waiting for the owner's review during an outage proves too slow, the owner could decide on a standing rule, for example: "an exception of at most 3 days, for a finding in a package POII never runs, may merge with the owner's chat phrase alone and be reviewed afterwards." That would be a change to `docs/release-policy.md` and the approval check, both gated.
+
+## 7. Image provenance and parts list
+
+**Status: written 2026-12-25, never run on GitHub.** The first run check is below.
+
+`publish.yml` adds two things to each image it pushes:
+
+- **A parts list (SBOM, SPDX format)**, made by BuildKit's scanner while the image is pushed and stored inside the image index in GHCR. Read it with `docker buildx imagetools inspect <image>@<digest> --format '{{json .SBOM}}'` after `docker login ghcr.io`.
+- **Signed build provenance** for the digest, made by the `sign` job with GitHub's `actions/attest` after every image scan passed. It says which repository, workflow and run made the image. The parts list is named in the index by digest, so this signature covers it too. For overlapping merges the commit in the signature is the head of `main` when the publish started, which can be later than the commit that was built (staging-deploy.md, "Overlapping merges"). The built commit is the one in the release record and the `sha-` tag, so the check does not compare commits.
+
+What is public, and what it costs:
+
+- What counts is that the **repository** is public, not that the packages are private. GitHub then signs through Sigstore's public service and writes to a public log that cannot be erased ([GitHub's description](https://docs.github.com/en/enterprise-cloud@latest/actions/concepts/security/artifact-attestations)). Anyone can read the image names, digests, repository, workflow, commit and run link. All of these are already public in this repository.
+- The parts list is **not** signed as an attestation of its own, because that would put it in GitHub's public attestation list. It stays with the private image. A copy may also be in the build record that Docker's build action attaches to the run, which signed-in GitHub users can download. It names packages of the public lockfile and base image, nothing private.
+- Signing is free for public repositories on every current plan. If the repository became private, it would need GitHub Enterprise Cloud: switch the requirement off first.
+- Digests, deploys and Dokploy pulls work as before. The pushed images already were an index with Docker's own unsigned build record; the parts list is one more small entry in it. Docker pulls only the entry for its platform. Signatures are kept with GitHub, not in GHCR. GHCR storage is free today.
+- No script here deletes images from GHCR. If one is ever added, it must keep the untagged versions that a kept index names: the image itself is one of them.
+
+**First run check**, after the first merge to `main` that has this change:
+
+1. The `Publish immutable images` run is green, **and** its jobs `sign (api)` and `sign (web)` are green. A failed `sign` job does not fail the run while the check is report-only.
+2. The `Deploy staging` run that follows shows, under "Image provenance" in its summary, four lines and no "Not verified": signed provenance and a parts list with a package count above 0, for `api` and for `web`.
+3. By hand, signed in to GHCR: `gh attestation verify oci://ghcr.io/wb-devworld/poii-api@<digest> --repo WB-DevWorld/POII --cert-identity https://github.com/WB-DevWorld/POII/.github/workflows/publish.yml@refs/heads/main --deny-self-hosted-runners` ends with 0. The same for `poii-web`.
+4. `/health/ready` on staging reports the new commit, so Dokploy pulled the image as before.
+
+**Making it required.** When several deploys in a row showed no "Not verified", the owner sets the repository variable `POII_REQUIRE_IMAGE_PROVENANCE` to `true` (Settings → Secrets and variables → Actions → Variables). From then on a failed `sign` job fails the publish, and a deploy of an image without valid provenance or parts list stops before Dokploy is touched. Any other value, or none, is report-only.
+
+**When it fails while required.** Signature missing: use "Re-run failed jobs" on the publish run; it signs the same digests again. Parts list missing: publish the commit again. Images published before this change have neither, so a deploy or rollback of one through the workflows needs the variable off for that run; a rollback by hand in Dokploy is not checked. If GitHub or Sigstore is down and a repair cannot wait, the owner switches the variable off and on again afterwards.
+
+The scanner's version and digest are in `publish.yml` (`SBOM`); Dependabot does not raise them. It does raise `actions/attest`.
