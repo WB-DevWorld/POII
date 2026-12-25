@@ -6,6 +6,7 @@ import {
 } from '@poii/contracts';
 import { aiContextRequested } from '../../ai/disclosure.js';
 import { requireCapability } from '../../authorization/authorization.js';
+import { LongDatabaseWork } from '../../common/long-database-work.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
@@ -21,6 +22,7 @@ export class SourcesController {
 
   /** 201 when created; 200 with deduplicated: true when an identical source already exists. */
   @Post()
+  @LongDatabaseWork()
   async create(@Ctx() ctx: RequestContext, @Body() body: unknown, @Res({ passthrough: true }) res: PoiiResponse): Promise<SourceView> {
     requireCapability(ctx.actor, 'propose');
     const { view, created } = await this.sources.create(ctx, parse(CreateSourceRequest, body));
@@ -98,6 +100,7 @@ export class SourcesController {
 
   /** 201 for a new revision; 200 with the existing revision when the content is identical. */
   @Post(':id/revisions')
+  @LongDatabaseWork()
   async addRevision(
     @Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown, @Res({ passthrough: true }) res: PoiiResponse,
   ): Promise<RevisionMeta> {
@@ -114,6 +117,7 @@ export class SourcesController {
   }
 
   @Delete(':id')
+  @LongDatabaseWork()
   @HttpCode(204)
   async remove(@Ctx() ctx: RequestContext, @Param('id') id: string, @Body() body: unknown): Promise<void> {
     requireCapability(ctx.actor, 'delete');

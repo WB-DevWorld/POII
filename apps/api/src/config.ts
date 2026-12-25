@@ -3,6 +3,7 @@ import {
   accessLobbySettings, authSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, type AccessLobbySettings,
   type AuthSettings, type ConnectorSettings,
 } from './auth/settings.js';
+import type { DbLimits } from './db/client.js';
 import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
 import { refuseAgePrivateKeys } from './modules/backup/age-stage.js';
 
@@ -21,6 +22,8 @@ export {
 
 export interface Settings {
   databaseUrl: string;
+  /** How long PostgreSQL lets request work run (POII_DB_*_MS; 0 turns one off). Jobs and other long work have no limit: db/long-work.ts. */
+  dbLimits: DbLimits;
   port: number;
   version: string;
   identityAdapter: 'local-owner' | 'local-signin'; // #14 auth and tokens: local-signin added
@@ -67,6 +70,16 @@ export interface Settings {
   search: { rankLimit: number };
 }
 
+/**
+ * Request work in the database, measured with the largest text one request may bring (20 MB, on a development machine):
+ * its longest single statement took 2.1 s, and its transaction, which other writes to that source wait for, 21 s. So one
+ * statement may take 30 s, one wait for a lock 25 s (a statement's time includes its wait, so this one ends first), and
+ * a transaction may stay open with nothing running for 60 s. All stay below the 100 seconds after which a proxy gives up
+ * on a request. The routes that store such a text, and other long work, have no limit (common/long-database-work.ts).
+ */
+export const DEFAULT_DB_LIMITS: DbLimits = { statementMs: 30_000, lockMs: 25_000, idleTransactionMs: 60_000 };
+const DB_LIMIT_MAX_MS = 60 * 60_000;
+
 /** ADR-0017 defaults. A part of 8 MiB stays far below Cloudflare's 100 MB request limit. */
 export const DEFAULT_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024;
 export const DEFAULT_UPLOAD_MAX_BYTES = 4 * 1024 * 1024 * 1024;
@@ -110,6 +123,11 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
   const auth = authSettings(env, identityAdapter); // #14 auth and tokens
   return {
     databaseUrl,
+    dbLimits: {
+      statementMs: numberEnv(env, 'POII_DB_STATEMENT_TIMEOUT_MS', DEFAULT_DB_LIMITS.statementMs, 0, DB_LIMIT_MAX_MS),
+      lockMs: numberEnv(env, 'POII_DB_LOCK_TIMEOUT_MS', DEFAULT_DB_LIMITS.lockMs, 0, DB_LIMIT_MAX_MS),
+      idleTransactionMs: numberEnv(env, 'POII_DB_IDLE_TRANSACTION_TIMEOUT_MS', DEFAULT_DB_LIMITS.idleTransactionMs, 0, DB_LIMIT_MAX_MS),
+    },
     port: Number(env.PORT ?? 3001),
     version: env.GIT_SHA ?? 'dev',
     identityAdapter,

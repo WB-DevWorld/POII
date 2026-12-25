@@ -12,6 +12,7 @@ import { AI_RESULT_SWEEP_INTERVAL_MS } from '../../ai/settings.js';
 import { backgroundFailed } from '../../common/background-failure.js';
 import { DB } from '../../common/tokens.js';
 import type { Db } from '../../db/client.js';
+import { longDatabaseWork } from '../../db/long-work.js';
 import { ErrorReporter } from '../../error-tracking/reporter.js';
 
 const logLine = (event: Record<string, unknown>) => console.info(JSON.stringify(event));
@@ -40,7 +41,7 @@ export class AiResultExpiry implements OnApplicationShutdown {
    */
   sweep(now: Date = new Date(), log: (event: Record<string, unknown>) => void = logLine): Promise<number | null> {
     if (this.running) return this.running;
-    this.running = expireResults(this.db.orm, now)
+    this.running = longDatabaseWork(() => expireResults(this.db.orm, now))
       .then(removed => {
         if (removed) log({ event: 'ai.results.expired', removed });
         return removed;

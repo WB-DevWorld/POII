@@ -12,6 +12,15 @@ const HTTP_CODES: Record<number, string> = {
   413: 'payload_too_large', 415: 'unsupported_media_type', 422: 'unprocessable', 429: 'too_many_requests',
 };
 
+/**
+ * PostgreSQL stopped the work at a limit of the request (POII_DB_*, db/client.ts): a statement, a wait for a lock, or a
+ * transaction left idle. The transaction was undone, so the same request may be sent again.
+ */
+const DATABASE_TIMEOUTS = new Set(['57014', '55P03', '25P03']);
+export const DATABASE_TIMEOUT = 'database_timeout';
+/** Sent as Retry-After with `database_timeout`. */
+const DATABASE_RETRY_SECONDS = 5;
+
 const isZodError = (e: unknown): e is { issues: unknown[] } =>
   !!e && typeof e === 'object' && (e as { name?: unknown }).name === 'ZodError' && Array.isArray((e as { issues?: unknown }).issues);
 
@@ -33,6 +42,9 @@ export function toErrorBody(exception: unknown, requestId: string): { status: nu
   }
   if (code === '22P02' || code === '22007' || code === '22008') {
     return { status: 400, body: { error: 'invalid_input', message: 'A value could not be interpreted', requestId } };
+  }
+  if (code !== undefined && DATABASE_TIMEOUTS.has(code)) {
+    return { status: 503, body: { error: DATABASE_TIMEOUT, message: 'The database took too long, so POII stopped this request. Try again in a moment', requestId } };
   }
   // Express/body-parser errors carry a 4xx status and are safe to expose.
   const status = (exception as { status?: unknown; statusCode?: unknown } | null)?.status ?? (exception as { statusCode?: unknown } | null)?.statusCode;
@@ -84,6 +96,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
     }
     res.setHeader('x-request-id', requestId);
     res.setHeader('cache-control', 'no-store');
+    if (body.error === DATABASE_TIMEOUT) res.setHeader('retry-after', String(DATABASE_RETRY_SECONDS));
     res.status(status).json(body);
   }
 }

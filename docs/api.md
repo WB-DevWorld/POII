@@ -2,6 +2,11 @@
 
 Base path `/v1`. JSON in and out. Schemas live in `packages/contracts/src/api.ts`; the API validates every request with them and the web app types every response with them. Errors are `{ error, message, requestId, details? }` with `x-request-id` echoed. Every response is `cache-control: no-store`.
 
+Two refusals can come from any route:
+
+- `413 payload_too_large`: the request body is over the route's limit. JSON is read up to 2 MB. Four kinds of route read up to 100 MB: `POST /v1/sources`, `POST /v1/sources/:id/revisions`, `POST /v1/imports/conversations` (and `/preview`) and `POST /v1/restore`. An upload part is at most 33 MB of raw bytes, and `POST /v1/mcp` reads up to 8 MB. On the routes with the large limits, a body that may be over 2 MB is read only once the caller is known: without a valid session or token the answer is the usual `401`.
+- `503 database_timeout`: the database took too long (`POII_DB_*`, [CONFIGURATION.md](engineering/CONFIGURATION.md)), so the request was stopped. It carries `Retry-After` and may be sent again, with the same `Idempotency-Key` where one was used.
+
 Authorization goes through the identity port on every request, and every check asks `authorization.ts` for a capability; no check compares an actor with "the owner". A person's capabilities come from the **role** of their active membership in the workspace (ADR-0016 slice 1, "People and invitations" below): `owner`, `approver` or `viewer`. The membership is read on every request, so a change takes effect on the next one; a person without an active membership holds nothing. An agent token holds what its scopes allow. "A person with authority" below means the owner or an approver (their approvals carry authority `owner` or `delegated`).
 
 | Capability | owner | approver | viewer | agent token | AI actor |

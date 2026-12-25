@@ -4,6 +4,7 @@ import { AI_CONTEXT_HEADER, WITHHELD_HEADER } from '@poii/contracts';
 import { aiContextRequested, aiNotAllowed } from '../../ai/disclosure.js';
 import type { z } from 'zod';
 import { requireCapability } from '../../authorization/authorization.js';
+import { LongDatabaseWork } from '../../common/long-database-work.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
@@ -24,6 +25,7 @@ export class ExportsController {
   constructor(@Inject(ExportsService) private readonly exportsService: ExportsService) {}
 
   @Post('context-pack')
+  @LongDatabaseWork()
   contextPack(@Ctx() ctx: RequestContext, @Body() body: unknown, @Headers(AI_CONTEXT_HEADER) aiContext?: string): Promise<ContextPackResponse> {
     requireCapability(ctx.actor, 'read');
     const request = parse(ContextPackRequest, body);

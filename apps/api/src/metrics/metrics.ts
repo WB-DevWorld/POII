@@ -411,11 +411,13 @@ export class ApiMetrics {
       this.collect('disk', () => this.readDisk(), () => this.diskUsed.reset()),
       this.collect('ai', () => this.readAi(), () => { this.aiSpent.reset(); this.aiReserved.reset(); this.aiCap.reset(); }),
     ]);
-    const pool = this.db.pool;
-    this.pool.set({ state: 'total' }, pool.totalCount);
-    this.pool.set({ state: 'idle' }, pool.idleCount);
-    this.pool.set({ state: 'waiting' }, pool.waitingCount);
-    if (typeof pool.options.max === 'number') this.poolMax.set(pool.options.max);
+    // The connections for requests and those for long work (db/long-work.ts), counted together.
+    const pools = [this.db.pool, ...(this.db.longWorkPool ? [this.db.longWorkPool] : [])];
+    const sum = (read: (pool: Db['pool']) => number) => pools.reduce((n, pool) => n + read(pool), 0);
+    this.pool.set({ state: 'total' }, sum(pool => pool.totalCount));
+    this.pool.set({ state: 'idle' }, sum(pool => pool.idleCount));
+    this.pool.set({ state: 'waiting' }, sum(pool => pool.waitingCount));
+    if (pools.every(pool => typeof pool.options.max === 'number')) this.poolMax.set(sum(pool => pool.options.max));
   }
 
   private async collect(part: CollectPart, read: () => Promise<() => void>, clear: () => void): Promise<void> {

@@ -24,6 +24,7 @@ Symptoms that have happened, with their cause. Add a row when you solve a new on
 | `ai_disabled` | `POII_AI_ENABLED` is not `true`, or there is no key | [CONFIGURATION](CONFIGURATION.md#ai) |
 | `cap_reached` | The day's or month's cap is used up | Wait, or the owner raises it in POII |
 | The connector's paths answer 404 | It is off | [Staging runbook, the connector](../runbooks/staging-deploy.md#the-connector) |
+| `database_timeout` (503) | A statement, a wait for a lock or an idle transaction passed its limit | Send it again. If it returns, look for what holds the database; the limits are in [CONFIGURATION](CONFIGURATION.md#database-time-limits) |
 | `/metrics` answers 404 | No `POII_METRICS_TOKEN` | [Monitoring](../runbooks/monitoring.md) |
 
 ## Delivery
