@@ -21,6 +21,7 @@ import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { ReviewBar } from '@/components/ReviewBar';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
+import { MayConfirmHere, SaveAndConfirm } from '@/components/SaveAndConfirm';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
 import { linkingOf, linkingQuery } from '@/lib/links';
@@ -965,7 +966,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               detail={sourceDetail?.ok ? sourceDetail.data : null}
               actors={detailsOpen ? detailsActors : undefined}
               searchParams={sp}
-              writeRecord={writeRecord}
+              writeRecord={writeRecord ? <MayConfirmHere allowed={canConfirm}>{writeRecord}</MayConfirmHere> : null}
               revisionDraft={draftSpec(person, 'source-revision', [view.source.id], `source:${view.source.id}`, neverSendSource)}
               citing={quotingRecords}
               loaded={{
@@ -1193,7 +1194,10 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                       : 'Saying who said it is not the same as confirming it.'}
                   </p>
                   <input type="hidden" name="statementMode" value="quoted" />
-                  <SubmitButton>Save for review</SubmitButton>
+                  <div className={s.labelButtons}>
+                    <SubmitButton>Save for review</SubmitButton>
+                    <MayConfirmHere allowed={canConfirm}><SaveAndConfirm /></MayConfirmHere>
+                  </div>
                 </DraftForm>
               ) : (
                 <p className="hint">Your access can read but not save suggestions.</p>

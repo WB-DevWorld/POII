@@ -10,6 +10,7 @@ import { labelOf, recordKindTerms } from '@/lib/labels';
 import { SubmitButton } from './ActionForm';
 import { RecordFields } from './RecordFields';
 import { SpanFields, spanSummary, useSpanSelection, type EvidenceRoleValue } from './SpanPicker';
+import { SaveAndConfirm } from './SaveAndConfirm';
 
 type Props = {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
@@ -57,7 +58,7 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
       <h2 id="candidate">New record from the selected text</h2>
       <p className="hint">
         {enhanced
-          ? 'Select the passage in the text, then press "Use current selection". The quote and a title fill in here. The record is saved awaiting review.'
+          ? 'Select the passage in the text, then press "Use current selection". The quote and a title fill in here. "Save for review" saves the record awaiting review.'
           : 'Open "Give the passage by its position" and enter where the passage starts and ends (the start and end values of a link to it).'}
       </p>
       <input type="hidden" name="sourceId" value={sourceId} />
@@ -123,6 +124,7 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
       ) : null}
       <div className="row actions">
         <SubmitButton>Save for review</SubmitButton>
+        <SaveAndConfirm />
       </div>
     </DraftForm>
   );

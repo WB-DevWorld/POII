@@ -23,6 +23,7 @@ import { guessMediaType, readTextUpload, uploadRefusal, uploadRefusalCode } from
 import { recordsListReturn } from '@/lib/notices';
 import { readingReturn } from '@/lib/reading';
 import { retryKey } from '@/lib/retry-key';
+import { confirmSaved } from '@/lib/save-and-confirm';
 import { SESSION_COOKIE } from '@/lib/session';
 import { SAMPLE_CONVERSATION, SAMPLE_DECISION, SAMPLE_TITLE, sampleSpan } from '@/lib/sample';
 
@@ -364,9 +365,27 @@ async function postRecord(body: object): Promise<RecordDetail> {
     if (!replayed || attempt === 4) return record;
     const now = await apiTry<RecordDetail>(`/v1/records/${record.id}`);
     const gone = now.ok ? now.data.reviewState === 'rejected' : now.problem.status === 404;
-    if (!gone) return record;
+    // As it is now: it may have been confirmed since the first answer was made.
+    if (!gone) return now.ok ? now.data : record;
     key = retryKey('record', session, { after: record.id, body });
   }
+}
+
+/**
+ * Where a record just saved leads, with its notice. With "Save and confirm" (`then=confirm`) it is confirmed first, as
+ * the Confirm button does: POST /v1/records/:id/confirm with no antecedent of its own, so the approval names the record
+ * it was written to replace, if any. If that fails, the record waits for review and the notice says so.
+ */
+async function savedReturn(fd: FormData, saved: RecordDetail): Promise<string> {
+  const to = (inReader: string, onRecord = inReader) =>
+    readingReturn(fd, inReader, saved.evidence[0]?.id ?? null) ?? `/records/${saved.id}?notice=${onRecord}`;
+  // The same send repeated can find its record confirmed: then "Nobody has confirmed it yet" would be untrue.
+  if (trimmed(fd, 'then') !== 'confirm') return saved.reviewState === 'confirmed' ? to('created') : to('marked', 'created');
+  const { record, failed } = await confirmSaved(saved, {
+    confirm: id => apiJson<RecordDetail>(`/v1/records/${id}/confirm`, { method: 'POST', body: {} }),
+    read: id => apiJson<RecordDetail>(`/v1/records/${id}`),
+  });
+  return to(failed ?? ((await othersInForce(record)) ? 'confirmed-others' : 'confirmed'));
 }
 
 export async function createRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -380,7 +399,7 @@ export async function createRecordAction(_state: ActionState, fd: FormData): Pro
   } catch (error) {
     return failure(error);
   }
-  redirect(readingReturn(fd, 'marked', record.evidence[0]?.id ?? null) ?? `/records/${record.id}?notice=created`);
+  redirect(await savedReturn(fd, record));
 }
 
 /**
@@ -417,7 +436,7 @@ export async function markPassageAction(_state: ActionState, fd: FormData): Prom
   } catch (error) {
     return failure(error);
   }
-  redirect(readingReturn(fd, 'marked', record.evidence[0]?.id ?? null) ?? `/records/${record.id}?notice=created`);
+  redirect(await savedReturn(fd, record));
 }
 
 export async function supersedeRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {
