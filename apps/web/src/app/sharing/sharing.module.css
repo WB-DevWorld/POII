@@ -1,0 +1,45 @@
+/* Shared links (ADR-0016 slice 2), in the New look's cards (ADR-0023 §3). */
+
+/* Links that no longer open: a card folded shut. Its heading reads as a card's title, with the one arrow every fold has. */
+.closed > summary {
+  font-size: var(--text-card);
+  font-weight: 600;
+}
+
+/* The item being shared: its kind and the way to it, on one line. */
+.item {
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.item + :global(.card) {
+  margin-top: 0;
+}
+
+/* One link's page: its facts in the first card, and turning it off under a soft line. */
+.facts {
+  margin-bottom: var(--space-2);
+}
+
+/* Four facts: two and two, never three and one. */
+@container (width >= 30rem) {
+  .facts.facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.off {
+  margin-top: var(--space-4);
+  padding-block: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--line-soft);
+}
+
+/* Ids and codes: a quiet fold under the cards, as on Tokens, never a card of their own. */
+.technical {
+  margin-top: var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.technical dd {
+  color: var(--fg);
+}

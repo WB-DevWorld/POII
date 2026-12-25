@@ -1,5 +1,34 @@
-/* The page an invitation link opens: a few fields, so a narrow column (the New look's sheet, at most 560 px), not the
-   full width of the page. On a phone the column is the screen's width. */
-.column {
+/* The page an invitation link opens has no menu, and the mark stands centred over it: so the page is one centred column
+   (the New look's sheet, at most 560 px), with its title and opening words centred over the card. On a phone the column
+   is the screen's width. */
+.column,
+.short {
   max-width: 35rem;
+  margin-inline: auto;
+}
+
+.column h1,
+.column > :global(.lede),
+.column > .until {
+  margin-inline: auto;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.column > .until {
+  margin-bottom: var(--space-5);
+}
+
+/* A form begins with hidden fields, so its first label is not its first child: no extra room above it. */
+.column form > label:first-of-type {
+  margin-top: 0;
+}
+
+/* An invitation that cannot be used: a card a little below the mark. */
+.short {
+  margin-top: var(--space-6);
+}
+
+.column :global(.card) > p:first-child {
+  margin-top: 0;
 }

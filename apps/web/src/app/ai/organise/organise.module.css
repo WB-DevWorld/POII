@@ -5,35 +5,41 @@
 .modes { list-style: none; padding: 0; margin: var(--space-2) 0 var(--space-4); display: grid; gap: var(--space-2); }
 .mode {
   display: block; min-height: var(--target); padding: var(--space-2) var(--space-3); border: 1px solid var(--line);
-  border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card); color: var(--fg);
+  border-radius: var(--radius-lg); background: var(--surface); color: var(--fg);
   text-decoration: none; overflow-wrap: anywhere;
 }
 .mode:hover { background: var(--surface-2); }
-.mode[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent), var(--shadow-card); background: var(--accent-bg); }
+.mode[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-bg); }
 .mode[aria-current="true"] .modeName { color: var(--fg); }
 .modeName { display: block; font-weight: 600; }
 .modeMeaning { display: block; color: var(--muted); font-size: var(--text-sm); }
 .choose { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: flex-end; }
 .choose > div { flex: 1 1 11rem; min-width: 0; }
 .choose label { margin-top: 0; }
-/* A run's sources: one card each, its title first, then its outcome as a word in a state tag (ADR-0023 §3, §6), then
-   its requests. The tag's colour is never the only sign: the word says it. */
-.sources { list-style: none; padding: 0; margin: var(--space-2) 0; display: grid; gap: var(--space-2); }
-.sources > li {
-  border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card);
-  padding: var(--space-2) var(--space-3); overflow-wrap: anywhere;
-}
-.sourceTitle { display: inline-flex; align-items: center; min-height: var(--target); font-weight: 600; }
+/* A run's sources: a row each inside one card, its title first, then its outcome as a word in a state tag (ADR-0023 §3,
+   §6), then its requests. The tag's colour is never the only sign: the word says it. */
+.sourceTitle { display: inline-flex; flex: 1 1 12rem; align-items: center; min-width: 0; min-height: var(--target); font-weight: 600; overflow-wrap: anywhere; }
 .outcome { border-color: transparent; }
 .outcome[data-tone="held"] { color: var(--tag-confirmed-fg); background: var(--tag-confirmed-bg); }
 .outcome[data-tone="waiting"] { color: var(--tag-waiting-fg); background: var(--tag-waiting-bg); }
 .outcome[data-tone="plain"] { color: var(--tag-source-fg); background: var(--tag-source-bg); }
 .requests { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
 .requests a { display: inline-block; min-height: var(--target); line-height: var(--target); }
-/* Ids, hashes and codes (ADR-0023 §6), folded; the summary is a 44 px target. */
-.technical { margin: var(--space-4) 0; }
-.technical > summary { min-height: var(--target); display: flex; align-items: center; cursor: pointer; color: var(--muted); }
+/* A form's card opens with its heading: its hidden fields come first, so the heading is not the card's first child. */
+.form > h2, .form > div:first-of-type { margin-top: 0; }
+/* The page's parts are cards, one under the other: the preview and its Send, what is approved and the approval. */
+.part, .preview { margin-top: var(--space-4); }
+:is(.part, .preview, .result) dl:global(.meta) { row-gap: var(--space-3); }
+/* One provider's limits: its name, then what is left, side by side while they fit. */
+.limit.limit { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: center; gap: var(--space-2) var(--space-4); }
+/* The text to send or sent, as it is: it has no line numbers here, so it keeps the same room on every side. */
+pre.prompt.prompt, .result pre:global(.source) { padding: var(--space-3) var(--space-4); border-color: transparent; background: var(--surface-2); }
+.result h3 { margin-top: var(--space-5); }
+/* A run on its way: its progress in the accent, then the way to check and to stop it. */
+.going progress { width: 100%; max-width: 20rem; accent-color: var(--accent); }
+.going p:first-child { margin-top: 0; }
+.going > form { margin-top: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--line-soft); }
 @media (forced-colors: active) {
   .mode[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .outcome { border-color: CanvasText; }
+  .outcome, pre.prompt.prompt, .result pre:global(.source) { border-color: CanvasText; }
 }

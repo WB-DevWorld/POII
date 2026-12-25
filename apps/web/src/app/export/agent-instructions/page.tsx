@@ -9,6 +9,7 @@ import { agentFileApiPath, agentFileHref, byteLabel, isAgentInstructionsRun } fr
 import { formatTime } from '@/lib/format';
 import { codeTitle, labelOf, packSourceReasonTerms, recordKindTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
+import styles from '../export.module.css';
 import { createAgentInstructionsAction } from './actions';
 import { Crumbs } from '@/components/Crumbs';
 
@@ -43,7 +44,7 @@ export default async function AgentInstructionsPage({ searchParams }: { searchPa
       </p>
 
       {/* The card opens with its heading, as every card does (ADR-0023 §3), not with a hint's empty top margin. */}
-      <ActionForm action={createAgentInstructionsAction} className="card stack" aria-label="Agent instructions" testId="agent-instructions-form">
+      <ActionForm action={createAgentInstructionsAction} className={`card stack ${styles.form}`} aria-label="Agent instructions" testId="agent-instructions-form">
         <h2>Make the instruction files</h2>
         <p className="hint">
           Each decision and requirement names its record, its source and version, the exact passage it quotes, and who confirmed it.
@@ -67,7 +68,7 @@ export default async function AgentInstructionsPage({ searchParams }: { searchPa
         </p>
       ) : null}
       {doc ? (
-        <div className="card" data-testid="agent-instructions">
+        <div className={`card ${styles.pack}`} data-testid="agent-instructions">
           <h2>Generated {formatTime(doc.generatedAt)}</h2>
           <p>
             {plural(doc.included.length, 'decision or requirement', 'decisions and requirements')} included · {doc.withheld.length} withheld
@@ -91,9 +92,9 @@ export default async function AgentInstructionsPage({ searchParams }: { searchPa
           ) : (
             <>
               <p className="hint">The files name each of these by its title only, because it quotes a source marked “Never send to AI”.</p>
-              <ul className={rows.rows} data-testid="agent-instructions-withheld">
+              <ul className={`${rows.rows} ${styles.entries}`} data-testid="agent-instructions-withheld">
                 {doc.withheld.map(w => (
-                  <li key={w.recordId} className={rows.row} data-testid="withheld-record">
+                  <li key={w.recordId} className={`${rows.row} ${styles.entry}`} data-testid="withheld-record">
                     <p className={rows.title}>
                       <a href={`/records/${w.recordId}`}>{w.title}</a>
                     </p>
