@@ -9,6 +9,7 @@ import { filesHref } from '@/lib/files';
 import { formatDay, sourceOrigin } from '@/lib/format';
 import { waitingTag } from '@/lib/home';
 import { browseViewTerms, codeTitle, labelOf, recordKindTerms, reviewStateTerms, sourceKindTerms } from '@/lib/labels';
+import { meTry } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
 import { LINKS_READ, ORIGINS_READ } from '@/lib/project-connections';
 import {
@@ -183,7 +184,8 @@ function CardHead({ id, title, href, link }: { id: string; title: string; href: 
 
 export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   const { id, section, offset } = await pageArgs(params, searchParams);
-  const page = await projectPage(id, section, offset);
+  // Who is asking comes from the menu's own call (lib/me), so this adds none.
+  const [page, me] = await Promise.all([projectPage(id, section, offset), meTry()]);
   const project = page?.ok ? page.data.project : undefined;
 
   if (!project || !page?.ok) {
@@ -218,6 +220,9 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const archived = !!project.archivedAt;
   // Adding a source from here files it in this project (sources/new reads `?project=`).
   const addHref = `/sources/new?project=${project.id}`;
+  // "Ask in this project", the page's main button where it can work: AI is on, the person may ask with it, and what is
+  // filed here is not kept from AI. Ask POII opens on Work with a model, looking in this project (`?project=`).
+  const mayAsk = !project.neverSendDefault && me.ok && me.data.aiEnabled && me.data.capabilities.canPropose && (me.data.allowed?.includes('ai_execute') ?? false);
   const { counts, activity } = page.data;
   const tabCounts: Partial<Record<ProjectSection, number>> = { chats: counts.chats, files: total, records: counts.records };
   const nothingYet =
@@ -253,7 +258,10 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           {project.archivedAt ? null : (
             <p className={`${s.actions} ${s.headActions}`} data-testid="project-bring-in">
               <a className={`button secondary ${s.bringIn}`} href="/imports/library/new"><Icon name="import" />Bring in an export or files</a>
-              <a className="button" href={addHref} data-testid="project-add-source"><Icon name="plus" />Add a source</a>
+              <a className={mayAsk ? 'button secondary' : 'button'} href={addHref} data-testid="project-add-source"><Icon name="plus" />Add a source</a>
+              {mayAsk ? (
+                <a className="button" href={`/ask?mode=model&project=${project.id}`} data-testid="project-ask"><Icon name="spark" />Ask in this project</a>
+              ) : null}
             </p>
           )}
         </div>
