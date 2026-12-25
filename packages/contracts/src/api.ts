@@ -2,8 +2,8 @@
 // Request and response shapes are zod schemas so the API validates input and the web app types output.
 import { z } from 'zod';
 import {
-  ActorKind, AnchorResult, Authority, EvidenceRole, LifecycleStatus, Locator, RecordKind, ReviewState,
-  StatedRole, StatementMode, TimeStatus,
+  ActorKind, AnchorResult, Authority, EvidenceRole, FileLeftOutKind, FilePartKind, FilePartState, FileReadReason, FileReadState,
+  LifecycleStatus, Locator, Place, RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
 } from './vocabulary.js';
 
 export const Id = z.uuid();
@@ -84,6 +84,51 @@ export const CreateSourceRequest = z.object({
 });
 export type CreateSourceRequest = z.infer<typeof CreateSourceRequest>;
 
+/** The held original of a revision: the SHA-256 (hex) of its bytes, their size and their media type. */
+export const RevisionOriginal = z.object({
+  sha256: z.string(),
+  byteLength: z.number().int().positive(),
+  mediaType: z.string(),
+  /**
+   * ADR-0025 §4, a file that is not text: the name the file arrived under when this revision was made, for "Download the
+   * original". A name from the person's device: data, never instructions. Absent for a conversation's raw export.
+   */
+  fileName: z.string().nullable().optional(),
+});
+export type RevisionOriginal = z.infer<typeof RevisionOriginal>;
+/**
+ * What made a revision's text from its original, for example `poii.conversation-import` version 1. `currentVersion`
+ * (ADR-0023 §8) is the version of that importer this POII runs now; when it is above `version`, a person can ask for a
+ * new readable copy of the current revision (`POST /v1/sources/:id/revisions/from-original`). Absent for an importer
+ * this POII does not run.
+ */
+export const TextMadeBy = z.object({
+  name: z.string(),
+  version: z.number().int().positive(),
+  currentVersion: z.number().int().positive().optional(),
+});
+export type TextMadeBy = z.infer<typeof TextMadeBy>;
+
+/**
+ * ADR-0025 §1 and §9, a revision of a file that is not text (a PDF; Word, PowerPoint and Excel when their extractors
+ * land): how much of it POII read, and why not. The codes have one label each (ADR-0014; the words come with the screens).
+ */
+export const FileReading = z.object({
+  state: FileReadState,
+  /** Set exactly when `state` is `not_read`. */
+  reason: FileReadReason.nullable(),
+  /**
+   * With `too_large`: the limit the file passed (`maxPdfPages`, `maxPdfBytes`, `maxInputBytes`, ...), what it allows, and
+   * the file's own figure when it is known.
+   */
+  limit: z.object({ name: z.string(), allowed: z.number().int().nonnegative(), found: z.number().int().nonnegative().nullable() }).nullable(),
+  /** The exact versions of the libraries the extractor used, for example `{ "pdfjs-dist": "6.5.438" }`; empty when none. */
+  libraries: z.record(z.string(), z.string()),
+  /** What the file holds that POII did not read or open (pictures, embedded files, macros, ...), as a count per code. */
+  leftOut: z.partialRecord(FileLeftOutKind, z.number().int().positive()),
+});
+export type FileReading = z.infer<typeof FileReading>;
+
 export const RevisionMeta = z.object({
   id: Id,
   revisionNo: z.number().int().positive(),
@@ -93,6 +138,19 @@ export const RevisionMeta = z.object({
   note: z.string().nullable(),
   createdAt: IsoTime,
   createdByActorId: Id,
+  /**
+   * A revision whose text was made from held bytes (ADR-0023 §8; later, files that are not text): the held original,
+   * which `GET /v1/sources/:id/original?revisionId=` returns byte for byte. Null for a revision that is its own
+   * original (a paste, a text upload, a chat). `contentSha256`, `byteLength` and `lineCount` describe the text.
+   */
+  original: RevisionOriginal.nullable(),
+  /** How the text was made from the original: the importer or extractor and its version. Null without an original. */
+  textMadeBy: TextMadeBy.nullable(),
+  /**
+   * ADR-0025: a file that is not text; its text is the text layer read from `original` by `textMadeBy` (empty when it
+   * was not read). Null for every other revision, a conversation's raw export included.
+   */
+  reading: FileReading.nullable().optional(),
   /** Only on the response to POST /v1/sources/:id/revisions when a new revision was added: how evidence re-anchored. */
   reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }).optional(),
 });
@@ -161,9 +219,259 @@ export const SourceArrivalView = z.object({
 });
 export type SourceArrivalView = z.infer<typeof SourceArrivalView>;
 
+/**
+ * ADR-0023 §8: the raw export of an imported conversation, kept byte for byte as the original of its revision
+ * (docs/conversation-import.md, "The raw export"). `held`: POII holds the exact bytes the revision was read from;
+ * `GET /v1/sources/:id/original` returns them. `not_held`: an imported conversation whose raw export POII does not
+ * hold (it was imported before raw exports were kept and its upload is gone, or it was sent as parsed JSON).
+ * `not_applicable`: not an imported conversation (a paste, a document, a hook capture, an Ask POII chat).
+ */
+export const RawExportHeld = z.object({
+  state: z.literal('held'),
+  /** The revision whose text was made from these bytes. */
+  revisionId: Id,
+  sha256: z.string(),
+  byteLength: z.number().int().positive(),
+  mediaType: z.string(),
+  /** Which export it is one conversation of, and the conversation's own id in it (from the source's origin). */
+  exportFormat: z.enum(['chatgpt-export', 'claude-export']),
+  conversationId: z.string(),
+  /** The importer whose rendering of these bytes is the revision's text, and its version. */
+  textMadeBy: TextMadeBy,
+  /** Where the bytes sat in a kept upload, when they came from one; null for a file sent in a request. */
+  upload: z.object({
+    sha256: z.string(),
+    /** The archive member when the upload is a ZIP; null when the upload is the JSON file itself. */
+    member: z.string().nullable(),
+    /** In the member or file, uncompressed: start inclusive, end exclusive. */
+    byteStart: z.number().int().nonnegative(),
+    byteEnd: z.number().int().positive(),
+  }).nullable(),
+});
+export type RawExportHeld = z.infer<typeof RawExportHeld>;
+export const SourceRawExport = z.discriminatedUnion('state', [
+  RawExportHeld,
+  z.object({ state: z.literal('not_held') }),
+  z.object({ state: z.literal('not_applicable') }),
+]);
+export type SourceRawExport = z.infer<typeof SourceRawExport>;
+/** `?revisionId=` of `GET /v1/sources/:id/original`: the current revision by default. */
+export const OriginalQuery = z.object({ revisionId: Id.optional() });
+export type OriginalQuery = z.infer<typeof OriginalQuery>;
+/**
+ * `GET /v1/sources/:id/original/structure` (ADR-0023 §8): one part of an imported conversation's raw export, read as JSON.
+ * Up to this size the API reads the whole raw export for each answer; past it the answer says `too_large` and Raw, which
+ * reads by pages and has no limit, is the way in. A single long conversation is usually well under 1 MiB.
+ */
+export const RAW_STRUCTURE_MAX_BYTES = 4 * 1024 * 1024;
+/** The values of the part opened are listed this many at a time (`from`). */
+export const RAW_STRUCTURE_PAGE = 40;
+/** The longest path to a part, percent-encoded as an address carries it. A part further down is read in Raw. */
+export const RAW_STRUCTURE_AT_WEIGHT = 200;
+/** `at`: a JSON Pointer (RFC 6901) to the part, the whole raw export by default. `from`: the first value listed. */
+export const RawStructureQuery = z.object({
+  revisionId: Id.optional(),
+  at: z.string().regex(/^(?:\/[^]*)?$/, 'a JSON Pointer: empty, or starting with /')
+    .refine(at => !/\p{Surrogate}/u.test(at) && encodeURIComponent(at).length <= RAW_STRUCTURE_AT_WEIGHT, `at most ${RAW_STRUCTURE_AT_WEIGHT} characters, percent-encoded`)
+    .default(''),
+  from: z.coerce.number().int().min(0).max(9_999_999).default(0).transform(n => n - (n % RAW_STRUCTURE_PAGE)),
+});
+export type RawStructureQuery = z.infer<typeof RawStructureQuery>;
+export const RawJsonKind = z.enum(['object', 'array', 'string', 'number', 'boolean', 'null']);
+export type RawJsonKind = z.infer<typeof RawJsonKind>;
+/** One value of the raw export, as Structure lists it. */
+export interface RawStructureRow {
+  /** Its name in the object above it (cut when long), or its position (from 0) in the list above it. */
+  name: string | number;
+  /** A name that was cut: its whole length in characters. */
+  nameLength?: number;
+  /** The path that opens it; null when it would pass RAW_STRUCTURE_AT_WEIGHT, and the value is read in Raw. */
+  at: string | null;
+  kind: RawJsonKind;
+  /** An object or a list: how many values it holds. */
+  count?: number;
+  /** Any other value: the text it holds, or as written (a number, true, false, null), cut when long. */
+  value?: string;
+  /** A value that was cut: its whole length in characters. */
+  length?: number;
+  /** An object or a list drawn here: its first values. Absent: opening it lists them. */
+  children?: RawStructureRow[];
+}
+export const RawStructureRow: z.ZodType<RawStructureRow> = z.lazy(() => z.object({
+  name: z.union([z.string(), z.number().int().nonnegative()]),
+  nameLength: z.number().int().positive().optional(),
+  at: z.string().nullable(),
+  kind: RawJsonKind,
+  count: z.number().int().nonnegative().optional(),
+  value: z.string().optional(),
+  length: z.number().int().positive().optional(),
+  children: z.array(RawStructureRow).optional(),
+}));
+export const RawStructurePart = z.object({
+  /** The way to it from the top, each step with the path that opens it. */
+  path: z.array(z.object({ name: z.union([z.string(), z.number().int().nonnegative()]), at: z.string() })),
+  at: z.string(),
+  kind: RawJsonKind,
+  /** Where it starts in the raw export (bytes), for the way to the same place in Raw. */
+  startByte: z.number().int().nonnegative(),
+  /** An object or a list: how many values it holds; `rows` lists them from `from` on. */
+  count: z.number().int().nonnegative(),
+  from: z.number().int().nonnegative(),
+  rows: z.array(RawStructureRow),
+  value: z.string().optional(),
+  length: z.number().int().positive().optional(),
+});
+export type RawStructurePart = z.infer<typeof RawStructurePart>;
+export const RawStructureView = z.object({
+  revisionId: Id,
+  sha256: z.string(),
+  /** `drawn`: `part` is there. `no_such_part`: nothing is at `at`. `not_json`: `notJson` says where it goes wrong. */
+  state: z.enum(['drawn', 'too_large', 'not_json', 'no_such_part']),
+  notJson: z.string().nullable(),
+  /** Some bytes are not UTF-8 text and show as U+FFFD; the bytes held are unchanged. */
+  replaced: z.boolean(),
+  part: RawStructurePart.nullable(),
+});
+export type RawStructureView = z.infer<typeof RawStructureView>;
+/** The response header of `GET /v1/sources/:id/original` naming the SHA-256 (hex) of the bytes in the body. */
+export const ORIGINAL_SHA256_HEADER = 'x-poii-sha256';
+
+/**
+ * ADR-0025 §9: bring in a file from a completed upload (ADR-0017), `POST /v1/sources/files`. 202 with the job that
+ * recognises the file by its content, keeps its original and reads it in a child process (`source.bring_in_file`;
+ * watch it at `GET /v1/jobs/:id`, whose `result` is a FileBroughtIn). The same bytes again make no new source
+ * (`deduplicated`); a never-send arrival of them makes the existing source never-send.
+ */
+export const BringInFileRequest = z.object({
+  uploadId: Id,
+  /** The source's title; the upload's file name when left out. */
+  title: z.string().min(1).max(500).optional(),
+  aiAllowed: z.boolean().default(true),
+  /**
+   * Added from a project's page: once the job has brought the file in, it is filed in this project as `POST /v1/filing`
+   * files it, as its home unless the same bytes were already a source (FileBroughtIn `filing`). The project is checked
+   * when the request is made, as filing checks it: `404` when it is not in this workspace, `409 project_archived`.
+   */
+  projectId: Id.optional(),
+});
+export type BringInFileRequest = z.infer<typeof BringInFileRequest>;
+/**
+ * ADR-0025 §5, `POST /v1/sources/:id/files`: a new version of a file (other bytes) as a new revision of the same source,
+ * by the same job; evidence is re-anchored as for any new revision. The same bytes as the current revision add nothing.
+ */
+export const AddFileRevisionRequest = z.object({
+  uploadId: Id,
+  note: z.string().max(2000).optional(),
+});
+export type AddFileRevisionRequest = z.infer<typeof AddFileRevisionRequest>;
+/** 202 to either: the job to watch. */
+export const FileJobAccepted = z.object({ jobId: Id });
+export type FileJobAccepted = z.infer<typeof FileJobAccepted>;
+/**
+ * The `result` of a finished `source.bring_in_file` job. `outcome` is the arrival's (`created`, `same_content`,
+ * `revision_added`). `reading` is null for a text file, which becomes a source of text as a paste does; for the same
+ * bytes again, it is how much of the file they already are was read. A kind POII
+ * refuses (sound, video, archives, programs, anything unknown) fails the job with `file_kind_refused`, and nothing is kept.
+ * `nameDisagrees`: the file's name says another kind than its content; the content decided (ADR-0025 §1, "the screen
+ * says so"). `reanchored`, only when a new version of a file was added: how evidence re-anchored, as for text.
+ */
+export const FileBroughtIn = z.object({
+  sourceId: Id,
+  revisionId: Id.nullable(),
+  outcome: ArrivalOutcome,
+  deduplicated: z.boolean(),
+  neverSendTightened: z.boolean(),
+  /** The file's type as recognised from its content, never from its name alone. */
+  mediaType: z.string(),
+  reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }).nullable(),
+  nameDisagrees: z.boolean(),
+  reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }).optional(),
+  /**
+   * Only when the request named a project (`projectId`). `filed`: the source is in it now. `neverSendTightened`: the
+   * project is never-send, so filing made the source never-send too. Not filed (`filed: false`) when the project was
+   * archived or removed while the file was read: the source is kept, unfiled.
+   */
+  filing: z.object({ projectId: Id, filed: z.boolean(), neverSendTightened: z.boolean() }).optional(),
+});
+export type FileBroughtIn = z.infer<typeof FileBroughtIn>;
+/** The job kind that brings in a file. */
+export const BRING_IN_FILE_JOB = 'source.bring_in_file';
+
+/**
+ * ADR-0025 §5, "Read again": the original of a file's current revision is read again, unchanged, by the extractor that
+ * reads its kind now (or, for a kind no extractor reads, recognised again). `POST /v1/sources/:id/read-again` does it for
+ * one file (capability `propose`, as adding a revision; the `source.read_again` job); `POST /v1/sources/read-again` for
+ * every file of the workspace (capability `oversee_work`, the owner; the `source.read_all_again` job). Both answer 202
+ * with the job (FileJobAccepted). Nothing is ever read again by itself: not on a deploy, not when an extractor changes.
+ */
+export const ReadAgainRequest = z.object({});
+export type ReadAgainRequest = z.infer<typeof ReadAgainRequest>;
+/**
+ * What reading one file again did.
+ * - `unchanged`: the same text and the same map; nothing is created, and an audit event records that it was checked and
+ *   by which extractor and version.
+ * - `revision_added`: another text or map; a new revision of the same source, made from the same original, its evidence
+ *   re-anchored (`exact`, `moved` or `lost`, never silently re-pointed; a citation's `place` worked out again).
+ * - `not_stored`: another result that is not stored (`code` says why): the new reading holds no text where the current
+ *   revision holds some (`code` is its reason: `stopped`, `too_large`, `damaged` …), so marks are never lost to a reading
+ *   that stopped; or another revision of the source already has exactly that text (`revision_content_exists`, until the
+ *   old uniqueness rule is dropped by its contract migration).
+ * - `source_changed`: the source got another revision, stopped being a file or was deleted before the reading was
+ *   stored; nothing is stored.
+ */
+export const ReadAgainOutcome = z.enum(['unchanged', 'revision_added', 'not_stored', 'source_changed']);
+export type ReadAgainOutcome = z.infer<typeof ReadAgainOutcome>;
+/** The `result` of a finished `source.read_again` job, and one file of the owner's run. */
+export const FileReadAgain = z.object({
+  sourceId: Id,
+  /** The revision whose original was read again. */
+  readRevisionId: Id,
+  outcome: ReadAgainOutcome,
+  /** The new revision, with `revision_added`; null otherwise. */
+  revisionId: Id.nullable(),
+  /** What read the original this time; null with `source_changed`. */
+  textMadeBy: TextMadeBy.nullable(),
+  /** How much of the file was read this time; null with `source_changed`. */
+  reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }).nullable(),
+  /** With `revision_added`: how evidence re-anchored. */
+  reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }).optional(),
+  /** With `not_stored`: why. Null otherwise. */
+  code: z.string().nullable(),
+});
+export type FileReadAgain = z.infer<typeof FileReadAgain>;
+/** The job kind that reads one file again. */
+export const READ_AGAIN_JOB = 'source.read_again';
+/** The most files a run's `changed` lists. */
+export const MAX_READ_AGAIN_LISTED = 100;
+/**
+ * The `result` of a finished `source.read_all_again` job: every file of the workspace (a source whose current revision
+ * is a file, archived ones included; never a text source, a conversation or an Ask POII chat), read again one after
+ * another, each stored in its own transaction. A source deleted, or no longer a file, by the time the run reaches it is
+ * left out. The run stops at a file whose stored original is not the one its revision recorded (`original_changed`) or
+ * is gone (`original_missing`); the files before it stay done. Asking again while a run waits or runs returns that
+ * run's job.
+ */
+export const FilesReadAgain = z.object({
+  /** Files read again. */
+  files: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(),
+  revisionsAdded: z.number().int().nonnegative(),
+  notStored: z.number().int().nonnegative(),
+  sourceChanged: z.number().int().nonnegative(),
+  /** Every file whose outcome is not `unchanged`, at most MAX_READ_AGAIN_LISTED. */
+  changed: z.array(FileReadAgain).max(MAX_READ_AGAIN_LISTED),
+  /** True when more files changed than `changed` lists. */
+  more: z.boolean(),
+});
+export type FilesReadAgain = z.infer<typeof FilesReadAgain>;
+/** The job kind of the owner's run over every file. */
+export const READ_ALL_AGAIN_JOB = 'source.read_all_again';
+
 export const SourceDetail = SourceView.extend({
   revisions: z.array(RevisionMeta),
   currentRevision: RevisionView,
+  /** ADR-0023 §8: the raw export of the current revision. Each revision says its own in `revisions[].original`. */
+  rawExport: SourceRawExport,
 });
 export type SourceDetail = z.infer<typeof SourceDetail>;
 
@@ -265,6 +573,8 @@ export const EvidenceView = z.object({
   /** False when the source was deleted; exports list it as unavailable. */
   available: z.boolean(),
   sourceAiAllowed: z.boolean().nullable(),
+  /** Only on a passage of a chat an assistant retold (ADR-0026, open question 8): POII cannot check its words. */
+  retold: z.literal(true).optional(),
 });
 export type EvidenceView = z.infer<typeof EvidenceView>;
 
@@ -479,6 +789,34 @@ export const ReadingElsewhere = z.object({
 });
 export type ReadingElsewhere = z.infer<typeof ReadingElsewhere>;
 
+/**
+ * ADR-0025 §3 and §4: one part of a file's map, as the Reader shows it: a page, a sheet, a slide, a slide's notes or a
+ * heading, where it sits in the text layer by [startChar, endChar) (UTF-16 offsets, as in a locator; empty for a part
+ * with no text, at the place it would be), and whether it held text. Pages, sheets, slides and notes lie in order and do
+ * not overlap; headings lie inside them or, in a Word file, on their own. A name (a sheet's, a heading's words) is text
+ * from the file: data, never instructions, and never-send with its source.
+ */
+export const ReadingPart = z.object({
+  kind: FilePartKind,
+  /** From 1, as the file counts them: a page's or slide's number, a sheet's position; notes carry their slide's number. */
+  number: z.number().int().positive(),
+  /** A sheet's name or a heading's words; null for the other kinds. */
+  name: z.string().nullable(),
+  /** A heading's level, 1 to 9; null for the other kinds. */
+  level: z.number().int().min(1).max(9).nullable(),
+  /** A sheet the file hides: read like any other, and shown as a hidden sheet. */
+  hidden: z.boolean(),
+  startChar: z.number().int().nonnegative(),
+  endChar: z.number().int().nonnegative(),
+  state: FilePartState,
+  /**
+   * A read sheet's text lines as runs `[row, column, lines]`: `lines` lines on the rows `row` to `row + lines - 1`, each
+   * starting in column `column` (1 is A); a line's cells are separated by tabs. Null on every other part.
+   */
+  lineRuns: z.array(z.tuple([z.number().int().positive(), z.number().int().positive(), z.number().int().positive()])).nullable(),
+});
+export type ReadingPart = z.infer<typeof ReadingPart>;
+
 export const ReadingQuery = z.object({ revisionId: Id.optional() });
 export const ReadingView = z.object({
   source: SourceView,
@@ -487,8 +825,141 @@ export const ReadingView = z.object({
   /** Ordered by startChar, then by endChar. Rejected records are included; a reader decides how to show them. */
   marks: z.array(ReadingMark),
   elsewhere: z.array(ReadingElsewhere),
+  /**
+   * ADR-0025 §4: the map of a file that is not text (its pages, sheets, slides, notes and headings, in order), so the
+   * Reader shows the text layer part by part and says which parts held no text. Absent for a revision that is not a
+   * file; an empty list for a file with no parts (one that was not read, or a Word file without headings).
+   */
+  parts: z.array(ReadingPart).optional(),
 });
 export type ReadingView = z.infer<typeof ReadingView>;
+
+// One page of a revision, as the Reader shows it (ADR-0025 §9; owner's page budget, 21 Dec 2026). The API works out the
+// pages (`@poii/contracts/reader`) and sends one, so a 300-page file costs the Reader what a short one does.
+
+/** The marks a reader may keep in view: one kind, or those awaiting review (`waiting`). */
+export const ReadingShow = z.enum(['decision', 'requirement', 'fact', 'question', 'waiting']);
+export type ReadingShow = z.infer<typeof ReadingShow>;
+/** How many of a list a page of the reading lists: other versions' passages, records marked here, pages with marks. */
+export const READING_LISTED_MAX = 50;
+
+/**
+ * `GET /v1/sources/:id/reading/page` query. The page is the one the open mark (`mark`, its evidence id) starts on, else
+ * the one the picked passage (`select`, "start-end", at most 4,000 characters) starts on, else the one the passage a link
+ * points to (`start` and `end`) starts on, or `page` when part of that passage is on it, else `page`; the nearest page
+ * there is. `show` narrows what the lists and the neighbours of the open mark count. `size=small`: pages about half as
+ * long (the text beside its raw export). `records=1`: also the records marked in this source.
+ */
+export const ReadingPageQuery = z.strictObject({
+  revisionId: Id.optional(),
+  page: z.coerce.number().int().min(1).max(10_000_000).optional(),
+  mark: Id.optional(),
+  select: z.string().regex(/^\d{1,9}-\d{1,9}$/).optional(),
+  start: z.string().max(40).optional(),
+  end: z.string().max(40).optional(),
+  show: ReadingShow.optional(),
+  size: z.enum(['full', 'small']).default('full'),
+  records: z.enum(['0', '1']).default('0'),
+});
+export type ReadingPageQuery = z.infer<typeof ReadingPageQuery>;
+
+const Offset = z.number().int().nonnegative();
+/** A block on a page: all of it, or, when it is longer than a page, only the slices shown (`at`: its place in the layout). */
+export const ReadingPagePart = z.object({ at: Offset, block: ReadingBlock, continued: z.boolean(), continues: z.boolean() });
+/** One part of a file on a page, under its heading ("Page 4 of 20"), or a run of parts with no text; a sheet's rows as cells. */
+export const ReadingFileSection = z.object({
+  first: Offset, last: Offset, number: z.number().int().positive(), heading: z.string(), kind: FilePartKind,
+  noText: z.boolean(), continued: z.boolean(), continues: z.boolean(),
+  parts: z.array(ReadingPagePart),
+  rows: z.array(z.object({
+    row: z.number().int().positive(), at: Offset, cells: z.array(z.object({ column: z.number().int().positive(), start: Offset, end: Offset })),
+  })).nullable(),
+});
+export type ReadingFileSection = z.infer<typeof ReadingFileSection>;
+/** The message a passage starts in; `whole`: the passage ends in it too. */
+export const ReadingPageMessage = z.object({
+  index: z.number().int().positive(), role: z.enum(['user', 'assistant']), speaker: z.string(), at: IsoTime.nullable(), whole: z.boolean(),
+});
+
+export const ReadingPageView = z.object({
+  source: SourceView,
+  /** Without its text: `text` is this page's. */
+  revision: RevisionMeta.extend({ isCurrent: z.boolean() }),
+  kind: ReadingLayout.shape.kind,
+  format: ReadingLayout.shape.format,
+  /** How many messages the whole conversation has; 0 for a document. */
+  messages: Offset,
+  /** Characters in the whole text (UTF-16 code units, as every offset). */
+  length: Offset,
+  page: z.number().int().positive(),
+  pages: z.number().int().positive(),
+  /** What the page answers for: a mark that starts in [start, end) is listed with this page. */
+  bounds: z.object({ start: Offset, end: Offset }),
+  /** The raw text from the first character shown to the last: `start` its offset in the whole text, `line` its line, from 1. */
+  text: z.object({ start: Offset, line: z.number().int().positive(), text: z.string() }),
+  /** The blocks shown, in order. Empty for a file shown by sections, whose blocks are in them. */
+  shown: z.array(ReadingPagePart),
+  /** Where Markdown is styled on this page (`@poii/contracts/reader` markdownSpans). Always empty for a file. */
+  styled: z.array(z.object({ start: Offset, end: Offset, kind: z.enum(['strong', 'em', 'code', 'syntax']) })),
+  /** For a file that is not text (ADR-0025 §4); null for text. */
+  file: z.object({
+    /** This page by the file's own pages, sheets or slides, and the page in words ("Pages 1 to 9 of 20"); null for a Word file. */
+    sections: z.array(ReadingFileSection).nullable(),
+    words: z.string().nullable(),
+    main: z.enum(['page', 'sheet', 'slide']).nullable(),
+    /** The parts of the whole file with no text, named ("Pages 3 and 7 to 9"). */
+    noText: z.object({ count: Offset, words: z.array(z.string()) }),
+  }).nullable(),
+  /** The marks that start or are drawn on this page, and those on the open mark's or picked passage; ordered as in `ReadingView`. */
+  marks: z.array(ReadingMark),
+  /** The marks of the whole revision, counted, and the way through those `show` keeps. */
+  marked: z.object({
+    total: Offset,
+    waiting: Offset,
+    kinds: z.partialRecord(RecordKind, Offset),
+    /** How many `show` keeps. */
+    listed: Offset,
+    first: Id.nullable(),
+    last: Id.nullable(),
+    /** Around the open mark: among those `show` keeps, or among all when it leaves the open mark out. */
+    previous: Id.nullable(),
+    next: Id.nullable(),
+    /** The other pages on which marks that `show` keeps start: the nearest READING_LISTED_MAX, in order, and how many more. */
+    pages: z.array(z.object({ page: z.number().int().positive(), marks: z.number().int().positive() })),
+    morePages: Offset,
+    /** Records a copy kept on a device would show: allowed to leave the server, and not rejected. */
+    copyRecords: Offset,
+  }),
+  /** With `records=1`: the records marked here that take more evidence (not rejected), in text order, at most READING_LISTED_MAX. */
+  records: z.array(z.object({ id: Id, title: z.string(), kind: RecordKind, reviewState: ReviewState })).nullable(),
+  /** The open mark's passage or the picked one: its words, its place in a file (ADR-0025 §3), the message it starts in. */
+  opened: z.object({
+    by: z.enum(['mark', 'select']), start: Offset, end: Offset, text: z.string(), place: Place.nullable(), message: ReadingPageMessage.nullable(),
+  }).nullable(),
+  /**
+   * The passage a link points to, placed on the pages (`@poii/contracts/reader` placePassage): what is highlighted here,
+   * the first and last message it runs over, and the pages holding the rest. `placed` null: it is not in this version.
+   */
+  passage: z.object({
+    cut: z.boolean(),
+    placed: z.object({
+      span: z.object({ start: Offset, end: Offset }),
+      here: z.array(z.object({ start: Offset, end: Offset, at: Offset })),
+      anchor: Offset.nullable(),
+      near: z.boolean(),
+      speakerLine: z.boolean(),
+      messages: z.array(z.number().int().positive()).max(2),
+      earlierPage: z.number().int().positive().nullable(),
+      laterPage: z.number().int().positive().nullable(),
+      place: Place.nullable(),
+    }).nullable(),
+  }).nullable(),
+  /** "In this document": a document's headings (at most 60), each with its page and the marks in its part. */
+  outline: z.array(z.object({ at: Offset, level: z.number().int(), depth: Offset, title: z.string(), page: z.number().int().positive(), marks: Offset })),
+  /** Passages quoted from another version: how many, and the first READING_LISTED_MAX. */
+  elsewhere: z.object({ total: Offset, shown: z.array(ReadingElsewhere) }),
+});
+export type ReadingPageView = z.infer<typeof ReadingPageView>;
 
 // ----- recognition (ADR-0015 §6, levels 1, 2, 4, 5 and 7) -------------------------------------
 // Recognition only links: it never merges, deletes or changes anything, and it stays inside one workspace.
@@ -606,6 +1077,12 @@ export const SearchPassage = z.object({
   endChar: z.number().int().nonnegative(),
   /** 1-based line of startChar. */
   startLine: z.number().int().positive(),
+  /**
+   * ADR-0025 §3 and §9: in a file that is not text (a PDF, an office file), the page, sheet and cells, slide (or its
+   * notes) or paragraph the passage lies in, worked out from the revision's map as a locator's `place` is. Absent for
+   * a text source, so its hits are unchanged.
+   */
+  place: Place.optional(),
 });
 export type SearchPassage = z.infer<typeof SearchPassage>;
 
@@ -619,7 +1096,11 @@ export const SearchHit = z.object({
    * For sources: the first word of the query inside the best-matching passage (offsets into the whole revision text),
    * so the UI can open the original there. Null when that word is not found literally (the match was a stem).
    */
-  span: z.object({ revisionId: Id, startChar: z.number().int(), endChar: z.number().int(), startLine: z.number().int() }).nullable(),
+  span: z.object({
+    revisionId: Id, startChar: z.number().int(), endChar: z.number().int(), startLine: z.number().int(),
+    /** ADR-0025 §3: in a file that is not text, the place of the word (a sheet's single cell, say); absent for a text source. */
+    place: Place.optional(),
+  }).nullable(),
   reviewState: ReviewState.nullable(),
   kind: z.string().nullable(),
   /**
@@ -848,17 +1329,19 @@ export type AiTier = z.infer<typeof AiTier>;
 /**
  * The AI tasks. `find_decisions`: candidate records in a span of one source; its own tier is `mid`. `ask` (ADR-0020):
  * one turn of an Ask POII chat; its own tier is `mid`. `organise` (ADR-0021): suggestions of labels, projects and folders
- * for the passages of one source; its own tier is `small`.
+ * for the passages of one source; its own tier is `small`. `work` (ADR-0024 §1): one turn of an Ask POII chat in
+ * "Work with a model", in which the model asks POII to read inside the scope the person allowed; its own tier is `mid`.
+ * A consent given before `work` existed does not cover it.
  */
-export const AiTask = z.enum(['find_decisions', 'ask', 'organise']);
+export const AiTask = z.enum(['find_decisions', 'ask', 'organise', 'work']);
 export type AiTask = z.infer<typeof AiTask>;
 /**
  * The tasks a preview (`POST /v1/ai/preview`) and a run may name: finding decisions in a span, and organising one
  * source's passages (a run refuses `organise` until organising runs exist, ADR-0021 §9). `ask` is not one of them: a chat
- * turn is previewed and sent through `/v1/chats` (ADR-0020 §6). A consent may name any task (AiConsentGrantRequest):
- * `ask` only for a chat or the workspace, never for a source.
+ * turn is previewed and sent through `/v1/chats` (ADR-0020 §6), and so is `work` (ADR-0024). A consent may name any task
+ * but `work` (AiConsentGrantRequest): `ask` only for a chat or the workspace, never for a source.
  */
-export const AiSpanTask = AiTask.exclude(['ask']);
+export const AiSpanTask = AiTask.exclude(['ask', 'work']);
 export type AiSpanTask = z.infer<typeof AiSpanTask>;
 /** ADR-0021 §3: `new`, only passages no earlier organising request of the source covered; `all`, every passage again. */
 export const AiOrganiseScope = z.enum(['new', 'all']);
@@ -1269,8 +1752,12 @@ export type AiConsentEndReason = z.infer<typeof AiConsentEndReason>;
 /** `409 consent_required`, `details.reason`: no consent in force (another person's id is `unknown` too). */
 export const AiConsentRequiredReason = z.enum(['unknown', 'ended', 'expired']);
 export type AiConsentRequiredReason = z.infer<typeof AiConsentRequiredReason>;
-/** `409 consent_out_of_scope`, `details.reason`: the part of the request the consent does not cover (ADR-0019 §2). */
-export const AiConsentScopeReason = z.enum(['task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling']);
+/**
+ * `409 consent_out_of_scope`, `details.reason`: the part of the request the consent does not cover (ADR-0019 §2).
+ * `scope` (ADR-0024 §3): the chat's scope was widened since the consent was given (a file, folder or chat added,
+ * `named` to `folder`, `none` to `named`), or its turn limit raised.
+ */
+export const AiConsentScopeReason = z.enum(['task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling', 'scope']);
 export type AiConsentScopeReason = z.infer<typeof AiConsentScopeReason>;
 /** A consent still in force that a request would find out of scope: a tier's model or the price table changed since. */
 export const AiConsentRenewal = z.enum(['model', 'price_version']);
@@ -1292,8 +1779,12 @@ export const AI_CONSENT_DEFAULT_CEILING_USD: Readonly<Record<'once' | 'standing'
 /** ADR-0019 §9: the largest ceiling, in USD, as for a monthly cap; the smallest is one cent. */
 export const AI_CONSENT_MAX_CEILING_USD = 1000;
 
-/** One task a consent covers, at one tier, with the model that tier had when it was given. */
-export const AiConsentTask = z.object({ task: AiTask, tier: AiTier, model: z.string() });
+/**
+ * One task a consent covers, at one tier, with the model that tier had when it was given. ADR-0024 §3: a `once` consent
+ * for a chat that works with a model (task `work`) also names the chat's turn limit when it was given (`turnLimitUsd`);
+ * a turn with a higher limit is outside it (`consent_out_of_scope`, `scope`).
+ */
+export const AiConsentTask = z.object({ task: AiTask, tier: AiTier, model: z.string(), turnLimitUsd: z.number().positive().optional() });
 export type AiConsentTask = z.infer<typeof AiConsentTask>;
 
 /**
@@ -1366,11 +1857,20 @@ export const AiConsentDetail = AiConsentView.extend({ uses: z.array(AiConsentUse
 export type AiConsentDetail = z.infer<typeof AiConsentDetail>;
 
 /**
+ * The tasks a consent may name. ADR-0024 §3: `work` names a chat that works with a model (a `once` consent then names
+ * the chat's newest scope version and its turn limit, which the server fills in) or, in a `standing` one, every such chat.
+ */
+export const AiConsentGrantTask = AiTask;
+export type AiConsentGrantTask = z.infer<typeof AiConsentGrantTask>;
+
+/**
  * `POST /v1/ai/consents` (`ai_execute`; `standing` also `manage_caps` and `currentPassword`). `once` names one source or
- * one of the caller's Ask POII chats (ADR-0020 §7), `standing` the workspace. A chat's consent names the task `ask` only,
- * a source's never names it. Each task once per tier; the server fills in each tier's model and the price version. A
- * missing `ceilingUsd` gets the mode's default (USD 1.00 for `once`, none for `standing`); `null` asks for none. A missing
- * `expiresAt` gets the mode's default. `currentPassword` is checked and never stored, logged or audited.
+ * one of the caller's Ask POII chats (ADR-0020 §7), `standing` the workspace. A chat's consent names the task of its mode
+ * (`ask` for "From my records", `work` for "Work with a model", ADR-0024 §3; `400 not_for_task` otherwise); a source's
+ * names neither. Each task once per tier; the server fills in each tier's model and the price version, and for `work`
+ * the chat's scope version and turn limit. A missing `ceilingUsd` gets the mode's default (USD 1.00 for `once`, USD 2.00
+ * for `once` on a chat that works with a model, CHAT_WORK_CONSENT_CEILING_USD; none for `standing`); `null` asks for
+ * none. A missing `expiresAt` gets the mode's default. `currentPassword` is checked and never stored, logged or audited.
  */
 export const AiConsentGrantRequest = z.object({
   mode: z.enum(['once', 'standing']),
@@ -1378,7 +1878,7 @@ export const AiConsentGrantRequest = z.object({
     z.object({ kind: z.literal('source'), id: Id }), z.object({ kind: z.literal('chat'), id: Id }), z.object({ kind: z.literal('workspace') }),
   ]),
   provider: AiProvider,
-  tasks: z.array(z.object({ task: AiTask, tier: AiTier })).min(1).max(AiTask.options.length * AiTier.options.length),
+  tasks: z.array(z.object({ task: AiConsentGrantTask, tier: AiTier })).min(1).max(AiConsentGrantTask.options.length * AiTier.options.length),
   ceilingUsd: z.number().min(0.01).max(AI_CONSENT_MAX_CEILING_USD).refine(wholeCents, 'ceilingUsd has at most two decimals (whole cents)')
     .nullable().optional(),
   expiresAt: IsoTime.optional(),
@@ -1394,12 +1894,12 @@ export const AiConsentGrantRequest = z.object({
     const key = `${t.task}:${t.tier}`;
     if (seen.has(key)) ctx.addIssue({ code: 'custom', path: ['tasks', index], message: `${t.task} at ${t.tier} is named twice` });
     seen.add(key);
-    // ADR-0020 §7: a chat is sent only with the task `ask`; a source's span is never sent with it.
-    if (value.subject.kind === 'chat' && t.task !== 'ask') {
-      ctx.addIssue({ code: 'custom', path: ['tasks', index, 'task'], message: 'An approval for a chat names the task ask only' });
+    // ADR-0020 §7 and ADR-0024 §3: a chat is sent only with the task `ask` or `work`; a source's span with neither.
+    if (value.subject.kind === 'chat' && t.task !== 'ask' && t.task !== 'work') {
+      ctx.addIssue({ code: 'custom', path: ['tasks', index, 'task'], message: 'An approval for a chat names the task ask or work only' });
     }
-    if (value.subject.kind === 'source' && t.task === 'ask') {
-      ctx.addIssue({ code: 'custom', path: ['tasks', index, 'task'], message: 'An approval for a source cannot name the task ask; approve the chat instead' });
+    if (value.subject.kind === 'source' && (t.task === 'ask' || t.task === 'work')) {
+      ctx.addIssue({ code: 'custom', path: ['tasks', index, 'task'], message: `An approval for a source cannot name the task ${t.task}; approve the chat instead` });
     }
   }
   if (value.mode === 'standing' && !value.currentPassword) {
@@ -1458,6 +1958,11 @@ export const AiSentView = z.object({
   recordIds: z.array(Id),
   instructionsVersion: z.number().int().positive().nullable(),
   maxOutputTokens: z.number().int().positive().nullable(),
+  /**
+   * ADR-0024 §11 (§15 PR 6), for a turn of "Work with a model" (task `work`) only: every round of the turn, the list of
+   * its reads, and the full text of every request, all or nothing. Absent for every other task.
+   */
+  work: z.lazy(() => AiSentWork).nullable().optional(),
 });
 export type AiSentView = z.infer<typeof AiSentView>;
 // end #13 AI ------------------------------------------------------------------------------------------
@@ -1700,6 +2205,11 @@ export const SourceSpanView = z.object({
   text: z.string(),
   /** sha256 of `text`; equals a locator's excerptSha256 for the same span. */
   textSha256: z.string(),
+  /**
+   * ADR-0025 §3: in a file that is not text, the page, sheet and cells, slide (or its notes) or paragraph of the span,
+   * as a locator of the same span would name it. Absent for a text source.
+   */
+  place: Place.optional(),
 });
 export type SourceSpanView = z.infer<typeof SourceSpanView>;
 // end #18 read-only API and MCP ------------------------------------------------------------------------
@@ -1715,11 +2225,21 @@ export type ConversationProvider = z.infer<typeof ConversationProvider>;
 /** At most this many conversations per import request: selected, never bulk. */
 export const CONVERSATION_IMPORT_MAX_SELECTED = 50;
 
-/** The parsed `conversations.json` of one export, sent as JSON (the API's JSON body limit applies). */
+/** The most characters of `fileText`: the API's JSON body limit (100 MB) bounds the request anyway. */
+export const CONVERSATION_FILE_TEXT_MAX_CHARS = 100_000_000;
+const oneOfFileAndText = (v: { file?: unknown; fileText?: string }) => (v.file !== undefined) !== (v.fileText !== undefined);
+const ONE_OF_FILE_AND_TEXT = 'Send the export either as file (parsed JSON) or as fileText (the exact text of the file), not both';
+
+/**
+ * One export's `conversations.json`, sent as JSON (the API's JSON body limit applies): either `file`, the parsed
+ * array, or `fileText`, the exact text of the file (ADR-0023 §8). Only `fileText` lets an import keep each
+ * conversation's raw export byte for byte; with `file` the bytes never reach the API.
+ */
 export const ConversationPreviewRequest = z.object({
-  file: z.unknown(),
+  file: z.unknown().optional(),
+  fileText: z.string().min(1).max(CONVERSATION_FILE_TEXT_MAX_CHARS).optional(),
   fileName: z.string().max(500).optional(),
-});
+}).refine(oneOfFileAndText, ONE_OF_FILE_AND_TEXT);
 export type ConversationPreviewRequest = z.infer<typeof ConversationPreviewRequest>;
 
 /** How a conversation in the file relates to what this workspace already holds (by origin key). */
@@ -1754,14 +2274,16 @@ export const ConversationPreviewResponse = z.object({
 export type ConversationPreviewResponse = z.infer<typeof ConversationPreviewResponse>;
 
 export const ConversationImportRequest = z.object({
-  file: z.unknown(),
+  file: z.unknown().optional(),
+  /** ADR-0023 §8: the exact text of the file. Each imported conversation's raw export is then kept as an original. */
+  fileText: z.string().min(1).max(CONVERSATION_FILE_TEXT_MAX_CHARS).optional(),
   fileName: z.string().max(500).optional(),
   conversationIds: z.array(z.string().min(1).max(200)).min(1).max(CONVERSATION_IMPORT_MAX_SELECTED)
     .refine(ids => new Set(ids).size === ids.length, 'conversationIds must be unique'),
   /** When the export was produced, if the caller knows it. Recorded in origin; never inferred. */
   exportedAt: IsoTime.optional(),
   aiAllowed: z.boolean().default(true),
-});
+}).refine(oneOfFileAndText, ONE_OF_FILE_AND_TEXT);
 export type ConversationImportRequest = z.infer<typeof ConversationImportRequest>;
 
 /**
@@ -1798,8 +2320,48 @@ export const ConversationImportResult = z.object({
   revisionNo: z.number().int().positive().nullable(),
   messageCount: z.number().int().nonnegative(),
   messages: z.array(ImportedMessageAttribution),
+  /**
+   * ADR-0023 §8, the raw export of the revision named here: `held` (kept by this import), `already_held` (kept by an
+   * earlier one; nothing was written), `not_held` (the request carried parsed JSON, the text already exists as another
+   * source, or the conversation was deleted and is not brought back).
+   */
+  rawExport: z.enum(['held', 'already_held', 'not_held']),
 });
 export type ConversationImportResult = z.infer<typeof ConversationImportResult>;
+
+/**
+ * ADR-0023 §8: `POST /v1/raw-exports/backfill` (202) starts the `raw_export.backfill` job, which reads the kept
+ * uploads again and keeps the raw export of every conversation already imported from them. Its result, on the job:
+ * `{ uploads, uploadsMissing, conversations, held, alreadyHeld, notImported, noMatchingRevision }`.
+ */
+export const RawExportBackfillResponse = z.object({ jobId: Id });
+export type RawExportBackfillResponse = z.infer<typeof RawExportBackfillResponse>;
+
+/**
+ * ADR-0023 §8, "a new readable copy is made from it only when a person asks": `POST /v1/sources/:id/revisions/from-original`
+ * (202) starts the `source.revision_from_original` job, which reads the current revision's held original again with
+ * the importer this POII runs now. Follow it at `GET /v1/jobs/:id`; its `result` is a `RevisionFromOriginalResult`.
+ */
+export const RevisionFromOriginalResponse = z.object({ jobId: Id });
+export type RevisionFromOriginalResponse = z.infer<typeof RevisionFromOriginalResponse>;
+/**
+ * The job's result. `revision_added`: the new readable copy is a new revision (`revisionId`, `revisionNo`), made from the
+ * same held original as `fromRevisionId`, and every mark was re-anchored to it as for any new revision (`reanchored`).
+ * `same_text`: the importer this POII runs now makes exactly the text the current revision holds, so no revision was
+ * added; that revision now says it was made by this version (`textMadeBy`), and nothing else changed.
+ */
+export const RevisionFromOriginalResult = z.object({
+  outcome: z.enum(['revision_added', 'same_text']),
+  sourceId: Id,
+  fromRevisionId: Id,
+  revisionId: Id,
+  revisionNo: z.number().int().positive(),
+  /** The importer that made the readable copy before, and the one that made it now. */
+  previousTextMadeBy: TextMadeBy,
+  textMadeBy: TextMadeBy,
+  reanchored: z.object({ exact: z.number().int().nonnegative(), moved: z.number().int().nonnegative(), lost: z.number().int().nonnegative() }),
+});
+export type RevisionFromOriginalResult = z.infer<typeof RevisionFromOriginalResult>;
 
 export const ConversationImportResponse = z.object({
   provider: ConversationProvider,
@@ -2035,6 +2597,20 @@ export const AcceptExportProjectsResponse = z.object({
 });
 export type AcceptExportProjectsResponse = z.infer<typeof AcceptExportProjectsResponse>;
 
+/**
+ * ADR-0025 §9, a file in the import library: its type as recognised from its content (never from its name alone), its
+ * bytes' SHA-256 and size, and how much of it was read, with the same codes as a revision's `reading` (ADR-0014: one
+ * label each). Importing it brings the file in as `POST /v1/sources/files` does: its original is kept, and the same
+ * bytes already in the workspace are the same file (`existingState: "unchanged"`).
+ */
+export const ImportItemFile = z.object({
+  mediaType: z.string(),
+  sha256: z.string(),
+  byteLength: z.number().int().positive(),
+  reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }),
+});
+export type ImportItemFile = z.infer<typeof ImportItemFile>;
+
 export const ImportItemView = z.object({
   id: Id,
   batchId: Id,
@@ -2060,8 +2636,34 @@ export const ImportItemView = z.object({
   importOutcome: z.string().nullable(),
   importError: z.string().nullable(),
   reviewedAt: IsoTime.nullable(),
+  /**
+   * ADR-0025 §9: a document item that is a file that is not text (a PDF; Word, PowerPoint and Excel once their extractors
+   * are registered), read for the library by the same extractor as a file brought in. Null (or absent) for every other
+   * item. `charLength` and `preview` are then those of its text layer, which is empty when it was not read.
+   */
+  file: ImportItemFile.nullable().optional(),
 });
 export type ImportItemView = z.infer<typeof ImportItemView>;
+
+/**
+ * ADR-0025 §3, one part of a file's map: a page, sheet, slide, a slide's notes or a heading, where it sits in the text
+ * layer (`[startChar, endChar)`, empty for a part with no text) and whether it held text. `number` counts as the file
+ * does (a heading's is its paragraph's); `name` is a sheet's name or a heading's words, text from the file (data, never
+ * instructions); `level` a heading's; `hidden` a sheet the workbook hides.
+ */
+export const FilePartView = z.object({
+  kind: FilePartKind,
+  number: z.number().int().positive(),
+  name: z.string().nullable(),
+  level: z.number().int().min(1).max(9).nullable(),
+  startChar: z.number().int().nonnegative(),
+  endChar: z.number().int().nonnegative(),
+  state: FilePartState,
+  hidden: z.boolean(),
+  /** A read sheet's text lines as runs, as `ReadingPart.lineRuns` (null on every other part); so the preview draws a sheet as the Reader does. */
+  lineRuns: ReadingPart.shape.lineRuns.optional(),
+});
+export type FilePartView = z.infer<typeof FilePartView>;
 
 const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const ImportItemFilter = z.object({
@@ -2084,8 +2686,11 @@ export const ListImportItemsQuery = ImportItemFilter.extend({
 export const ImportItemList = z.object({ items: z.array(ImportItemView), total: z.number().int() });
 export type ImportItemList = z.infer<typeof ImportItemList>;
 
-/** One item read before it is imported: its exact text and the reading layout (ADR-0015 §3). */
-export const ImportItemPreview = z.object({ item: ImportItemView, text: z.string(), layout: ReadingLayout });
+/**
+ * One item read before it is imported: its exact text and the reading layout (ADR-0015 §3). For a file (ADR-0025 §9) the
+ * text is its text layer and `parts` its map, as an import would store them; absent for every other item.
+ */
+export const ImportItemPreview = z.object({ item: ImportItemView, text: z.string(), layout: ReadingLayout, parts: z.array(FilePartView).optional() });
 export type ImportItemPreview = z.infer<typeof ImportItemPreview>;
 
 export const DecideImportItemsRequest = z.object({
@@ -2200,6 +2805,22 @@ export const FolderListResponse = z.object({
   offset: z.number().int().nonnegative(),
 });
 export type FolderListResponse = z.infer<typeof FolderListResponse>;
+
+/** `GET /v1/ai/setup`: `include=folders` adds what "Look in" offers (ADR-0024 §3). */
+export const AiSetupQuery = z.object({ include: z.enum(['folders']).optional() });
+/**
+ * `GET /v1/ai/setup`: what a page that asks with AI needs before it can offer to, in one call (owner's page budget, 21
+ * Dec 2026: at most 6 calls in 2 rounds a page). A page reads it beside its own data without knowing first who is
+ * asking: every part is null while AI is off, or for whoever may not use it (`ai_execute`). `GET /v1/ai/status`,
+ * `/v1/ai/consents` and `/v1/folders?include=projects` stay for any other caller.
+ */
+export const AiSetupResponse = z.object({
+  status: AiStatusResponse.nullable(),
+  consents: AiConsentsResponse.nullable(),
+  /** The first page of `GET /v1/folders?include=projects`; null unless asked for. */
+  folders: FolderListResponse.nullable(),
+});
+export type AiSetupResponse = z.infer<typeof AiSetupResponse>;
 
 /** What a passage row of the search page shows of its source, beyond the hit itself. */
 export const SearchPageSource = z.object({
@@ -3285,6 +3906,12 @@ export const SharedEvidence = z.object({
   available: z.boolean(),
   startLine: z.number().int().positive(),
   endLine: z.number().int().positive(),
+  /**
+   * ADR-0025 §3, §7: in a file that is not text, where the passage lies (page, sheet and cells, slide or its notes,
+   * paragraph under its heading), as its locator names it; absent for a text source. Shown only with the passage: a
+   * never-send source's evidence is left out with it unless the link includes never-send material.
+   */
+  place: Place.optional(),
   excerpt: z.string(),
 });
 export type SharedEvidence = z.infer<typeof SharedEvidence>;
@@ -3302,6 +3929,8 @@ export const SharedMark = z.object({
   spans: z.array(z.object({
     startChar: z.number().int().nonnegative(),
     endChar: z.number().int().nonnegative(),
+    /** ADR-0025 §3, §7: in a file that is not text, where the passage lies, as its locator names it; absent for a text source. */
+    place: Place.optional(),
     anchorResult: AnchorResult,
     role: EvidenceRole,
   })),
@@ -3317,6 +3946,13 @@ export const SharedConversation = z.object({
   layout: ReadingLayout,
   /** Confirmed records only (candidates are left out), ordered by their first passage. */
   marks: z.array(SharedMark),
+  /**
+   * ADR-0025 §4 and §7: the map of a file that is not text, as `ReadingView.parts` gives it, so a guest reads its text
+   * under the headings of its pages, sheets and slides, as the Reader shows it. The map is the places of the text and
+   * nothing more: nothing of the original (its name, size or hash) and nothing of how it was read goes through a link.
+   * Absent for a source that is not a file.
+   */
+  parts: z.array(ReadingPart).optional(),
 });
 
 export const SharedStory = z.object({
@@ -3470,6 +4106,316 @@ export const ConnectorGrantView = z.object({
 });
 export type ConnectorGrantView = z.infer<typeof ConnectorGrantView>;
 
+// ----- Saving chats from connected tools (ADR-0026 §11) -------------------------------------------
+// A chat in a tool the person connected is saved while it happens: each message when it arrives, the readable copy (one
+// source of kind `import`, rendered like an imported conversation, every message line quoted with "> ") in revisions
+// when the chat settles. Off unless POII_CAPTURE_ENABLED=true; then the routes below exist, otherwise each answers 404.
+// `POST /v1/captures/messages` takes a capture token only (scope `capture`); every other route needs a signed-in person
+// holding `manage_connectors`. Nothing POII returns to a tool carries saved text: replies hold counts, keys and ids.
+// docs/api.md, "Saving chats from connected tools (ADR-0026)".
+
+/**
+ * ADR-0026 §3: the scope of a capture token, made only by a capture connection (`POST /v1/captures/connections`), never
+ * by `POST /v1/tokens` (which offers `read` and `propose`). It adds messages to chats of its own connection and does
+ * nothing else: it reads nothing, creates no other source and proposes nothing (every other route refuses it).
+ */
+export const CAPTURE_TOKEN_SCOPE = 'capture';
+/** The tools a chat can be saved from (§1), in the order they are built. */
+export const CaptureTool = z.enum(['claude_code', 'claude', 'chatgpt']);
+export type CaptureTool = z.infer<typeof CaptureTool>;
+/** How a tool saves (§1): POII's hook on the person's computer, or the assistant's save tool through the connector. */
+export const CaptureWay = z.enum(['hook', 'connector']);
+export type CaptureWay = z.infer<typeof CaptureWay>;
+/** How faithful a saved chat's words are (§1): word for word (the hook), or as the assistant retells them. */
+export const CaptureFidelity = z.enum(['exact', 'retold']);
+export type CaptureFidelity = z.infer<typeof CaptureFidelity>;
+/**
+ * Where a saved chat stands: `saving`; `ended` (the tool said it ended; a later message saves it again); `stopped`
+ * (its connection stopped saving); `limit` (it reached POII's limit, §9: later messages are only counted); `deleted`
+ * (its source was deleted in POII: later messages are only counted, never brought back, §8).
+ */
+export const CaptureChatState = z.enum(['saving', 'ended', 'stopped', 'limit', 'deleted']);
+export type CaptureChatState = z.infer<typeof CaptureChatState>;
+/**
+ * Why POII did not keep a message's text (§8, §9, §3): `changed` (its key was saved before with other text; the first
+ * stays), `too_large` (over the per-message limit: saved as POII's note of its size), `deleted` (its chat was deleted in
+ * POII), `alone` (an answer still without its prompt when the chat settled), `limit` (the chat had reached POII's limit).
+ */
+export const CaptureRefusedReason = z.enum(['changed', 'too_large', 'deleted', 'alone', 'limit']);
+export type CaptureRefusedReason = z.infer<typeof CaptureRefusedReason>;
+/**
+ * Why saving made a chat never-send (§6), when it did: the connection's choice for new chats, the tool's own request
+ * (`neverSend: true`; the hook's `aiAllowed: false`), or a message copying a passage of a source marked never send to AI.
+ */
+export const CaptureNeverSendReason = z.enum(['connection', 'tool', 'passage']);
+export type CaptureNeverSendReason = z.infer<typeof CaptureNeverSendReason>;
+/**
+ * A connection as the screen states it (§5): `waiting` (no message yet), `saving`, or `stopped` (saving switched off,
+ * or stopped for good: a hook's token revoked, a connector connection no longer saving).
+ */
+export const CaptureConnectionState = z.enum(['waiting', 'saving', 'stopped']);
+export type CaptureConnectionState = z.infer<typeof CaptureConnectionState>;
+/** Who said a message: the person, or the assistant (stated by the connection's assistant actor, §7). */
+export const CaptureMessageRole = z.enum(['person', 'assistant']);
+export type CaptureMessageRole = z.infer<typeof CaptureMessageRole>;
+/**
+ * The error codes of saving chats (§11). `capture_off` (403: saving is switched off for this connection, or it stopped),
+ * `capture_scope_required` (403: the capture route takes a capture token only), `capture_chat_mismatch` (409: the
+ * request names another tool than its connection's, or a chat key of another connection or conversation),
+ * `capture_message_changed` (a key saved before arrived with other text: refused and counted per message, reason
+ * `changed`; the first stays), `capture_chat_deleted` (409: the chat was deleted in POII; its new messages were dropped
+ * and counted), `capture_chat_limit` (409: the chat reached POII's limit; its new messages were counted),
+ * `capture_request_too_large` (413: more than 50 messages, 1,000,000 characters or a 2 MB body in one request; nothing of
+ * it was saved).
+ */
+export const CaptureErrorCode = z.enum([
+  'capture_off', 'capture_scope_required', 'capture_chat_mismatch', 'capture_message_changed', 'capture_chat_deleted',
+  'capture_chat_limit', 'capture_request_too_large',
+]);
+export type CaptureErrorCode = z.infer<typeof CaptureErrorCode>;
+
+/** §9: the most messages one capture request carries (a constant). */
+export const CAPTURE_MAX_MESSAGES_PER_REQUEST = 50;
+/** §9: the most characters (UTF-16 code units, as every locator) of message text in one capture request (a constant). */
+export const CAPTURE_MAX_REQUEST_CHARS = 1_000_000;
+/** §9: the largest request body the capture route reads; a larger one is refused before it is parsed (a constant). */
+export const CAPTURE_MAX_BODY_BYTES = 2 * 1024 * 1024;
+/** §9 (default, owner to confirm): characters per message (POII_CAPTURE_MAX_MESSAGE_CHARS). A longer one is saved as a note. */
+export const CAPTURE_DEFAULT_MAX_MESSAGE_CHARS = 200_000;
+/** §9 (default, owner to confirm): characters per saved chat (POII_CAPTURE_MAX_CHAT_CHARS), the hook's limit until now. */
+export const CAPTURE_DEFAULT_MAX_CHAT_CHARS = 5_000_000;
+/** §9 (default, owner to confirm): capture requests per connection per minute (POII_CAPTURE_RATE_LIMIT_PER_MINUTE). */
+export const CAPTURE_DEFAULT_RATE_LIMIT_PER_MINUTE = 120;
+/** §9: messages waiting to settle before a revision is written at once (a constant). */
+export const CAPTURE_MAX_WAITING_MESSAGES = 500;
+/** §2 (default, owner to confirm; open question 1): a chat with no new message for this long settles. */
+export const CAPTURE_QUIET_MINUTES = 10;
+/** §2 (default, owner to confirm; open question 1): while messages wait, a revision is written at least this often. */
+export const CAPTURE_SETTLE_EVERY_MINUTES = 30;
+
+/** The tool's own key of a message: the hook's `<prompt_id>/prompt` and `<prompt_id>/answer/<12 hex>`, or a position. */
+export const CaptureMessageKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,199}$/);
+/** The tool's own id of a conversation (Claude Code's `session_id`). */
+export const CaptureToolChatId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/);
+/** POII's own key of a saved chat, valid only for its connection (`C-4F2A90`). */
+export const CaptureChatKey = z.string().regex(/^C-[0-9A-Z]{5,12}$/);
+/** A redaction pattern's name as the tool reports it (`aws-access-key`, `project-pattern-1`); never the value it hit. */
+const CaptureRedactionName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/);
+/**
+ * What a tool sends of a chat (ADR-0026 §3, the hook's `capture` setting): the person's prompts, the assistant's answers.
+ * With answers only, an answer is kept without its prompt; with prompts only, a prompt without an answer is no gap.
+ */
+export const CaptureSaves = z.enum(['prompts', 'answers']);
+export type CaptureSaves = z.infer<typeof CaptureSaves>;
+
+/** What the tool's own redaction did to a message (§3): how many lines it withheld, and the names of the patterns that hit. */
+export const CaptureRedaction = z.strictObject({
+  withheldLines: z.number().int().min(0).max(CAPTURE_MAX_REQUEST_CHARS),
+  patterns: z.array(CaptureRedactionName).max(50),
+});
+export type CaptureRedaction = z.infer<typeof CaptureRedaction>;
+
+/**
+ * One message of `POST /v1/captures/messages`. `key`: the hook's `<prompt_id>/prompt` and
+ * `<prompt_id>/answer/<first 12 hex of the text's sha256>`, or `transcript/<n>/prompt` and `transcript/<n>/answer/<hex>`
+ * in the catch-up; an answer pairs with the prompt of its own turn (the key before `/answer/`). `text` is the message
+ * after the tool's own redaction (§3: a line that looked like a secret is already replaced by the tool's withheld
+ * marker), and `redaction` says what that did. `at`: when the tool saw it (the hook: when it ran). The length limits of
+ * §9 are checked after parsing, so that they answer their own codes (the 2 MB body bounds what is parsed).
+ */
+export const CaptureMessageInput = z.strictObject({
+  key: CaptureMessageKey,
+  role: CaptureMessageRole,
+  text: z.string().max(CAPTURE_MAX_BODY_BYTES),
+  at: IsoTime.optional(),
+  redaction: CaptureRedaction.optional(),
+});
+export type CaptureMessageInput = z.infer<typeof CaptureMessageInput>;
+
+/**
+ * `POST /v1/captures/messages` (a capture token only, §3 and §11): messages of one chat, in the order the tool sent them.
+ * `tool` must be the connection's. `chat`: the tool's id of the conversation (Claude Code's `session_id`). `project`: the
+ * project folder's name only, never a path (empty is the same as none). `neverSend: true` (the hook sends it for the
+ * opt-in file's `aiAllowed: false`) makes the chat never-send; it only tightens, and `false` changes nothing (§6).
+ * `saves`: what the tool sends of this chat (the hook's `capture` setting; both when left out). `ended: true`: the tool
+ * says the chat ended (Claude Code's `SessionEnd`); it settles at once, and a later message opens it again. `catchUp:
+ * true`: these messages come from the end-of-session check, and each one is nothing new when the chat already holds a
+ * message of the same role and text (§8), whatever its key. At most 50 messages and 1,000,000 characters (413
+ * capture_request_too_large); `messages: []` only with `ended: true`.
+ */
+export const CaptureMessagesRequest = z.strictObject({
+  tool: CaptureTool,
+  chat: CaptureToolChatId,
+  project: z.string().max(300).regex(/^[^\p{Cc}]*$/u, 'One line of text, without control characters').optional(),
+  hookVersion: z.number().int().min(1).max(1000).optional(),
+  neverSend: z.boolean().optional(),
+  saves: z.array(CaptureSaves).min(1).max(2).refine(list => new Set(list).size === list.length, 'Each value once').optional(),
+  ended: z.boolean().optional(),
+  catchUp: z.boolean().optional(),
+  messages: z.array(CaptureMessageInput),
+}).refine(body => body.messages.length > 0 || body.ended === true, { message: 'Send at least one message, or ended: true', path: ['messages'] });
+export type CaptureMessagesRequest = z.infer<typeof CaptureMessagesRequest>;
+
+/** A message whose text POII did not keep, by the tool's key. */
+export const CaptureRefusedMessage = z.strictObject({ key: CaptureMessageKey, reason: CaptureRefusedReason });
+export type CaptureRefusedMessage = z.infer<typeof CaptureRefusedMessage>;
+
+/**
+ * The reply of `POST /v1/captures/messages`: counts, keys and ids, never text (§6, §10). `chat` is POII's key of the saved
+ * chat and `sourceId` its source; both null only for `ended: true` with no messages for a chat POII never saw. `saved`:
+ * messages this request added (a message over the size limit is saved as POII's note and is also listed in `refused`
+ * with `too_large`); `skipped`: messages the chat already held (`already_saved`, §8); `refused`: messages whose text was
+ * not kept; `waiting`: messages saved and not yet in the readable copy; `totalMessages`: messages the chat holds now.
+ */
+export const CaptureMessagesResponse = z.strictObject({
+  chat: CaptureChatKey.nullable(),
+  sourceId: Id.nullable(),
+  state: CaptureChatState.nullable(),
+  saved: z.number().int().min(0),
+  skipped: z.number().int().min(0),
+  refused: z.array(CaptureRefusedMessage),
+  waiting: z.number().int().min(0),
+  totalMessages: z.number().int().min(0),
+});
+export type CaptureMessagesResponse = z.infer<typeof CaptureMessagesResponse>;
+
+/** A capture token as the connection screen shows it: never its secret. */
+export const CaptureTokenView = z.object({
+  id: Id,
+  /** First characters of the secret, for recognising it. */
+  secretPrefix: z.string(),
+  expiresAt: IsoTime,
+  lastUsedAt: IsoTime.nullable(),
+  revokedAt: IsoTime.nullable(),
+  status: z.enum(['active', 'expired', 'revoked']),
+});
+export type CaptureTokenView = z.infer<typeof CaptureTokenView>;
+
+/** A connected tool (§5), as the owner sees it (`GET /v1/captures/connections` lists them with their newest chats). */
+export const CaptureConnectionView = z.object({
+  id: Id,
+  tool: CaptureTool,
+  way: CaptureWay,
+  fidelity: CaptureFidelity,
+  state: CaptureConnectionState,
+  saving: z.boolean(),
+  /** The never-send choice for new chats: false = kept away from AI. */
+  aiAllowed: z.boolean(),
+  /** The actor that states the assistant's messages ("Claude Code, through the POII hook"). */
+  assistantActorId: Id,
+  assistantDisplayName: z.string(),
+  /** The connector connection it saves through; null for a hook. */
+  connectorGrantId: Id.nullable(),
+  /** A hook's capture token; null for a connector connection. */
+  token: CaptureTokenView.nullable(),
+  chats: z.number().int().min(0),
+  messages: z.number().int().min(0),
+  lastMessageAt: IsoTime.nullable(),
+  createdByActorId: Id,
+  createdAt: IsoTime,
+  stoppedAt: IsoTime.nullable(),
+  stoppedByActorId: Id.nullable(),
+});
+export type CaptureConnectionView = z.infer<typeof CaptureConnectionView>;
+
+/**
+ * `POST /v1/captures/connections` (`manage_connectors`): connect a tool. Claude Code makes a capture token (shown once, in
+ * `secret`), which expires at `expiresAt` (within 366 days, as owner tokens; 90 days when not given). Claude and ChatGPT
+ * name an active connector connection (`connectorGrantId`) whose saving this switches on. `aiAllowed`: the never-send
+ * choice for new chats; a request that names none keeps them away from AI (§6, the API's default).
+ */
+export const CreateCaptureConnectionRequest = z.discriminatedUnion('tool', [
+  z.strictObject({ tool: z.literal('claude_code'), aiAllowed: z.boolean().default(false), expiresAt: IsoTime.optional() }),
+  z.strictObject({ tool: z.enum(['claude', 'chatgpt']), aiAllowed: z.boolean().default(false), connectorGrantId: Id }),
+]);
+export type CreateCaptureConnectionRequest = z.infer<typeof CreateCaptureConnectionRequest>;
+/** The only reply that ever holds a capture token's secret (a hook connection); null for a connector connection. */
+export const CreatedCaptureConnectionResponse = z.object({ connection: CaptureConnectionView, secret: z.string().nullable() });
+export type CreatedCaptureConnectionResponse = z.infer<typeof CreatedCaptureConnectionResponse>;
+
+/**
+ * `PATCH /v1/captures/connections/:id` (`manage_connectors`): saving on or off, and the never-send choice for new chats,
+ * which only tightens here (`aiAllowed: false`). A stopped connection cannot be switched on again: connect again.
+ */
+export const UpdateCaptureConnectionRequest = z.strictObject({
+  saving: z.boolean().optional(),
+  aiAllowed: z.literal(false).optional(),
+}).refine(body => body.saving !== undefined || body.aiAllowed !== undefined, { message: 'Nothing to change' });
+export type UpdateCaptureConnectionRequest = z.infer<typeof UpdateCaptureConnectionRequest>;
+
+/**
+ * `GET /v1/captures/chats?connection=<id>` (`manage_connectors`): the saved chats of one connection, the one with the
+ * newest message first, `limit` at a time (owner's page budget: 50 by default, at most 100) from `offset`.
+ */
+export const CaptureChatsQuery = z.object({
+  connection: Id,
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type CaptureChatsQuery = z.infer<typeof CaptureChatsQuery>;
+
+/** How many messages POII did not keep, by reason (CaptureRefusedReason). */
+export const CaptureNotSavedCounts = z.object({
+  changed: z.number().int().min(0),
+  too_large: z.number().int().min(0),
+  deleted: z.number().int().min(0),
+  alone: z.number().int().min(0),
+  limit: z.number().int().min(0),
+});
+export type CaptureNotSavedCounts = z.infer<typeof CaptureNotSavedCounts>;
+
+/**
+ * A saved chat (§2, §5): its counts and times, never its text (the source holds the readable copy). `waiting`: messages
+ * saved and not yet in the readable copy; `settlesBy`: when they will show at the latest (null when none waits).
+ * `promptsWithoutAnswer` and `notSaved.alone` are the gaps the screen names. `title` and `aiAllowed` are the source's
+ * (null once it was deleted).
+ */
+export const CaptureChatView = z.object({
+  id: Id,
+  connectionId: Id,
+  chat: CaptureChatKey,
+  tool: CaptureTool,
+  fidelity: CaptureFidelity,
+  state: CaptureChatState,
+  sourceId: Id.nullable(),
+  title: z.string().nullable(),
+  aiAllowed: z.boolean().nullable(),
+  neverSendReason: CaptureNeverSendReason.nullable(),
+  /** What the tool said it sends of this chat (its latest request). */
+  saves: z.array(CaptureSaves),
+  messages: z.number().int().min(0),
+  characters: z.number().int().min(0),
+  waiting: z.number().int().min(0),
+  promptsWithoutAnswer: z.number().int().min(0),
+  notSaved: CaptureNotSavedCounts,
+  firstMessageAt: IsoTime.nullable(),
+  lastMessageAt: IsoTime.nullable(),
+  lastSettledAt: IsoTime.nullable(),
+  settlesBy: IsoTime.nullable(),
+  endedAt: IsoTime.nullable(),
+  createdAt: IsoTime,
+});
+export type CaptureChatView = z.infer<typeof CaptureChatView>;
+
+/** How many of each connection's saved chats `GET /v1/captures/connections` carries. */
+export const CAPTURE_RECENT_CHATS = 5;
+
+/**
+ * `GET /v1/captures/connections` (`manage_connectors`): the connected tools, those not stopped first, then newest
+ * first, `limit` at a time from `offset`. Each carries its newest saved chats, so the Assistants page needs no call per
+ * connection (owner's API rules); the rest of a connection's chats are `GET /v1/captures/chats`. Fewer at a time than
+ * other lists, because each one carries chats.
+ */
+export const CaptureConnectionsQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+export type CaptureConnectionsQuery = z.infer<typeof CaptureConnectionsQuery>;
+
+/** One connected tool of that list, with its newest saved chats (at most CAPTURE_RECENT_CHATS). */
+export const CaptureConnectionListItem = CaptureConnectionView.extend({ recentChats: z.array(CaptureChatView).max(CAPTURE_RECENT_CHATS) });
+export type CaptureConnectionListItem = z.infer<typeof CaptureConnectionListItem>;
+
 // ----- Ask POII (ADR-0020 §10) -------------------------------------------------------------------
 // A chat is a source of kind `chat` whose id is the chat's id. Answers come from confirmed records first, with checked
 // citations; nothing is confirmed from a chat. The replies of starting a chat, saving a message, sending, proposing and
@@ -3489,9 +4435,11 @@ export type ChatScopeKind = z.infer<typeof ChatScopeKind>;
 /**
  * Where a turn stands: the message is saved first (`unsent`); `waiting` while its job runs (one per chat); then answered
  * by a provider (`answered`), answered by POII without AI (`answered_without_ai`), or not answered (`failed`, with its
- * code; "Send again" makes a new preview).
+ * code; "Send again" makes a new preview). ADR-0024 (`model` chats only): `to_check`, a turn waiting for the person to
+ * check the reads the model asked for under "Ask every time" (it counts as in flight); `stopped`, a turn that ended at a
+ * limit without an answer (`failureCode` `work_round_limit` or `work_turn_limit`), whose reads stay in the history.
  */
-export const ChatTurnState = z.enum(['unsent', 'waiting', 'answered', 'answered_without_ai', 'failed']);
+export const ChatTurnState = z.enum(['unsent', 'waiting', 'answered', 'answered_without_ai', 'failed', 'to_check', 'stopped']);
 export type ChatTurnState = z.infer<typeof ChatTurnState>;
 /** How far an answer covers the question; `not_covered`: POII says so, and where it looked, and never guesses. */
 export const ChatCoverage = z.enum(['answered', 'partly', 'not_covered']);
@@ -3514,16 +4462,221 @@ export type ChatItemKind = z.infer<typeof ChatItemKind>;
  * only a passage that a checked citation of the chat opened, or the person's own message in it). `send_in_progress`:
  * `POST /v1/chats/:id/turns/:n/send` with an `Idempotency-Key` whose first request is still on its way after a short
  * wait; nothing was done for this one, and the same key answers the first one's reply once it is there.
+ *
+ * ADR-0024 §12 ("Work with a model"): `chat_mode_fixed` (409: a chat's mode is chosen when it starts and never changes;
+ * the person starts a new chat), `chat_scope_too_large` (400: more named files or chats than CHAT_SCOPE_MAX_FILES or
+ * CHAT_SCOPE_MAX_CHATS), `attachment_not_text` (400: POII cannot read this kind of file yet; nothing was attached and
+ * nothing was sent), `attachment_never_send` (409: the file contains a passage of a source marked never send to AI),
+ * `attachment_too_large` (400: more than CHAT_ATTACHMENT_MAX_BYTES), `attachment_limit` (409: the message or the chat
+ * holds as many attachments as it may), `instructions_never_send` (409: "Your own instructions" contain a passage of a
+ * source marked never send to AI; nothing was saved) and `turn_limit_too_low` (409: the turn limit cannot pay for one
+ * round of the request as it stands). §15 PR 6: `chat_round_not_waiting` (409: no round of the turn waits for the
+ * person's check under "Ask every time": it was checked already, or the turn moved on). ADR-0024 §6 with ADR-0025 (the
+ * owner's decision of 2026-12-14): a PDF or an office file attached is read by a job first (CHAT_ATTACH_FILE_JOB), and
+ * `attachment_reading` (409) refuses Preview and Send of the turn while one is still being read; `attachment_not_text`
+ * then means a kind POII does not take at all (sound, video, archives, programs; text with control characters).
  */
 export const ChatErrorCode = z.enum([
   'source_is_chat', 'chat_turn_in_flight', 'chat_turn_limit', 'chat_scope_gone', 'chat_not_yours',
   'chat_archived', 'chat_turn_answered', 'chat_turn_not_latest', 'chat_proposal_evidence', 'send_in_progress',
+  'chat_mode_fixed', 'chat_scope_too_large', 'attachment_not_text', 'attachment_never_send', 'attachment_too_large',
+  'attachment_limit', 'instructions_never_send', 'turn_limit_too_low', 'chat_round_not_waiting', 'attachment_reading',
 ]);
 export type ChatErrorCode = z.infer<typeof ChatErrorCode>;
 
 const TurnNo = z.number().int().min(1).max(CHAT_MAX_TURNS);
 const ChatMessageText = z.string().min(1).max(CHAT_MESSAGE_MAX_CHARS).refine(text => text.trim().length > 0, 'The message is empty');
 const PriceVersion = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+// Ask POII, "Work with a model" (ADR-0024 §12), here so that the requests and views below can name its types.
+// The second mode of a chat: the model asks POII to read, inside the scope the person allowed, and every read is listed.
+// Its codes, limits and the requests that set a chat's scope, its own instructions and its attachments (ADR-0024 §15
+// PRs 1 and 2, with the mode, scope and turn limit of `POST /v1/chats`). The turn's rounds and reads, the statements'
+// basis and "What was sent" for this mode come with the PRs that build them (PRs 5 and 6), and so do
+// `GET /v1/chats/:id/turns/:n/reads` and `POST /v1/chats/:id/turns/:n/rounds/:r`. From PR 4 a turn of this mode is sent
+// with AI: its preview is ChatWorkPreviewResponse, and its job runs the rounds (ADR-0024 §2, §4): the turn ends
+// `answered`, `stopped` at a limit (ChatTurnStopCode), `to_check` under "Ask every time" (the person's choice:
+// ChatRoundChoiceRequest, PR 6), or `failed`.
+
+/** ADR-0024 §3 (default, owner to confirm): the most files a `named` scope names, attachments not counted. */
+export const CHAT_SCOPE_MAX_FILES = 20;
+/** ADR-0024 §3: the most earlier chats a scope names (`chats.kind` `named`). */
+export const CHAT_SCOPE_MAX_CHATS = 10;
+/**
+ * ADR-0024 §6 (default, owner to confirm): attachments per message and per chat, and the largest text file, in bytes. A
+ * PDF, an office file or a picture may be as large as Files takes (ADR-0025 §8, the setting `POII_FILE_MAX_BYTES`;
+ * the owner's decision of 2026-12-14): its text is sent from its beginning, whole or its first part.
+ */
+export const CHAT_ATTACHMENTS_PER_MESSAGE = 5;
+export const CHAT_ATTACHMENTS_PER_CHAT = 20;
+export const CHAT_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+/** ADR-0024 §10: the longest "Your own instructions", in UTF-16 code units like every locator. */
+export const CHAT_INSTRUCTIONS_MAX_CHARS = 2000;
+/**
+ * ADR-0024 §4 and open question 1 (default, owner to confirm): a turn's limit in money when the person sets none, at every
+ * tier (setting `POII_AI_WORK_TURN_LIMIT_USD`); the highest a person may set is the highest daily cap.
+ */
+export const CHAT_WORK_TURN_LIMIT_USD = 1;
+export const CHAT_WORK_TURN_LIMIT_MAX_USD = AI_CAP_MAX_USD.daily;
+/** ADR-0024 §3 (default, owner to confirm): the ceiling of a `once` consent for a chat of this mode, when it names none. */
+export const CHAT_WORK_CONSENT_CEILING_USD = 2;
+/** ADR-0024 §9 (default, owner to confirm): the most statements an answer of this mode keeps. */
+export const CHAT_WORK_MAX_STATEMENTS = 40;
+
+/** ADR-0024 §1: a chat's mode, chosen when it starts and never changed (`409 chat_mode_fixed`). Existing chats are `records`. */
+export const ChatMode = z.enum(['records', 'model']);
+export type ChatMode = z.infer<typeof ChatMode>;
+/**
+ * ADR-0024 §3: what files the model may ask to read: only what the person attaches or names (`named`, the default for a
+ * new chat), one folder or one project and everything in it as it is at each read, or everything but never-send.
+ */
+export const ChatFilesScopeKind = z.enum(['named', 'folder', 'project', 'workspace']);
+export type ChatFilesScopeKind = z.infer<typeof ChatFilesScopeKind>;
+/** ADR-0024 §7: which earlier chats it may ask to read; never another person's chats. `none` is the default. */
+export const ChatChatsScopeKind = z.enum(['none', 'named', 'mine']);
+export type ChatChatsScopeKind = z.infer<typeof ChatChatsScopeKind>;
+/**
+ * ADR-0024 §9: what a statement of an answer rests on: `records`, at least one checked citation; `model`, none: the
+ * model's own reasoning or knowledge, kept and labelled on the statement itself (open question 8).
+ */
+export const ChatStatementBasis = z.enum(['records', 'model']);
+export type ChatStatementBasis = z.infer<typeof ChatStatementBasis>;
+/**
+ * ADR-0024 §7: the labels of a citation, strongest first: those of ADR-0020 (ChatItemLabel), then a passage of an earlier
+ * chat the model read, said by a model (`earlier_answer`) or written by the person (`earlier_message`).
+ */
+export const ChatCitationLabel = z.enum(['confirmed', 'replaced', 'candidate', 'source', 'earlier_answer', 'earlier_message']);
+export type ChatCitationLabel = z.infer<typeof ChatCitationLabel>;
+/**
+ * ADR-0024 §2 and §6: one read of a turn: a file the person attached (sent with the message), or what the model asked
+ * for: a list of what is in scope, a file read from a place, a search, or an earlier chat. Each is listed under
+ * "What was sent", served or refused.
+ */
+export const ChatReadKind = z.enum(['attachment', 'list', 'read_file', 'search', 'read_chat']);
+export type ChatReadKind = z.infer<typeof ChatReadKind>;
+/** ADR-0024 §2: a read was sent whole, sent in part (a line from POII says which characters), or not sent. */
+export const ChatReadOutcome = z.enum(['whole', 'part', 'refused']);
+export type ChatReadOutcome = z.infer<typeof ChatReadOutcome>;
+/**
+ * ADR-0024 §2: why a read was not sent. The model gets one fixed line for `out_of_scope`, `never_send` and `gone` alike
+ * (`(Not available to this chat.)`), so it cannot learn that a never-send file exists; the person sees which it was.
+ */
+export const ChatReadRefusal = z.enum(['out_of_scope', 'never_send', 'gone', 'no_text', 'limit', 'person_refused', 'not_understood']);
+export type ChatReadRefusal = z.infer<typeof ChatReadRefusal>;
+/**
+ * ADR-0024 §4: the failure code of a `stopped` turn: the model still asked to read after the last round, or the next
+ * round no longer fitted inside the turn's limit. Nothing more was sent; the reads stay in the chat.
+ */
+export const ChatTurnStopCode = z.enum(['work_round_limit', 'work_turn_limit']);
+export type ChatTurnStopCode = z.infer<typeof ChatTurnStopCode>;
+
+const ChatKeyText = z.string().regex(/^[FGC][1-9][0-9]{0,3}$/);
+const ScopeVersionNo = z.number().int().min(1);
+/** Ids named once each; the API refuses more than the scope's limit with `400 chat_scope_too_large` (`details.max`). */
+const NamedIds = z.array(Id).max(100).refine(ids => new Set(ids).size === ids.length, 'Each is named once');
+
+/**
+ * ADR-0024 §3: what files a chat of this mode may ask to read. `named` lists the sources named in "Look in" (a chat
+ * started from a file's Reader starts with that file); attachments made in the chat are in its scope whatever it says.
+ */
+export const ChatFilesScope = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('named'), sourceIds: NamedIds.default([]) }),
+  z.strictObject({ kind: z.literal('folder'), folderId: Id }),
+  z.strictObject({ kind: z.literal('project'), projectId: Id }),
+  z.strictObject({ kind: z.literal('workspace') }),
+]);
+export type ChatFilesScope = z.infer<typeof ChatFilesScope>;
+/** ADR-0024 §7: which of the person's own earlier chats it may ask to read. */
+export const ChatChatsScope = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('none') }),
+  z.strictObject({ kind: z.literal('named'), chatIds: NamedIds.refine(ids => ids.length > 0, 'Name at least one chat') }),
+  z.strictObject({ kind: z.literal('mine') }),
+]);
+export type ChatChatsScope = z.infer<typeof ChatChatsScope>;
+/** ADR-0024 §3: the scope of a chat of this mode. Each change is a new version; a wider one asks for approval again. */
+export const ChatModelScope = z.strictObject({
+  files: ChatFilesScope,
+  chats: ChatChatsScope.default({ kind: 'none' }),
+});
+export type ChatModelScope = z.infer<typeof ChatModelScope>;
+
+/** ADR-0024 §4: a turn's limit in USD, whole cents, at most CHAT_WORK_TURN_LIMIT_MAX_USD. */
+export const ChatTurnLimitUsd = z.number().min(0.01).max(CHAT_WORK_TURN_LIMIT_MAX_USD)
+  .refine(wholeCents, 'The turn limit has at most two decimals (whole cents)');
+/**
+ * ADR-0024 §10: "Your own instructions", the person's words for one chat, sent with every message while they are set.
+ * Empty (or only spaces) clears them. They are checked for never-send passages like a message.
+ */
+export const ChatInstructionsText = z.string().max(CHAT_INSTRUCTIONS_MAX_CHARS);
+
+/**
+ * `PUT /v1/chats/:id/scope` (the person who started a chat of this mode): a new version of its scope. The same scope
+ * again changes nothing (`changed` false). A wider scope (a file, folder or chat added, `named` to `folder`, `none` to
+ * `named`) is `widened`: a consent given for the earlier version asks again (`consent_out_of_scope`, reason `scope`).
+ * Narrowing does not unsend what the chat already read.
+ */
+export const SetChatScopeRequest = ChatModelScope;
+export type SetChatScopeRequest = z.infer<typeof SetChatScopeRequest>;
+/** Ids, the version and its hash, never titles. */
+export const ChatScopeSavedResponse = z.strictObject({
+  chatId: Id, versionNo: ScopeVersionNo, scopeSha256: Sha256Hex, changed: z.boolean(), widened: z.boolean(),
+});
+export type ChatScopeSavedResponse = z.infer<typeof ChatScopeSavedResponse>;
+
+/** `PUT /v1/chats/:id/instructions` (the person who started a chat of this mode): a new version of its own instructions. */
+export const SetChatInstructionsRequest = z.strictObject({ text: ChatInstructionsText });
+export type SetChatInstructionsRequest = z.infer<typeof SetChatInstructionsRequest>;
+/**
+ * The version, its hash and whether instructions are set now; never the text. The same text again changes nothing
+ * (`changed` false), and so does clearing instructions that were never set (`versionNo` and `textSha256` null).
+ */
+export const ChatInstructionsSavedResponse = z.strictObject({
+  chatId: Id, versionNo: z.number().int().min(1).nullable(), textSha256: Sha256Hex.nullable(), set: z.boolean(), changed: z.boolean(),
+});
+export type ChatInstructionsSavedResponse = z.infer<typeof ChatInstructionsSavedResponse>;
+
+/**
+ * `POST /v1/chats/:id/attachments` (the person who started a chat of this mode): attaches a completed upload
+ * (`POST /v1/uploads`) to the newest turn, which is not sent yet. It becomes an ordinary source of kind `upload`, stated
+ * by the person, recognised by its content: an exact copy of a source is that source, with its flags. Text is attached
+ * at once (201); a PDF, an office file or a picture is read first by a job (202, ChatAttachmentAcceptedResponse; the
+ * owner's decision of 2026-12-14), which runs the never-send checks on its text and only then keeps the source and
+ * attaches it (its result: ChatFileAttached). A kind POII does not take is refused (`400 attachment_not_text`); a
+ * passage of a never-send source is refused (`409 attachment_never_send`), and so is a file too large
+ * (`400 attachment_too_large`: more than CHAT_ATTACHMENT_MAX_BYTES of text, or more than Files keeps) or the limits per
+ * message and per chat (`409 attachment_limit`, counting files still being read). Nothing is sent.
+ */
+export const AddChatAttachmentRequest = z.strictObject({
+  turnNo: TurnNo,
+  uploadId: Id,
+  /** The source's title; defaults to the uploaded file's name. */
+  title: z.string().trim().min(1).max(500).optional(),
+});
+export type AddChatAttachmentRequest = z.infer<typeof AddChatAttachmentRequest>;
+/** 201 (or 200 when the file was attached to this turn before): ids and the key, never the title or text. */
+export const ChatAttachmentSavedResponse = z.strictObject({
+  chatId: Id, turnNo: TurnNo, sourceId: Id, revisionId: Id, key: ChatKeyText,
+  /** The file is an exact copy of a source that already existed, and was attached as that source. */
+  sameContent: z.boolean(),
+});
+export type ChatAttachmentSavedResponse = z.infer<typeof ChatAttachmentSavedResponse>;
+/** 202: a PDF, an office file or a picture, read by the job before it is attached (CHAT_ATTACH_FILE_JOB). */
+export const ChatAttachmentAcceptedResponse = z.strictObject({ chatId: Id, turnNo: TurnNo, jobId: Id });
+export type ChatAttachmentAcceptedResponse = z.infer<typeof ChatAttachmentAcceptedResponse>;
+/**
+ * The job that reads a file attached in "Work with a model" (ADR-0024 §6 with ADR-0025 §7). It fails with
+ * `attachment_never_send`, `attachment_limit` or `attachment_not_text` and keeps nothing; any other failure is POII's
+ * own (the web says it could not take the file in).
+ */
+export const CHAT_ATTACH_FILE_JOB = 'chat.attach_file';
+/** The job's result: the attachment as ChatAttachmentSavedResponse says it, the type recognised and how much was read. */
+export const ChatFileAttached = ChatAttachmentSavedResponse.extend({
+  mediaType: z.string(),
+  reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }).nullable(),
+});
+export type ChatFileAttached = z.infer<typeof ChatFileAttached>;
+
+// ADR-0020 (continued): the requests and views of a chat.
 
 export const ChatScope = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('workspace') }),
@@ -3546,28 +4699,63 @@ export type ChatPinnedPassage = z.infer<typeof ChatPinnedPassage>;
  * `POST /v1/chats` (`propose`; `ai_execute` to answer with AI): starts a chat with its first message. Creates the source
  * (kind `chat`, unfiled) and its first revision, and saves turn 1 (`unsent`). `provider` and `tier` default to the
  * settings and the task's own tier when the caller may use AI; without AI the chat has neither.
+ *
+ * "From my records" (ADR-0020), as before: `mode` may be left out or be `records`.
  */
-export const CreateChatRequest = z.strictObject({
+export const CreateRecordsChatRequest = z.strictObject({
+  mode: z.literal('records').optional(),
   message: ChatMessageText,
   scope: ChatScope,
   pinned: ChatPinnedPassage.optional(),
   provider: AiProvider.optional(),
   tier: AiTier.optional(),
 });
+export type CreateRecordsChatRequest = z.infer<typeof CreateRecordsChatRequest>;
+/**
+ * ADR-0024 "Work with a model": `mode` `model`, fixed for the chat's life. `scope` is what the model may ask POII to read
+ * (its version 1; the default, owner to confirm, is `named` with nothing named: only what the person attaches);
+ * `turnLimitUsd` the most one turn may cost (default CHAT_WORK_TURN_LIMIT_USD); `instructions` "Your own instructions"
+ * (version 1, checked for never-send passages like the message: `409 instructions_never_send`). No `pinned`: a chat
+ * started from a file's Reader names that file in its scope. Sends nothing.
+ */
+export const CreateModelChatRequest = z.strictObject({
+  mode: z.literal('model'),
+  message: ChatMessageText,
+  scope: ChatModelScope,
+  turnLimitUsd: ChatTurnLimitUsd.optional(),
+  instructions: ChatInstructionsText.optional(),
+  provider: AiProvider.optional(),
+  tier: AiTier.optional(),
+});
+export type CreateModelChatRequest = z.infer<typeof CreateModelChatRequest>;
+/** Either mode. The API reads a body with `mode` `model` as CreateModelChatRequest and any other as CreateRecordsChatRequest. */
+export const CreateChatRequest = z.union([CreateRecordsChatRequest, CreateModelChatRequest]);
 export type CreateChatRequest = z.infer<typeof CreateChatRequest>;
 /** 201: ids and the state, never text. */
 export const ChatCreatedResponse = z.strictObject({ chatId: Id, turnNo: TurnNo, state: ChatTurnState });
 export type ChatCreatedResponse = z.infer<typeof ChatCreatedResponse>;
 
-/** `PATCH /v1/chats/:id` (the person who started it): at least one of them. Changing `provider` or `tier` asks again. */
+/**
+ * `PATCH /v1/chats/:id` (the person who started it): at least one of them. Changing `provider` or `tier` asks again.
+ * ADR-0024: `mode` never changes (another mode than the chat's is `409 chat_mode_fixed`; its own changes nothing);
+ * `turnLimitUsd` only in a chat of "Work with a model" (`409 chat_mode_fixed` otherwise); raising it asks again.
+ */
 export const UpdateChatRequest = z.strictObject({
   title: z.string().trim().min(1).max(500).optional(),
   provider: AiProvider.optional(),
   tier: AiTier.optional(),
-}).refine(body => body.title !== undefined || body.provider !== undefined || body.tier !== undefined, 'Nothing to change');
+  mode: ChatMode.optional(),
+  turnLimitUsd: ChatTurnLimitUsd.optional(),
+}).refine(body => body.title !== undefined || body.provider !== undefined || body.tier !== undefined || body.mode !== undefined
+  || body.turnLimitUsd !== undefined, 'Nothing to change');
 export type UpdateChatRequest = z.infer<typeof UpdateChatRequest>;
-/** The reply of `PATCH /v1/chats/:id`: no title, which can hold the words of the first message. */
-export const ChatUpdatedResponse = z.strictObject({ chatId: Id, provider: AiProvider.nullable(), tier: AiTier.nullable(), updatedAt: IsoTime });
+/**
+ * The reply of `PATCH /v1/chats/:id`: no title, which can hold the words of the first message. `turnLimitUsd` only for a
+ * chat of "Work with a model".
+ */
+export const ChatUpdatedResponse = z.strictObject({
+  chatId: Id, provider: AiProvider.nullable(), tier: AiTier.nullable(), updatedAt: IsoTime, turnLimitUsd: z.number().positive().optional(),
+});
 export type ChatUpdatedResponse = z.infer<typeof ChatUpdatedResponse>;
 
 /** `POST /v1/chats/:id/turns` (the person who started it): saves the next message as a new revision of the chat. */
@@ -3626,6 +4814,12 @@ export const ChatTurnItemView = ChatItemView.extend({
   revisionNo: z.number().int().positive().nullable(),
   title: z.string().nullable(),
   available: z.boolean(),
+  /**
+   * ADR-0025 §3: a passage of a file that is not text names where it lies (page, sheet and cells, slide or its notes,
+   * paragraph under its heading), worked out from the revision's map as a locator's `place` is. Absent for a passage of
+   * a text source or a chat, for a record, and once the passage is no longer available.
+   */
+  place: Place.optional(),
 });
 export type ChatTurnItemView = z.infer<typeof ChatTurnItemView>;
 
@@ -3667,11 +4861,258 @@ export const ChatTurnPreviewResponse = z.object({
 });
 export type ChatTurnPreviewResponse = z.infer<typeof ChatTurnPreviewResponse>;
 
-/** A checked citation: the place it resolved to, with the title and the quote while they are held. */
+/** ADR-0024 §4: the limits a turn of "Work with a model" runs under (settings; defaults, owner to confirm). */
+export const ChatWorkLimits = z.object({
+  maxRounds: z.number().int().positive(),
+  maxRequests: z.number().int().positive(),
+  maxReadChars: z.number().int().positive(),
+  maxInputChars: z.number().int().positive(),
+  maxOutputTokens: z.number().int().positive(),
+});
+export type ChatWorkLimits = z.infer<typeof ChatWorkLimits>;
+
+/**
+ * One message of a work request as the person sees it before it is sent (ADR-0024 §3, §11): the person's side and the
+ * model's earlier answers as text; an earlier round's reply only by its hash and the number of its items (the model's
+ * reasoning is never shown, §11); the results of an earlier round's reads as text.
+ */
+export const ChatWorkMessage = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('user'), text: z.string() }),
+  z.object({ kind: z.literal('assistant'), text: z.string() }),
+  z.object({ kind: z.literal('reply'), replySha256: z.string(), itemCount: z.number().int().nonnegative() }),
+  z.object({ kind: z.literal('results'), results: z.array(z.object({ callId: z.string(), text: z.string() })), note: z.string().nullable() }),
+]);
+export type ChatWorkMessage = z.infer<typeof ChatWorkMessage>;
+
+/** ADR-0024 §6: an attachment of the message as the first request sends it: whole, in part (which characters), or not. */
+export const ChatWorkAttachmentView = z.object({
+  readKey: z.string().nullable(),
+  fileKey: z.string().nullable(),
+  sourceId: Id,
+  outcome: ChatReadOutcome,
+  reason: ChatReadRefusal.nullable(),
+  startChar: z.number().int().nonnegative().nullable(),
+  endChar: z.number().int().positive().nullable(),
+  totalChars: z.number().int().nonnegative().nullable(),
+});
+export type ChatWorkAttachmentView = z.infer<typeof ChatWorkAttachmentView>;
+
+/**
+ * ADR-0024 §11 (§15 PR 6), the list of reads: one read of a turn, in the order asked (round, then place in the reply;
+ * round 0 is a file the person attached to the message). What was asked: the kind (null when the request named none of
+ * the five) and its target, a key POII issued in this chat with what it names; `title` is null where naming it would
+ * reveal something marked never send to AI (an earlier chat's title also while the first message it is cut from matches
+ * never-send material), or once it is gone (`available` false). Null `target`: the top of the scope (a list) or all of it
+ * (a search), or a key POII never issued. The outcome: sent whole, in part (`startChar` to `endChar` of `totalChars`; for
+ * an earlier chat, its turns `fromTurnNo` to `toTurnNo`, the later ones left for another read), refused with its reason,
+ * or null while the person has not chosen under "Ask every time". `chars` is
+ * the size of the text as sent and `textSha256Prefix` the first 12 characters of its sha256. `sentInRound` is the round
+ * whose request carried it; null while no request has (the next round was not sent). Never the text of a read, never
+ * the words the model asked to search for.
+ */
+export const ChatReadView = z.object({
+  roundNo: z.number().int().min(0).max(20),
+  orderNo: z.number().int().min(1),
+  kind: ChatReadKind.nullable(),
+  target: z.object({
+    kind: z.enum(['file', 'folder', 'project', 'chat']),
+    key: ChatKeyText,
+    title: z.string().nullable(),
+    available: z.boolean(),
+  }).nullable(),
+  outcome: ChatReadOutcome.nullable(),
+  reason: ChatReadRefusal.nullable(),
+  readKey: z.string().regex(/^R[1-9][0-9]{0,3}$/).nullable(),
+  startChar: z.number().int().nonnegative().nullable(),
+  endChar: z.number().int().positive().nullable(),
+  totalChars: z.number().int().nonnegative().nullable(),
+  /** An earlier chat read and sent (ADR-0024 §7): the first and the last of its turns sent; null for every other read. */
+  fromTurnNo: TurnNo.nullable(),
+  toTurnNo: TurnNo.nullable(),
+  chars: z.number().int().nonnegative().nullable(),
+  textSha256Prefix: z.string().regex(/^[0-9a-f]{12}$/).nullable(),
+  sentInRound: z.number().int().min(1).max(20).nullable(),
+  /**
+   * ADR-0025 §3: for a file read whole or in part (a PDF, a workbook, a presentation, a Word file), where in the file
+   * the characters sent lie: its pages, its slides, a sheet's cells (one place per sheet, at most CHAT_READ_MAX_PLACES),
+   * or paragraphs under a heading. Absent for text, and for a file whose title is not shown (never send to AI, gone).
+   */
+  places: z.array(Place).max(20).optional(),
+});
+export type ChatReadView = z.infer<typeof ChatReadView>;
+/** The most places a read lists (a workbook's sheets): the first ones, in order. */
+export const CHAT_READ_MAX_PLACES = 20;
+
+/** ADR-0024 §4: why a round ended: its reply asked to read, answered, still asked to read at the round limit, or failed. */
+export const ChatRoundEnd = z.enum(['reads', 'answer', 'limit', 'failed']);
+export type ChatRoundEnd = z.infer<typeof ChatRoundEnd>;
+/**
+ * ADR-0024 §11 (§15 PR 6): one round of a turn (one provider call): the sha256 of its request, stored before it was sent;
+ * how it ended (null while it runs) and the sha256 of the reply as received; the ledger's figures for it: tokens in, read
+ * from and written to the cache, out, its cost and the cost's basis; and its own upper bound, checked against the turn
+ * limit before it was sent.
+ */
+export const ChatRoundView = z.object({
+  roundNo: z.number().int().min(1).max(20),
+  requestSha256: Sha256Hex,
+  sentAt: IsoTime,
+  endedAs: ChatRoundEnd.nullable(),
+  endedAt: IsoTime.nullable(),
+  replySha256: Sha256Hex.nullable(),
+  inputTokens: z.number().int().nonnegative().nullable(),
+  cacheReadTokens: z.number().int().nonnegative().nullable(),
+  cacheWriteTokens: z.number().int().nonnegative().nullable(),
+  outputTokens: z.number().int().nonnegative().nullable(),
+  costUsd: z.number().nonnegative().nullable(),
+  basis: z.enum(['reported', 'estimate', 'not_billed']).nullable(),
+  boundUsd: z.number().nonnegative(),
+});
+export type ChatRoundView = z.infer<typeof ChatRoundView>;
+/**
+ * ADR-0024 §11: a turn's rounds and its reads, for the newest sending of the turn (`ChatTurnView.work`, the reads route).
+ * `maxRounds`: the most rounds that sending may take (§2, §4: `POII_AI_WORK_MAX_ROUNDS` as its preview recorded it), so a
+ * question can say which step it is on of how many at most (§13, "Step 2 of at most 5").
+ */
+export const ChatTurnWorkView = z.object({
+  rounds: z.array(ChatRoundView),
+  reads: z.array(ChatReadView),
+  maxRounds: z.number().int().positive(),
+});
+export type ChatTurnWorkView = z.infer<typeof ChatTurnWorkView>;
+/** `GET /v1/chats/:id/turns/:n/reads` (`read`): the rounds and the reads of a turn of "Work with a model". */
+export const ChatTurnReadsView = ChatTurnWorkView.extend({
+  chatId: Id,
+  turnNo: TurnNo,
+  /** The preview of the newest sending; null before the turn was sent with AI. */
+  previewId: Id.nullable(),
+  /** As in `ChatTurnWorkView`; null before the turn was sent with AI. */
+  maxRounds: z.number().int().positive().nullable(),
+});
+export type ChatTurnReadsView = z.infer<typeof ChatTurnReadsView>;
+
+/**
+ * ADR-0024 §3, "Ask every time" in a turn of several rounds (open question 4: every round is checked): what one choice
+ * sends. The next request is exactly the round's request, then the model's reply as received (shown by its hash and the
+ * number of its items: its reasoning is never shown), then `results` one per read request in the order asked, then
+ * POII's `note`. `requestSha256` is the sha256 of that whole request (canonical form version 2); the choice names it.
+ */
+export const ChatRoundChoiceView = z.object({
+  requestSha256: Sha256Hex,
+  results: z.array(z.object({ callId: z.string(), text: z.string() })),
+  note: z.string().nullable(),
+  requestChars: z.number().int().nonnegative(),
+  /** The next round's upper estimate (ADR-0018 §4). */
+  estimatedCostUsd: z.number().nonnegative(),
+});
+export type ChatRoundChoiceView = z.infer<typeof ChatRoundChoiceView>;
+/**
+ * `GET /v1/chats/:id/turns/:n/rounds/:r` (`ai_execute`, the person who started the chat, while the turn waits for the
+ * check of round `r`): what the model asks to read, as "Send these" would send it (with titles, sizes and outcomes),
+ * and the exact next request for each choice. Nothing is read for the model and nothing is sent until the person chooses
+ * (`POST` the same address). 409 `chat_round_not_waiting` when no round of the turn waits for this check.
+ */
+export const ChatRoundCheckView = z.object({
+  chatId: Id,
+  turnNo: TurnNo,
+  roundNo: z.number().int().min(1).max(20),
+  previewId: Id,
+  /** The round's own request, as sent: "What was sent" shows it whole. */
+  requestSha256: Sha256Hex,
+  reply: z.object({ replySha256: Sha256Hex, itemCount: z.number().int().nonnegative() }),
+  /** What the model asks for, in order, as "Send these" would send it. */
+  asked: z.array(ChatReadView),
+  send: ChatRoundChoiceView,
+  without: ChatRoundChoiceView,
+  /** What the turn has cost so far, and its limit (ADR-0024 §4); the rest is reserved again when the person chooses. */
+  spentUsd: z.number().nonnegative(),
+  turnLimitUsd: z.number().positive(),
+  limits: ChatWorkLimits,
+  /** Rounds still allowed after this one. */
+  roundsLeft: z.number().int().nonnegative(),
+});
+export type ChatRoundCheckView = z.infer<typeof ChatRoundCheckView>;
+/**
+ * `POST /v1/chats/:id/turns/:n/rounds/:r` (`ai_execute`, the person who started the chat): the person's choice under
+ * "Ask every time". `send`: the reads are served (each checked again) and sent; `without`: each request gets "(Not read:
+ * the person chose not to send this.)". `requestSha256` names the next request the person saw (`ChatRoundCheckView`);
+ * when it would now differ, nothing is done (409 `preview_stale`: check again). 202 with the job that sends it
+ * (`ChatTurnSentResponse`, `waiting`). Tokens and the connector cannot choose (403).
+ */
+export const ChatRoundChoiceRequest = z.strictObject({ choice: z.enum(['send', 'without']), requestSha256: Sha256Hex });
+export type ChatRoundChoiceRequest = z.infer<typeof ChatRoundChoiceRequest>;
+
+/**
+ * "What was sent" for a turn of "Work with a model" (`AiSentView.work`, ADR-0024 §11). The first request whole (the
+ * definitions, the instructions, every message: a reply only by its hash and the number of its items), then per round
+ * what its request added to the one before it (the reply and its results, `added`; null for the first round): each
+ * round's request is the one before it, byte for byte, with these messages after it. Texts are shown only when every
+ * round rebuilds to the sha256 stored for it before it was sent, all or nothing: otherwise `tools`, `instructions`,
+ * `messages` and every `added` are null and `AiSentView.unavailableReason` says why. The rounds' figures and the list
+ * of reads stay (no text, no never-send title).
+ */
+export const AiSentWork = z.object({
+  turnNo: TurnNo,
+  turnLimitUsd: z.number().positive().nullable(),
+  envelopeSha256: Sha256Hex.nullable(),
+  canonicalVersion: z.number().int().positive().nullable(),
+  tools: z.array(z.object({ name: z.string(), description: z.string(), parameters: z.record(z.string(), z.unknown()) })).nullable(),
+  instructions: z.string().nullable(),
+  messages: z.array(ChatWorkMessage).nullable(),
+  rounds: z.array(ChatRoundView.extend({ added: z.array(ChatWorkMessage).nullable() })),
+  reads: z.array(ChatReadView),
+});
+export type AiSentWork = z.infer<typeof AiSentWork>;
+
+/**
+ * `POST /v1/chats/:id/turns/:n/preview` for a chat that works with a model (ADR-0024 §3, "Check before it is sent"): the
+ * exact first request (the read requests' definitions, the instructions, every message), the first round's estimate, the
+ * turn limit reserved whole when it is sent, and the limits. `historyPlainTo` is the last earlier turn it sends in the
+ * plain form (null: every earlier turn as sent). What later rounds read is listed as it happens.
+ */
+export const ChatWorkPreviewResponse = z.object({
+  previewId: Id,
+  chatId: Id,
+  turnNo: TurnNo,
+  provider: AiProvider,
+  model: z.string(),
+  task: z.literal('work'),
+  tier: AiTier,
+  defaultTier: AiTier,
+  priceVersion: PriceVersion,
+  tools: z.array(z.object({ name: z.string(), description: z.string(), parameters: z.record(z.string(), z.unknown()) })),
+  instructions: z.string(),
+  messages: z.array(ChatWorkMessage).min(1),
+  promptSha256: z.string(),
+  envelopeSha256: z.string(),
+  promptChars: z.number().int().nonnegative(),
+  historyFrom: TurnNo,
+  historyPlainTo: TurnNo.nullable(),
+  leftOut: z.array(ChatLeftOut),
+  attachments: z.array(ChatWorkAttachmentView),
+  inputTokensEstimate: z.number().int().nonnegative(),
+  maxOutputTokens: z.number().int().positive(),
+  /** The first round's upper estimate (ADR-0018 §4, §5). */
+  estimatedCostUsd: z.number().nonnegative(),
+  /** The most the whole turn may cost; reserved whole when it is sent (ADR-0024 §4). */
+  turnLimitUsd: z.number().positive(),
+  limits: ChatWorkLimits,
+  remainingCapUsd: z.number().nonnegative(),
+  monthlyCapUsd: z.number().nonnegative(),
+  dailyCapUsd: z.number().nonnegative(),
+  remainingDailyCapUsd: z.number().nonnegative(),
+  expiresAt: IsoTime,
+});
+export type ChatWorkPreviewResponse = z.infer<typeof ChatWorkPreviewResponse>;
+
+/**
+ * A checked citation: the place it resolved to, with the title and the quote while they are held. ADR-0024 §7: in a chat
+ * of "Work with a model" a quote from an earlier chat the model read is labelled by the block it lies in
+ * (`earlier_answer`, `earlier_message`); its place is a passage of that chat, and `title` is the chat's.
+ */
 export const ChatCitationView = z.object({
   citationNo: z.number().int().min(1).max(5),
   itemKey: z.string(),
-  label: ChatItemLabel,
+  label: ChatCitationLabel,
   recordId: Id.nullable(),
   recordVersionNo: z.number().int().positive().nullable(),
   sourceId: Id.nullable(),
@@ -3684,14 +5125,33 @@ export const ChatCitationView = z.object({
   /** The quote, read from the stored text at the place; null once that text is gone. */
   quote: z.string().nullable(),
   available: z.boolean(),
+  /**
+   * ADR-0025 §3: a cited passage of a file that is not text names where it lies (page, sheet and cells, slide or its
+   * notes, paragraph under its heading), worked out from the revision's map as a locator's `place` is. Absent for a
+   * passage of a text source or a chat, for a record, and once the passage is no longer available (as its title and
+   * quote are).
+   */
+  place: Place.optional(),
 });
 export type ChatCitationView = z.infer<typeof ChatCitationView>;
-/** A kept statement, in the model's words, with the strongest label of its checked citations. */
+/**
+ * A kept statement, in the model's words. ADR-0024 §9, `basis`: `records`, with the strongest label of its checked
+ * citations (the only basis of "From my records"); `model` (a chat of "Work with a model" only), the model's own, with no
+ * citation and no label: it is shown labelled "From the model, not from your records". A statement whose only citations
+ * are to earlier chats has basis `records` and the label `earlier_answer` or `earlier_message`: it is never counted
+ * under "From your records" (§7). Up to 20 statements in the first mode, CHAT_WORK_MAX_STATEMENTS in the second.
+ */
 export const ChatStatementView = z.object({
-  statementNo: z.number().int().min(1).max(20),
+  statementNo: z.number().int().min(1).max(CHAT_WORK_MAX_STATEMENTS),
   text: z.string(),
-  label: ChatItemLabel,
-  citations: z.array(ChatCitationView).min(1).max(5),
+  basis: ChatStatementBasis,
+  label: ChatCitationLabel.nullable(),
+  citations: z.array(ChatCitationView).max(5),
+}).superRefine((st, ctx) => {
+  const cited = st.citations.length > 0 && st.label !== null;
+  if (st.basis === 'records' ? !cited : st.citations.length > 0 || st.label !== null) {
+    ctx.addIssue({ code: 'custom', message: 'A statement from records has a label and a citation; one from the model has neither', path: ['basis'] });
+  }
 });
 export type ChatStatementView = z.infer<typeof ChatStatementView>;
 /** An AI-drafted candidate under an answer, citing a checked passage; `recordId` once a person proposed it. */
@@ -3721,6 +5181,8 @@ export type ChatLabelCounts = z.infer<typeof ChatLabelCounts>;
 /** What the citation check kept and removed, what retrieval found and sent, and the never-send matches left out (a count). */
 export const ChatTurnCounts = z.object({
   statementsKept: z.number().int().nonnegative(),
+  /** ADR-0024 §9: of the statements kept, those whose basis is the model (always 0 in "From my records"). */
+  statementsModel: z.number().int().nonnegative(),
   statementsRemoved: z.number().int().nonnegative(),
   citationsKept: z.number().int().nonnegative(),
   citationsRemoved: z.number().int().nonnegative(),
@@ -3769,8 +5231,22 @@ export const ChatTurnView = z.object({
   jobId: Id.nullable(),
   /** The cost of this turn's call with the chat's running total (`total.kind` `chat`); null without a call. */
   cost: AiReplyCost.nullable(),
+  /**
+   * ADR-0024 §11, a turn of "Work with a model" sent with AI: the rounds and the reads of its newest sending, in order
+   * (the turn's `items` are then what its requests sent: the files read or attached, `R…`, and the search items, `M…`).
+   * Null for every other turn.
+   */
+  work: ChatTurnWorkView.nullable(),
+  /**
+   * With `?include=sent` on `GET /v1/chats/:id/turns/:n` only: what `GET /v1/ai/sent/:previewId` answers for the turn, so
+   * "What was sent" is one call. Null when nothing was sent, and in AI context.
+   */
+  sent: AiSentView.nullable().optional(),
 });
 export type ChatTurnView = z.infer<typeof ChatTurnView>;
+/** `GET /v1/chats/:id/turns/:n`. */
+export const ChatTurnQuery = z.object({ include: z.enum(['sent']).optional() });
+export type ChatTurnQuery = z.infer<typeof ChatTurnQuery>;
 
 /** One chat (`GET /v1/chats`, newest first). Title, never-send (as kept), archiving and filing are its source's. */
 export const ChatView = z.object({
@@ -3796,8 +5272,81 @@ export const ChatView = z.object({
    * a change of its never-send flag (which a rule or another person can make) does not move it. Absent otherwise.
    */
   lastUsedAt: IsoTime.optional(),
+  /** ADR-0024 §1: `records` ("From my records", every chat started before it) or `model` ("Work with a model"). */
+  mode: ChatMode,
+  /** ADR-0024 §4: the most one turn may cost, in USD; null in the first mode. */
+  turnLimitUsd: z.number().positive().nullable(),
 });
 export type ChatView = z.infer<typeof ChatView>;
+
+/**
+ * ADR-0024 §3: one thing a scope version names, read now: a source (a file named), the folder or project of the scope,
+ * or an earlier chat. `key` is the one POII issued for it in this chat. `title` is null once it is gone (`available`
+ * false) and, in AI context, for a source or chat that is never send to AI. `aiAllowed` false: it is never send to AI now,
+ * so no read of it is ever served (null for a folder or project, and once it is gone).
+ */
+export const ChatScopeItemView = z.object({
+  kind: z.enum(['source', 'folder', 'project', 'chat']),
+  id: Id,
+  key: ChatKeyText.nullable(),
+  title: z.string().nullable(),
+  available: z.boolean(),
+  aiAllowed: z.boolean().nullable(),
+});
+export type ChatScopeItemView = z.infer<typeof ChatScopeItemView>;
+/** ADR-0024 §3: the chat's scope in force (its newest version), as `PUT /v1/chats/:id/scope` takes it, with its items. */
+export const ChatScopeVersionView = z.object({
+  versionNo: ScopeVersionNo,
+  scopeSha256: Sha256Hex,
+  scope: ChatModelScope,
+  items: z.array(ChatScopeItemView),
+  setByActorId: Id,
+  setAt: IsoTime,
+});
+export type ChatScopeVersionView = z.infer<typeof ChatScopeVersionView>;
+/** ADR-0024 §10: "Your own instructions" in force (their newest version), the person's words. */
+export const ChatInstructionsView = z.object({
+  versionNo: z.number().int().min(1),
+  text: z.string().min(1).max(CHAT_INSTRUCTIONS_MAX_CHARS),
+  textSha256: Sha256Hex,
+  setAt: IsoTime,
+});
+export type ChatInstructionsView = z.infer<typeof ChatInstructionsView>;
+/**
+ * ADR-0024 §6: a file attached in the chat, the source it became, the turn it goes with and its key. `title` is read
+ * now: null once the source is deleted (`available` false) and, in AI context, while it is never send to AI.
+ */
+export const ChatAttachmentView = z.object({
+  turnNo: TurnNo,
+  sourceId: Id,
+  revisionId: Id,
+  key: ChatKeyText.nullable(),
+  title: z.string().nullable(),
+  available: z.boolean(),
+  aiAllowed: z.boolean().nullable(),
+  attachedByActorId: Id,
+  attachedAt: IsoTime,
+  /**
+   * ADR-0025: how much of a file was read (null for a text file). `not_read`: the model cannot read it either, and
+   * nothing of it is sent; `read_in_part`: its pages, sheets or slides with no text are left out.
+   */
+  reading: z.object({ state: FileReadState, reason: FileReadReason.nullable() }).nullable().optional(),
+});
+export type ChatAttachmentView = z.infer<typeof ChatAttachmentView>;
+/** A file attached to a turn that is still being read (CHAT_ATTACH_FILE_JOB queued or running). */
+export const ChatAttachingView = z.object({ jobId: Id, turnNo: TurnNo });
+export type ChatAttachingView = z.infer<typeof ChatAttachingView>;
+/** ADR-0024: what a chat of "Work with a model" holds besides its turns. Null in `ChatDetail` for a chat of the first mode. */
+export const ChatWorkView = z.object({
+  scope: ChatScopeVersionView,
+  /** Null when none are set (never, or cleared). */
+  instructions: ChatInstructionsView.nullable(),
+  /** Oldest first. */
+  attachments: z.array(ChatAttachmentView),
+  /** Files still being read before they are attached, oldest first: Preview and Send of their turn wait for them. */
+  attaching: z.array(ChatAttachingView).optional(),
+});
+export type ChatWorkView = z.infer<typeof ChatWorkView>;
 /**
  * `GET /v1/chats` (`read`): `mine=1` for the caller's own chats. `order`: `started` (the default), newest started first,
  * as before; `last_used`, last used first (`lastUsedAt`), so a chat started long ago and continued today comes first
@@ -3815,8 +5364,36 @@ export type ListChatsQuery = z.infer<typeof ListChatsQuery>;
 export const ChatDetailQuery = z.object({
   before: z.coerce.number().int().min(2).max(CHAT_MAX_TURNS + 1).optional(),
   limit: z.coerce.number().int().min(1).max(CHAT_MAX_TURNS).default(10),
+  /** The evidence of one question too (ChatEvidenceView): the view of the panel it is for. */
+  evidence: z.enum(['where', 'marks', 'sent']).optional(),
+  /** Its question; else the newest on this page with an answer, else the newest. */
+  turn: z.coerce.number().int().min(1).max(CHAT_MAX_TURNS).optional(),
+  /** `where`: the place of the answer it opens at, by the number of its citation's chip; else the first. */
+  cite: z.coerce.number().int().min(1).max(200).optional(),
 });
 export type ChatDetailQuery = z.infer<typeof ChatDetailQuery>;
+/**
+ * What the chat page shows beside one question (ADR-0023 §4), read with the chat in one call (owner's page budget, 21 Dec
+ * 2026: two rounds): what each part says is known only from the chat's own answer. Asked for with `?evidence=`.
+ */
+export const ChatEvidenceView = z.object({
+  /** The question it is about; null in a chat with none. */
+  turnNo: TurnNo.nullable(),
+  /**
+   * `where`: the passage the answer opens at, with the words around it and, in a conversation, who said it, in which
+   * message and when. Null when that place is a record, is gone, or no part of the text holds it.
+   */
+  place: z.object({
+    sourceId: Id, revisionId: Id, startChar: z.number().int().nonnegative(), endChar: z.number().int().positive(), sourceTitle: z.string(),
+    before: z.string(), after: z.string(),
+    message: z.object({ index: z.number().int().nonnegative(), speaker: z.string(), at: z.string().nullable() }).nullable(),
+  }).nullable(),
+  /** `sent`: what `GET /v1/ai/sent/:previewId` answers for the question; null when nothing was sent, or it is on its way. */
+  sent: AiSentView.nullable(),
+  /** The confirmed decisions marked in the chat that a decision in force has replaced. */
+  replacedRecordIds: z.array(Id),
+});
+export type ChatEvidenceView = z.infer<typeof ChatEvidenceView>;
 export const ChatDetail = ChatView.extend({
   turns: z.array(ChatTurnView),
   /** The `before` of the next page of earlier turns; null when there are none. */
@@ -3836,6 +5413,10 @@ export const ChatDetail = ChatView.extend({
    * null for a workspace chat, when that source was deleted, and in AI context when it is never send to AI.
    */
   scopeSource: z.object({ id: Id, title: z.string(), aiAllowed: z.boolean() }).nullable(),
+  /** ADR-0024: the scope, "Your own instructions" and the attachments of a chat of "Work with a model"; null otherwise. */
+  work: ChatWorkView.nullable(),
+  /** With `?evidence=` only; null in AI context, which has no such panel. */
+  evidence: ChatEvidenceView.nullable().optional(),
 });
 export type ChatDetail = z.infer<typeof ChatDetail>;
 
@@ -3978,8 +5559,8 @@ export const ReaderQuery = z.strictObject({
   addTo: Id.optional(),
   details: z.enum(['0', '1']).default('0'),
   /**
-   * `0`: Details' source leaves out the newest version's text when that is the version read (`details.textLeftOut`),
-   * because the Reader has it from `GET /v1/sources/:id/reading` (owner's page budget: the text once a page).
+   * `0`: Details' source leaves out the newest version's text (`details.textLeftOut`): the Reader reads a page of it at
+   * a time (`GET /v1/sources/:id/reading/page`), and quotes passages from `passageWords` (owner's page budget).
    */
   text: z.enum(['0', '1']).default('1'),
   pictureShown: z.coerce.number().int().min(0).max(10).default(3),
@@ -4013,6 +5594,11 @@ export const ReaderContextResponse = z.object({
   nearby: BrowseResponse.nullable(),
   assignments: z.array(AssignmentView),
   suggestions: SuggestionsResponse,
+  /**
+   * The words of the labelled and suggested passages above that are in the version read or the newest one, each once, the
+   * first 100 in the text: at most 160 characters each, spaces folded, cut at a word.
+   */
+  passageWords: z.array(z.object({ revisionId: Id, startChar: z.number().int(), endChar: z.number().int(), text: z.string() })),
   actors: z.array(z.object({ id: Id, displayName: z.string() })),
   decisions: z.object({
     total: z.number().int().nonnegative(),
@@ -4033,7 +5619,7 @@ export const ReaderContextResponse = z.object({
     replaceable: z.array(z.object({ id: Id, title: z.string(), kind: RecordKind })),
     /** Everyone "Write a record" may name as having said it (`GET /v1/actors`). */
     actors: z.array(ActorView),
-    /** With `text=0` when the version read is the newest: `source.currentRevision.contentText` is empty; it is the reading's text. */
+    /** With `text=0`: `source.currentRevision.contentText` is empty. */
     textLeftOut: z.boolean(),
   }).nullable(),
   /**
@@ -4042,6 +5628,14 @@ export const ReaderContextResponse = z.object({
    */
   linkFind: z.object({ byTitle: z.array(SourceView), byText: z.union([SearchResponse, PartProblem]) }).nullable(),
   linkTo: SourceView.nullable(),
+  /**
+   * When the source is a chat saved from a connected tool (ADR-0026 §2), else null: how faithful its words are, and the
+   * messages saved but not in the readable copy yet, with when they show at the latest. `settlesBy` is null when none
+   * waits, or while saving chats is off (nothing settles then, so nothing is promised).
+   */
+  savedChat: z.object({
+    id: Id, fidelity: CaptureFidelity, waiting: z.number().int().nonnegative(), settlesBy: IsoTime.nullable(),
+  }).nullable(),
 });
 export type ReaderContextResponse = z.infer<typeof ReaderContextResponse>;
 

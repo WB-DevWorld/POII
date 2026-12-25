@@ -3,6 +3,8 @@
 // conversation becomes a new revision. The import creates sources only: never records, never approvals, so
 // nothing is attributed to the owner by the import itself. Assistant messages are attributed to the provider's
 // ai_assistant actor in the source's origin (`origin.messages`).
+// ADR-0023 §8: when the importer has the conversation's exact bytes (the file sent as text, or an item of the import
+// library), they are kept as the original of the revision they were read into (OriginalsService).
 import { Inject, Injectable } from '@nestjs/common';
 import {
   ConversationImportRequest, ConversationPreviewRequest, MessageAttributionQuery,
@@ -23,16 +25,27 @@ import {
   ASSISTANT_ACTOR_NAME, attributeBlocks, attributeSpan, ExportShapeError, IMPORTED_FROM, messageTimes, parseConversationExport,
   renderConversation, type ParsedConversation, type ParsedExport,
 } from '../../domain/conversation-import/index.js';
+import { jsonArrayElements, NotAJsonArray } from '../../domain/json-array-stream.js';
+import { OriginalsService, type RawExportUpload } from '../sources/originals.service.js';
 import { SourcesService } from '../sources/sources.service.js';
+import { CONVERSATION_IMPORT_FORMAT_VERSION, CONVERSATION_TEXT_MADE_BY } from '../sources/text-makers.js';
 
 type PreviewInput = z.output<typeof ConversationPreviewRequest>;
 type ImportInput = z.output<typeof ConversationImportRequest>;
 type AttributionInput = z.output<typeof MessageAttributionQuery>;
 type CreateSourceInput = Parameters<SourcesService['create']>[1];
 
-/** Version of the rendering and of `origin` for imported conversations. */
-export const CONVERSATION_IMPORT_FORMAT = 'poii.conversation-import';
-export const CONVERSATION_IMPORT_FORMAT_VERSION = 1;
+/** Version of the rendering and of `origin` for imported conversations (ADR-0023 §8: kept with the importer, text-makers.ts). */
+export const CONVERSATION_IMPORT_FORMAT = CONVERSATION_TEXT_MADE_BY;
+export { CONVERSATION_IMPORT_FORMAT_VERSION };
+
+/** The exact bytes of one conversation as they sat in its export, and where in a kept upload, when known. */
+export interface RawConversation {
+  bytes: Buffer;
+  upload?: RawExportUpload | null;
+}
+
+type ImportedConversation = Omit<ConversationImportResult, 'rawExport'>;
 
 interface Existing {
   sourceId: string;
@@ -51,6 +64,28 @@ function parseExportOrThrow(file: unknown): ParsedExport {
   }
 }
 
+/**
+ * ADR-0023 §8: an export sent as the exact text of its file. The same reader as the import library finds each
+ * conversation's bytes in it (domain/json-array-stream.ts), so what is kept is the file's own bytes for that
+ * conversation, never a re-serialised copy. Returns the parsed array and, per position, the conversation's bytes.
+ */
+async function readFileText(text: string): Promise<{ file: unknown[]; rawAt: (index: number) => Buffer }> {
+  const whole = Buffer.from(text, 'utf8');
+  const file: unknown[] = [];
+  const ranges: Array<[number, number]> = [];
+  try {
+    for await (const element of jsonArrayElements((async function* () { yield whole; })())) {
+      if ('error' in element) throw badRequest('unsupported_export', `Conversation ${element.index} in the file is not valid JSON`);
+      file.push(element.value);
+      ranges.push([element.byteStart, element.byteEnd]);
+    }
+  } catch (error) {
+    if (error instanceof NotAJsonArray) throw badRequest('unsupported_export', error.message);
+    throw error;
+  }
+  return { file, rawAt: index => whole.subarray(ranges[index]![0], ranges[index]![1]) };
+}
+
 function sourceTitle(conversation: ParsedConversation): string {
   const prefix = conversation.provider === 'chatgpt' ? 'ChatGPT' : 'Claude';
   return `${prefix} · ${conversation.title}`.slice(0, 500);
@@ -61,12 +96,13 @@ export class ImportsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SourcesService) private readonly sources: SourcesService,
+    @Inject(OriginalsService) private readonly originals: OriginalsService,
   ) {}
 
   /** Lists the conversations in an export and how each relates to this workspace. Stores nothing. */
   async preview(ctx: RequestContext, input: PreviewInput): Promise<ConversationPreviewResponse> {
     requireCapability(ctx.actor, 'read');
-    const parsed = parseExportOrThrow(input.file);
+    const parsed = parseExportOrThrow(input.fileText !== undefined ? (await readFileText(input.fileText)).file : input.file);
     const states = await this.statesOf(ctx.workspace.id, parsed.conversations);
     return {
       provider: parsed.provider,
@@ -96,8 +132,12 @@ export class ImportsService {
   /** Imports exactly the selected conversations. Re-importing an unchanged conversation is a no-op. */
   async importSelected(ctx: RequestContext, input: ImportInput): Promise<ConversationImportResponse> {
     requireCapability(ctx.actor, 'propose');
-    const parsed = parseExportOrThrow(input.file);
+    // ADR-0023 §8: only the file's own text carries each conversation's bytes; parsed JSON holds no raw export.
+    const text = input.fileText !== undefined ? await readFileText(input.fileText) : null;
+    const parsed = parseExportOrThrow(text ? text.file : input.file);
     const byId = new Map(parsed.conversations.map(c => [c.id, c]));
+    // The parsed conversations stand in the file's order, so position i is element i of the file.
+    const rawOf = new Map<string, RawConversation>(text ? parsed.conversations.map((c, i) => [c.id, { bytes: text.rawAt(i) }]) : []);
     const missing = input.conversationIds.filter(id => !byId.has(id));
     if (missing.length) {
       throw badRequest('conversation_not_found', `${missing.length} selected conversation id(s) are not in this file; nothing was imported`, { missing });
@@ -107,12 +147,12 @@ export class ImportsService {
     const deleted = await this.deletedOriginKeys(ctx.workspace.id, selected.map(c => c.originKey));
     const results: ConversationImportResult[] = [];
     for (const conversation of selected) {
-      results.push(await this.importOne(ctx, parsed, conversation, assistant.id, deleted.has(conversation.originKey), input));
+      results.push(await this.importOne(ctx, parsed, conversation, assistant.id, deleted.has(conversation.originKey), input, rawOf.get(conversation.id), 'import'));
     }
     await this.db.orm.transaction(tx => audit(tx, ctx, 'conversations.imported', 'import', null, {
       provider: parsed.provider,
       fileName: input.fileName ?? null,
-      results: results.map(r => ({ originKey: r.originKey, outcome: r.outcome, sourceId: r.sourceId, revisionNo: r.revisionNo })),
+      results: results.map(r => ({ originKey: r.originKey, outcome: r.outcome, sourceId: r.sourceId, revisionNo: r.revisionNo, rawExport: r.rawExport })),
     }));
     return {
       provider: parsed.provider,
@@ -154,7 +194,7 @@ export class ImportsService {
     ctx: RequestContext,
     provider: ConversationProvider,
     conversations: ParsedConversation[],
-    options: { fileName?: string; aiAllowed: boolean; exportedAt?: string },
+    options: { fileName?: string; aiAllowed: boolean; exportedAt?: string; raw?: ReadonlyMap<string, RawConversation> },
   ): Promise<ConversationImportResult[]> {
     requireCapability(ctx.actor, 'propose');
     const parsed: ParsedExport = { provider, importedFrom: IMPORTED_FROM[provider], conversations };
@@ -166,18 +206,48 @@ export class ImportsService {
     } as ImportInput;
     const results: ConversationImportResult[] = [];
     for (const conversation of conversations) {
-      results.push(await this.importOne(ctx, parsed, conversation, assistant.id, deleted.has(conversation.originKey), input));
+      results.push(await this.importOne(
+        ctx, parsed, conversation, assistant.id, deleted.has(conversation.originKey), input, options.raw?.get(conversation.originKey), 'import_library',
+      ));
     }
     await this.db.orm.transaction(tx => audit(tx, ctx, 'conversations.imported', 'import', null, {
       provider, fileName: options.fileName ?? null, via: 'import_library',
-      results: results.map(r => ({ originKey: r.originKey, outcome: r.outcome, sourceId: r.sourceId, revisionNo: r.revisionNo })),
+      results: results.map(r => ({ originKey: r.originKey, outcome: r.outcome, sourceId: r.sourceId, revisionNo: r.revisionNo, rawExport: r.rawExport })),
     }));
     return results;
   }
 
   private async importOne(
     ctx: RequestContext, parsed: ParsedExport, conversation: ParsedConversation, assistantActorId: string, wasDeleted: boolean, input: ImportInput,
+    raw: RawConversation | undefined, via: string,
   ): Promise<ConversationImportResult> {
+    const result = await this.importRendered(ctx, parsed, conversation, assistantActorId, wasDeleted, input);
+    return { ...result, rawExport: await this.keepRawExport(ctx, conversation, result, raw, via) };
+  }
+
+  /**
+   * ADR-0023 §8: keeps the conversation's bytes as the raw original of the revision this import read them into (a new
+   * source, a new revision, or the revision that already holds exactly this text and has no raw export yet). Nothing
+   * is kept for a conversation the owner deleted, or when its text already stands as another source.
+   */
+  private async keepRawExport(
+    ctx: RequestContext, conversation: ParsedConversation, result: ImportedConversation, raw: RawConversation | undefined, via: string,
+  ): Promise<ConversationImportResult['rawExport']> {
+    if (!result.sourceId || !result.revisionId || result.outcome === 'duplicate_content' || result.outcome === 'deleted_skipped') return 'not_held';
+    if (!raw) {
+      const held = (await this.db.orm.select({ sha256: sourceRevision.originalSha256 }).from(sourceRevision).where(eq(sourceRevision.id, result.revisionId)))[0];
+      return held?.sha256 ? 'already_held' : 'not_held';
+    }
+    const outcome = await this.originals.holdRawExport(ctx, {
+      sourceId: result.sourceId, revisionId: result.revisionId, provider: conversation.provider, conversationId: conversation.id,
+      bytes: raw.bytes, upload: raw.upload ?? null, importerFormatVersion: CONVERSATION_IMPORT_FORMAT_VERSION, via,
+    });
+    return outcome === 'not_matching' ? 'not_held' : outcome;
+  }
+
+  private async importRendered(
+    ctx: RequestContext, parsed: ParsedExport, conversation: ParsedConversation, assistantActorId: string, wasDeleted: boolean, input: ImportInput,
+  ): Promise<ImportedConversation> {
     const rendered = renderConversation(conversation);
     const sha = sha256Hex(rendered.content);
     const messageIds = new Map(conversation.messages.map(m => [m.index, m.messageId]));

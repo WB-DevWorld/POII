@@ -9,10 +9,13 @@
 //   AI context over REST). The candidate is stated as the assistant's own: stated by it, role assistant, "Drafted by AI"
 //   (ai_extracted), whatever the request says; it stays a candidate (nothing here can confirm), and approval stays a
 //   person's separate act.
-// Both need the `propose` scope; a read-only connection gets 403 scope_required saying how to get it. Idempotency-Key
+// - SAVE_CHAT_PATH (ADR-0026 §4, poii_save_chat): CaptureService.saveChat, under the connection's own capture connection
+//   (saving must be switched on for it: 403 capture_off otherwise). No REST route has this path; it exists only while
+//   saving chats is on (POII_CAPTURE_ENABLED), and answers 404 otherwise, as any path the connector does not offer.
+// All need the `propose` scope; a read-only connection gets 403 scope_required saying how to get it. Idempotency-Key
 // semantics as the REST interceptor's (common/context.interceptor.ts), with the key scoped to the assistant actor.
 // Errors come back with the API's own codes, as an HTTP client would see them.
-import type { ApiPost, ApiResult } from '@poii/mcp-tools';
+import { SAVE_CHAT_PATH, SaveChatRequest, type ApiPost, type ApiResult } from '@poii/mcp-tools';
 import { CreateRecordRequest, CreateSourceRequest } from '@poii/contracts';
 import { and, eq } from 'drizzle-orm';
 import { can } from '../../authorization/authorization.js';
@@ -24,15 +27,18 @@ import type { Db } from '../../db/client.js';
 import { idempotencyKey } from '../../db/schema/index.js';
 import type { RecordsService } from '../records/records.service.js';
 import type { SourcesService } from '../sources/sources.service.js';
+import type { CaptureService } from './capture.service.js';
 
 export interface WriteServices {
   db: Db;
   sources: SourcesService;
   records: RecordsService;
+  /** ADR-0026: present only while saving chats is on (POII_CAPTURE_ENABLED); then poii_save_chat's path is answered. */
+  capture?: CaptureService | null;
 }
 
 type Answer = { status: number; body: unknown };
-type Route = (s: WriteServices, ctx: RequestContext, body: unknown) => Promise<Answer>;
+type Route = (s: WriteServices, ctx: RequestContext, body: unknown, grantId: string) => Promise<Answer>;
 
 const ROUTES: Record<string, Route> = {
   '/v1/sources': async (s, ctx, body) => {
@@ -48,6 +54,8 @@ const ROUTES: Record<string, Route> = {
     }, 'create', true);
     return { status: 201, body: view };
   },
+  // ADR-0026 §4: a save of the chat, under this connection's own capture connection. Counts, keys and ids, never text.
+  [SAVE_CHAT_PATH]: async (s, ctx, body, grantId) => ({ status: 200, body: await s.capture!.saveChat(ctx, grantId, parse(SaveChatRequest, body)) }),
 };
 
 /** A key the tools send (the tool name, then the caller's key or one derived from the arguments): at most 200 characters. */
@@ -81,10 +89,14 @@ async function withIdempotency(db: Db, ctx: RequestContext, path: string, body: 
   return finish(answer, false);
 }
 
-/** An ApiPost for @poii/mcp-tools that answers the propose tools' paths for `ctx`, and 404 for any other path. */
-export function connectorWrites(services: WriteServices, ctx: RequestContext): ApiPost {
+/**
+ * An ApiPost for @poii/mcp-tools that answers the propose tools' paths for `ctx`, and 404 for any other path.
+ * `grantId`: the connection the call came through (ConnectorCall); poii_save_chat's path needs it, and saving chats on.
+ */
+export function connectorWrites(services: WriteServices, ctx: RequestContext, grantId: string | null = null): ApiPost {
   return async (path, body, options = {}): Promise<ApiResult> => {
-    const route = Object.hasOwn(ROUTES, path) ? ROUTES[path] : undefined;
+    const offered = path !== SAVE_CHAT_PATH || (services.capture != null && grantId !== null);
+    const route = offered && Object.hasOwn(ROUTES, path) ? ROUTES[path] : undefined;
     if (!route) return { ok: false, status: 404, error: 'not_found', message: 'Not a change the connector offers', requestId: ctx.requestId };
     try {
       // Before anything else, a replay included: a read-only connection proposes nothing.
@@ -92,7 +104,7 @@ export function connectorWrites(services: WriteServices, ctx: RequestContext): A
         throw new AppError(403, 'scope_required',
           'This connection may only read. To let the assistant save sources and propose candidates, connect it again and allow it to propose.');
       }
-      return await withIdempotency(services.db, ctx, path, body, options.idempotencyKey, () => route(services, ctx, body));
+      return await withIdempotency(services.db, ctx, path, body, options.idempotencyKey, () => route(services, ctx, body, grantId!));
     } catch (error) {
       const { status, body: e } = toErrorBody(error, ctx.requestId);
       // Only the error's name: a database error's message can carry query parameters, which may be source text.

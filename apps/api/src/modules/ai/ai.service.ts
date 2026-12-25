@@ -14,6 +14,9 @@
 // ADR-0021, organising: the checked answer is stored as `suggested` rows through SuggestionsService.storeIn, attributed
 // to the AI actor and never confirmed; a complete answer (or a reused result) also records its passages as covered, in
 // the same transaction. A reused result is never applied to a source that became never send to AI.
+// ADR-0025 §3: a candidate citing a file names its place (`locator.place`), worked out from the revision's map by the
+// same rule as every other citation (domain/place.ts), never taken from the model; a candidate whose passage runs from
+// one sheet into another is dropped. A text source's candidate is unchanged.
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AiExecuteRequest, AiExecuteResponse, AiOrganiseReply, AiPreviewRequest, AiPreviewResponse, AiRunRequest, AiSentView, AiStatusResponse,
@@ -22,8 +25,9 @@ import type {
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
-import { AppError } from '../../common/errors.js';
+import { AppError, badRequest } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
+import { loadRevisionMaps } from '../../common/revision-maps.js';
 import { AI_EXECUTION_PORT, DB, SETTINGS } from '../../common/tokens.js';
 import { iso, newId } from '../../common/util.js';
 import { can, requireCapability, type AuthorizableActor } from '../../authorization/authorization.js';
@@ -39,6 +43,7 @@ import type { Db } from '../../db/client.js';
 import { actor, record, recordEvidence, source, sourceRevision } from '../../db/schema/index.js';
 import type { ActorRow, Exec, RecordRow } from '../../db/types.js';
 import { computeLocator } from '../../domain/locator.js';
+import { crossesSheets, placeOf, type MapPart } from '../../domain/place.js';
 import type { AiCapLeft, AiExecution, AiExecutionPort, AiPreview, AiProviderName } from '../../ports/ai-execution.js';
 import { SuggestionsService, type StoreSuggestionsResult } from '../labels/suggestions.service.js';
 import { appendVersion, toSummaries } from '../records/records.repository.js';
@@ -74,6 +79,11 @@ export class AiService {
   ) {}
 
   /** The configuration, with the caps in force for this workspace (ADR-0015 §11: stored by the owner, or the settings). */
+  /** Whether AI is on in this install (POII_AI_ENABLED and a provider that can be used). */
+  get enabled(): boolean {
+    return this.ai.enabled;
+  }
+
   async status(ctx: RequestContext): Promise<AiStatusResponse> {
     requireCapability(ctx.actor, 'read');
     const status = this.ai.status();
@@ -223,7 +233,9 @@ export class AiService {
     if (!result.candidates.length) return { records: [], errors: [] };
     const reuse = result.reuse;
     let neverSend = false;
+    let acrossSheets = 0;
     const rows = await this.db.orm.transaction(async tx => {
+      acrossSheets = 0;
       // A reuse reads the source under a share lock, so a change to never-send either came first (and nothing is made) or
       // waits until these candidates exist (and they then inherit it, as every derived record does).
       const sourceQuery = tx.select().from(source).where(and(eq(source.id, result.sourceId), eq(source.workspaceId, ctx.workspace.id)));
@@ -239,8 +251,16 @@ export class AiService {
       }
       const assistant = await this.assistantActor(tx, ctx, result.provider, result.model);
       const answered = reuse ? `; stored result ${reuse.resultId}, answered ${iso(reuse.madeAt)}` : '';
+      // ADR-0025 §3: the map of a file's revision, read once for every candidate (none for a text revision). A passage
+      // that runs from one sheet into another cannot be cited: that candidate is dropped and the others are made.
+      const maps = await loadRevisionMaps(tx, [revision.id]);
+      const map = maps.get(revision.id) ?? null;
       const created: RecordRow[] = [];
       for (const candidate of result.candidates) {
+        if (crossesSheets(map, candidate.startChar, candidate.endChar)) {
+          acrossSheets++;
+          continue;
+        }
         created.push(await insertAiCandidate(tx, ctx, {
           assistant, kind: candidate.kind, title: candidate.title, body: candidate.body, aiAllowed: src.aiAllowed,
           evidence: [{
@@ -252,7 +272,7 @@ export class AiService {
             previewId: result.previewId, provider: result.provider, model: result.model,
             ...(reuse ? { reusedResultId: reuse.resultId, answeredAt: iso(reuse.madeAt) } : {}),
           },
-        }));
+        }, maps));
       }
       return created;
     });
@@ -260,7 +280,10 @@ export class AiService {
       return { records: [], errors: ['The source or a selected record was marked never send to AI; no candidates were made from the stored result.'] };
     }
     if (!rows) return { records: [], errors: ['The source or its revision was deleted while the provider answered; no candidates were stored.'] };
-    return { records: await toSummaries(this.db.orm, rows), errors: [] };
+    const errors = acrossSheets
+      ? [`${acrossSheets === 1 ? 'A candidate was' : `${acrossSheets} candidates were`} dropped: a quoted passage ran from one sheet into another, and a citation stays inside one sheet.`]
+      : [];
+    return { records: await toSummaries(this.db.orm, rows), errors };
   }
 
   private async assistantActor(tx: Exec, ctx: RequestContext, provider: AiProviderName, model: string): Promise<ActorRow> {
@@ -292,16 +315,38 @@ export interface AiCandidateInput {
  * Ask POII that a person proposes. A candidate, never confirmed: stated by the AI actor of the provider and model
  * (`statedRole` `assistant`, `statementMode` `ai_extracted`), created by the person whose request made it. No approval is
  * written here or anywhere an AI answer reaches; a person with authority confirms it later, elsewhere.
+ *
+ * ADR-0025 §3: a passage of a file names its place (`locator.place`), worked out from its revision's map as every
+ * citation's is (records.service), never taken from the model; one that runs from one sheet into another is
+ * `400 invalid_span`, from an AI as from a person. `maps` are the maps of the evidence's file revisions when the caller
+ * has read them already (loadRevisionMaps); otherwise they are read here. A text revision has no map, and its locator
+ * is unchanged.
  */
-export async function insertAiCandidate(tx: Exec, ctx: RequestContext, input: AiCandidateInput): Promise<RecordRow> {
+export async function insertAiCandidate(
+  tx: Exec, ctx: RequestContext, input: AiCandidateInput, maps?: ReadonlyMap<string, readonly MapPart[]>,
+): Promise<RecordRow> {
   if (input.assistant.kind !== 'ai_assistant') throw new AppError(500, 'internal', 'An AI candidate is stated by an ai_assistant actor');
   if (!input.evidence.length) throw new AppError(500, 'internal', 'An AI candidate cites at least one passage');
   const recordId = newId();
-  // Locators first: a span outside its revision is refused before anything is written.
-  const evidence = input.evidence.map(e => ({
-    id: newId(), recordId, sourceId: e.sourceId, originalSourceId: e.sourceId, revisionId: e.revisionId,
-    locator: computeLocator(e.revisionText, e.revisionId, e.startChar, e.endChar), role: e.role, anchorResult: 'exact' as const,
-  }));
+  const fileMaps = maps ?? await loadRevisionMaps(tx, input.evidence.map(e => e.revisionId));
+  // Locators first: a span outside its revision, or from one sheet into another, is refused before anything is written.
+  const evidence = input.evidence.map(e => {
+    const locator = computeLocator(e.revisionText, e.revisionId, e.startChar, e.endChar);
+    const map = fileMaps.get(e.revisionId);
+    if (map) {
+      if (crossesSheets(map, locator.startChar, locator.endChar)) {
+        throw badRequest('invalid_span', 'A passage may not run from one sheet into another: cite each sheet on its own', {
+          startChar: locator.startChar, endChar: locator.endChar,
+        });
+      }
+      const place = placeOf(map, e.revisionText, locator.startChar, locator.endChar);
+      if (place) locator.place = place;
+    }
+    return {
+      id: newId(), recordId, sourceId: e.sourceId, originalSourceId: e.sourceId, revisionId: e.revisionId,
+      locator, role: e.role, anchorResult: 'exact' as const,
+    };
+  });
   const row = (await tx.insert(record).values({
     id: recordId, workspaceId: ctx.workspace.id, kind: input.kind, title: input.title, body: input.body,
     reviewState: 'candidate', lifecycleStatus: 'unknown', statedByActorId: input.assistant.id, statedRole: 'assistant',

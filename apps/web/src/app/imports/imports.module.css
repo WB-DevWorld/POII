@@ -1,8 +1,11 @@
 /* Import conversations: the conversations of an export file as a list to tick, and what an import did. One column
    at every width, so nothing here needs a table (ADR-0023 §6). */
+.library {
+  margin-top: var(--space-5);
+}
+
 .conversations {
   display: grid;
-  gap: var(--space-2);
   margin: var(--space-3) 0;
   padding: 0;
   list-style: none;
@@ -12,10 +15,8 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-1) var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--line-soft);
 }
 
 .conversation input[type='checkbox'] {
@@ -67,7 +68,7 @@
   align-items: center;
   gap: 0 var(--space-3);
   padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line-soft);
 }
 
 .outcome .title a {

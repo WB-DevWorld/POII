@@ -1,0 +1,11 @@
+/* The exact text of a request, before it is sent and after (the prototype's `pre`): the code font on the sunken surface,
+   with room all round. `pre.source` (globals.css) has none at its left edge, where a source's line numbers go; a request
+   has no line numbers. Only the frame is drawn here: the text itself is never changed. */
+pre.text {
+  margin: var(--space-2) 0 var(--space-3);
+  padding: 0.875rem var(--space-4);
+  border: 1px solid var(--line-soft);
+  border-radius: 0.875rem;
+  background: var(--surface-2);
+  line-height: 1.7;
+}

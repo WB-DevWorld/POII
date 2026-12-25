@@ -1,18 +1,29 @@
 // ADR-0020 §9: /ask, "Ask POII". The message box Home has (components/ai/MessageBox: "Look in", the model and "How
 // POII answers" behind the box's button, with, under "Ask once", the approval's scope (§7: this chat, the task, the
 // provider and model, the material, its spending limit and its end), and "Find only, no AI" under it), then the
-// person's chats, newest first, with a link to every chat. `?source=` asks about one source ("Ask POII about this source", the reading
+// person's chats, newest first, with a link to every chat. On a phone, with scripting on, the box is docked at the foot of
+// the screen (ADR-0023 §2; ask.module.css, AskDock); without scripting it stays in the form, under the mode. `?source=` asks about one source ("Ask POII about this source", the reading
 // view); with `?revision=` and `?select=` it pins that passage ("Ask about this passage", the selection bar).
 //
 // A server page: the only scripts are the form's (draft saving, and Enter to send). Without JavaScript the form posts and
 // the chat opens with a full page load.
+//
+// ADR-0024 §13: someone who may ask with AI chooses how a new chat works: "From my records" (the default, as before) or
+// "Work with a model" (`?mode=model` starts with it). The second adds "Look in", the earlier chats, Attach, "Your own
+// instructions", the most one question may cost, and its own "How POII answers"; `?project=` starts its "Look in" with one
+// of the person's projects ("Ask in this project", a project's page) and is ignored for anything else. Both modes' parts are in the one form;
+// the stylesheet shows those of the mode chosen (ask.module.css, .modeForm), with or without JavaScript.
 import type { Metadata } from 'next';
 import {
-  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, type AiConsentsResponse, type AiStatusResponse,
-  type AiUsageResponse, type BrowseResponse, type ChatView, type SourceDetail, type SourceSpanView,
+  AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACHMENT_MAX_BYTES, CHAT_ATTACHMENTS_PER_MESSAGE,
+  CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_SCOPE_MAX_CHATS, CHAT_WORK_TURN_LIMIT_MAX_USD, CHAT_WORK_TURN_LIMIT_USD, type AiUsageResponse, type BrowseResponse, type ChatView, type FolderView, type SourceDetail,
+  type SourceSpanView,
 } from '@poii/contracts';
+import { AskDock } from '@/components/ai/AskDock';
 import { AskHowFields } from '@/components/ai/AskHowFields';
+import { AskModeFields, AskWorkFields } from '@/components/ai/AskWorkFields';
 import { FindOnlyChip, LookIn, MessageBox } from '@/components/ai/MessageBox';
+import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
@@ -23,9 +34,12 @@ import {
 import { meTry } from '@/lib/me';
 import { frameCall } from '@/lib/frame';
 import { expiryChoices } from '@/lib/ai-consent';
+import { aiSetup } from '@/lib/ai-setup';
 import { formatUsd } from '@/lib/ai-spending';
+import { ATTACH_FORM_MAX_BYTES, lookInGroups, modeParam, WORK_DEFAULT_TIER, WORK_FIELD_NAMES } from '@/lib/ai-work';
 import { apiTry, query } from '@/lib/api';
 import { filesHref } from '@/lib/files';
+import { fromFirstPage } from '@/lib/folders';
 import { formatDay } from '@/lib/format';
 import { LOOK_IN_ALL, lookInFiles } from '@/lib/home';
 import { chatScopeTerms, labelOf } from '@/lib/labels';
@@ -47,8 +61,8 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   const sourceParam = first(sp.source);
   const pinnedParam = pinnedOf(sourceParam, first(sp.revision), first(sp.select));
   // Everything at once (owner's page budget: two rounds): the files "Look in" offers and the pinned passage are read
-  // before the answer on who is asking, since the API decides what each may read; only the AI parts wait for it.
-  const [me, person, chats, source, span, browse, frame] = await Promise.all([
+  // before the answer on who is asking, since the API decides what each may read, the AI parts too (lib/ai-setup.ts).
+  const [me, person, chats, source, span, browse, frame, setup] = await Promise.all([
     meTry(),
     offlinePerson(),
     apiTry<ChatView[]>(`/v1/chats${query({ mine: all ? undefined : '1', limit: 50 })}`),
@@ -63,6 +77,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
     // The files "Look in" offers, as on Home, where the address names no source.
     !sourceParam ? apiTry<BrowseResponse>(`/v1/browse?limit=${LOOK_IN_READ}`) : null,
     frameCall(),
+    aiSetup('folders'),
   ]);
   const canAsk = me.ok && me.data.capabilities.canPropose;
   const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
@@ -70,11 +85,19 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   const ai = canAsk && aiOn && mayUseAi;
   // The spending left comes with the menu's own call when it is there (lib/frame).
   const framed: AiUsageResponse | null = frame?.ok ? frame.data.aiUsage : null;
-  const [status, consents, usage] = await Promise.all([
-    ai ? apiTry<AiStatusResponse>('/v1/ai/status') : null,
-    ai ? apiTry<AiConsentsResponse>('/v1/ai/consents') : null,
-    ai ? (framed ? ({ ok: true, data: framed } as const) : apiTry<AiUsageResponse>('/v1/ai/usage')) : null,
-  ]);
+  const usage = ai ? (framed ? ({ ok: true, data: framed } as const) : await apiTry<AiUsageResponse>('/v1/ai/usage')) : null;
+  const status = ai ? setup.status : null;
+  const consents = ai ? setup.consents : null;
+  // ADR-0024 §3: "Look in" offers every project and each of its folders, read only for someone who may ask with AI.
+  const filing = ai && setup.folders ? await fromFirstPage(setup.folders) : null;
+  const allLive = filing?.projects.ok ? filing.projects.data.filter(p => !p.archivedAt) : [];
+  // `?project=`: only a project of the person's that is not archived, and never beside a source the address names.
+  const projectParam = first(sp.project);
+  const askedProject = sourceParam ? undefined : allLive.find(p => p.id === projectParam);
+  const firstLive = allLive.slice(0, 50);
+  const liveProjects = askedProject && !firstLive.includes(askedProject) ? [askedProject, ...firstLive] : firstLive;
+  const folders = filing?.folders.ok ? filing.folders.data : new Map<string, FolderView[]>();
+
   // The one source a chat may be about: not a chat, and not marked never send to AI (the API refuses both).
   const scoped = source?.ok && source.data.kind !== 'chat' && source.data.aiAllowed ? source.data : null;
   const pinned = scoped && pinnedParam && span?.ok ? { ...pinnedParam, text: span.data.text, revisionNo: span.data.revisionNo } : null;
@@ -110,6 +133,27 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
   const material = scoped ? `One source: ${scoped.title}` : 'Whole workspace';
   const neverSend = !!scoped && !scoped.aiAllowed;
 
+  // ADR-0024: "Work with a model", for someone who may ask with AI. Its own task and tier (`work`, mid), its own model
+  // choice, and the approvals that name `work`; a chat started from a source names that file in its scope.
+  // Its model is the work part's own select (AskHowFields `models`): the models the message box offers, the settings'
+  // provider at the work tier recommended; the message box's model belongs to "From my records".
+  const offerWork = ai && options.length > 0;
+  const workTier = (status?.ok ? status.data.tasks.find(t => t.task === 'work')?.tier : undefined) ?? WORK_DEFAULT_TIER;
+  const workModels = modelChoices(providers, workTier, me.ok ? me.data.allowed : undefined, defaultProvider);
+  const workOptions = workModels.map(o => ({
+    value: o.value, label: `${o.name} · ${o.hint}${o.recommended ? ' (the usual for Work with a model)' : ''}`, disabled: false,
+  }));
+  const workSelected = (workModels.find(o => o.recommended) ?? workModels[0])?.value ?? '';
+  const workModel = parseModel(workSelected);
+  const workStanding = consents?.ok
+    ? coveringConsent(consentsForChat(consents.data.consents, actorId, '', 'work'), workModel?.provider ?? null, workModel?.tier ?? null, 'work')
+    : null;
+  const workContext = { ...context, consent: workStanding };
+  const workChoices = howChoices(workContext);
+  const workChecked = startingHow(workContext, first(sp.how));
+  const mode = offerWork ? modeParam(first(sp.mode)) : 'records';
+  const ownChats = chats.ok ? chats.data.filter(c => c.createdByActorId === actorId && !c.archivedAt).map(c => ({ id: c.id, title: c.title })) : [];
+
   return (
     <section className={s.page} data-testid="ask-page">
       <h1>Ask POII</h1>
@@ -129,22 +173,28 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
       ) : null}
 
       {canAsk ? (
-        <section className={s.box} aria-labelledby="ask-new-heading" data-testid="ask-new">
+        <section className={`${s.box} ${s.modeForm}`} aria-labelledby="ask-new-heading" data-testid="ask-new">
           <h2 id="ask-new-heading" className="visually-hidden">Ask a question</h2>
+          <div className={offerWork ? s.recordsPart : undefined}>
           {scoped ? (
-            <p data-testid="ask-scope" data-code="source">
-              <strong>{labelOf(chatScopeTerms, 'source')}:</strong> <a href={`/sources/${encodeURIComponent(scoped.id)}/read`}>{scoped.title}</a>. POII
-              draws only on it and the records that quote it. <a href={askHref()}>Ask about the whole workspace instead</a>
+            <p className={s.scoped} data-testid="ask-scope" data-code="source">
+              <Icon name="document" />
+              <span>
+                <span className={s.scopedOn}>{labelOf(chatScopeTerms, 'source')}:</span>{' '}
+                <a href={`/sources/${encodeURIComponent(scoped.id)}/read`}>{scoped.title}</a>. POII draws only on it and the records that quote it.
+              </span>
+              <a href={askHref()}>Ask about the whole workspace instead</a>
             </p>
           ) : null}
           {pinned ? (
             <>
-              <p>The passage you selected, from revision {pinned.revisionNo}, goes with your question:</p>
+              <p className={s.pinnedLead}>The passage you selected, from revision {pinned.revisionNo}, goes with your question:</p>
               <blockquote className={s.pinned} data-testid="ask-pinned">
                 {pinned.text}
               </blockquote>
             </>
           ) : null}
+          </div>
           <DraftForm
             action={startChatAction}
             aria-label="Ask POII a question"
@@ -160,10 +210,12 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
                 <input type="hidden" name="pinned" value={`${pinned.startChar}-${pinned.endChar}`} />
               </>
             ) : null}
+            {offerWork ? <AskModeFields idPrefix="ask-new" checked={mode} /> : null}
             <MessageBox
               fieldId="ask-new-message"
               maxLength={ASK_MESSAGE_MAX}
               placeholder="What do you need back?"
+              dock="ask"
               lookIn={
                 scoped ? null : (
                   <LookIn id="ask-look-in" testId="ask-look-in" describedBy="ask-look-in-hint">
@@ -218,6 +270,33 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
               }
               chips={choices.some(how => how !== 'without_ai') ? <FindOnlyChip /> : null}
             />
+            {offerWork ? (
+              <div className={s.workPart} data-testid="ask-work-part">
+                <AskWorkFields
+                  idPrefix="ask-new-work"
+                  lookIn={{ groups: lookInGroups(liveProjects, folders), selected: askedProject ? `project:${askedProject.id}` : 'named', named: scoped ? [{ id: scoped.id, title: scoped.title }] : [] }}
+                  chats={{ own: ownChats, kind: 'none', named: [], max: CHAT_SCOPE_MAX_CHATS }}
+                  attach={{
+                    perMessage: CHAT_ATTACHMENTS_PER_MESSAGE, maxMb: Math.round(CHAT_ATTACHMENT_MAX_BYTES / (1024 * 1024)),
+                    formMb: Math.round(ATTACH_FORM_MAX_BYTES / (1024 * 1024)),
+                  }}
+                  instructions={{ value: '', max: CHAT_INSTRUCTIONS_MAX_CHARS }}
+                  turnLimit={{ value: CHAT_WORK_TURN_LIMIT_USD.toFixed(2), max: formatUsd(CHAT_WORK_TURN_LIMIT_MAX_USD) }}
+                />
+                <AskHowFields
+                  idPrefix="ask-new-work"
+                  mode="model"
+                  names={WORK_FIELD_NAMES}
+                  testPrefix="ask-work"
+                  choices={workChoices}
+                  checked={workChecked}
+                  consent={workStanding}
+                  consentCovers={workStanding ? consentModelWords(workStanding, 'work') : null}
+                  models={workOptions.length ? { options: workOptions, selected: workSelected } : null}
+                  approval={null}
+                />
+              </div>
+            ) : null}
             {scoped ? null : (
               // Where "Look in" looks, read out with the list.
               <p className="visually-hidden" id="ask-look-in-hint" data-testid="ask-scope" data-code="workspace">
@@ -226,6 +305,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
               </p>
             )}
           </DraftForm>
+          <AskDock />
         </section>
       ) : (
         <p className="notice" role="status" data-testid="ask-read-only">
@@ -241,6 +321,8 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
               {chats.data.map(chat => (
                 <li key={chat.id} data-testid="ask-chat">
                   <a className={s.chatLink} href={chatHref(chat.id)}>
+                    <span className={s.chatTile}><Icon name="chat" /></span>
+                    <span className={s.chatWords}>
                     <span className={s.chatTitle}>{chat.title}</span>
                     <span className={s.chatMeta}>
                       <span data-code={chat.scope.kind}>{labelOf(chatScopeTerms, chat.scope.kind)}</span> ·{' '}
@@ -248,6 +330,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
                       {all && chat.createdByDisplayName ? ` · ${chat.createdByDisplayName}` : ''}
                       {chat.archivedAt ? ' · archived' : ''}
                       {chat.aiAllowedRequested ? '' : ' · never send to AI'}
+                    </span>
                     </span>
                   </a>
                 </li>

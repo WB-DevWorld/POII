@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { lineOfOffset, normalizeSpan, pointToOffset, trimSpan, type Span } from '@/lib/offsets';
+import { pointToOffset, type Span } from '@/lib/offsets';
+import { lineOf, onPage, pageSpan, sliceOf, type PageText } from '@/lib/page-text';
 
 function dataNumber(el: Element | null | undefined, key: 'o' | 's' | 'e'): number | null {
   const value = (el as HTMLElement | null | undefined)?.dataset?.[key];
@@ -69,7 +70,7 @@ export function useSpanSelection({
   onPick,
   preId = 'source-text',
 }: {
-  content: string;
+  content: PageText;
   initialSpan: Span | null;
   /** Called with every span taken from a selection (not for typed offsets). */
   onPick?: (span: Span) => void;
@@ -95,7 +96,7 @@ export function useSpanSelection({
     if (!range.intersectsNode(pre)) return false;
     const a = resolvePoint(pre, range.startContainer, range.startOffset, content.length);
     const b = resolvePoint(pre, range.endContainer, range.endOffset, content.length);
-    const trimmedSpan = trimSpan(content, normalizeSpan(a, b, content.length));
+    const trimmedSpan = pageSpan(content, a, b);
     if (!trimmedSpan) return false;
     setSpan({ start: String(trimmedSpan.start), end: String(trimmedSpan.end) });
     pick.current?.(trimmedSpan);
@@ -127,9 +128,11 @@ export function useSpanSelection({
   return { span, setSpan, role, setRole, enhanced, fromSelection, picked: valid ? { start, end } : null, clear };
 }
 
-/** "Lines 3–4, 120 characters" for a span of the content. */
-export function spanSummary(content: string, span: Span): string {
-  return `Lines ${lineOfOffset(content, span.start)}–${lineOfOffset(content, Math.max(span.start, span.end - 1))}, ${span.end - span.start} characters`;
+/** "Lines 3–4, 120 characters" for a span of the page's text. */
+export function spanSummary(content: PageText, span: Span): string {
+  const characters = `${span.end - span.start} characters`;
+  if (!onPage(content, span)) return `${characters}, not all on this page`;
+  return `Lines ${lineOf(content, span.start)}–${lineOf(content, Math.max(span.start, span.end - 1))}, ${characters}`;
 }
 
 /**
@@ -146,13 +149,13 @@ export function SpanFields({
 }: {
   idPrefix: string;
   legend: string;
-  content: string;
+  content: PageText;
   selection: SpanSelection;
   excerptTestId?: string;
   children?: ReactNode;
 }) {
   const { span, setSpan, role, setRole, enhanced, fromSelection, picked } = selection;
-  const excerpt = picked ? content.slice(picked.start, picked.end) : '';
+  const excerpt = picked ? sliceOf(content, picked.start, picked.end) : '';
   return (
     <fieldset>
       <legend>{legend}</legend>

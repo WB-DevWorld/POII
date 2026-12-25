@@ -26,17 +26,40 @@ import {
   authorityTerms,
   memberRoleTerms,
   browseViewTerms,
+  captureAiChoiceTerms,
+  captureChatStateTerms,
+  captureConnectionStateTerms,
+  captureFidelityTerms,
+  captureNeverSendReasonTerms,
+  captureRefusedReasonTerms,
+  captureSavesTerms,
+  captureToolTerms,
+  captureWayTerms,
+  chatChatsScopeTerms,
+  chatCitationLabelTerms,
   chatCoverageTerms,
+  chatFilesScopeTerms,
   chatItemLabelTerms,
   chatLeftOutTerms,
+  chatModeTerms,
+  chatReadKindTerms,
+  chatReadOutcomeTerms,
+  chatReadRefusalTerms,
   chatScopeTerms,
+  chatStatementBasisTerms,
   chatTurnStateTerms,
+  chatTurnStopTerms,
   codeTitle,
   connectorGrantStateTerms,
   connectorRegisteredByTerms,
   connectorScopeTerms,
   evidenceRoleTerms,
   exportKindTerms,
+  fileLeftOutTerms,
+  filePartKindTerms,
+  filePartStateTerms,
+  fileReadReasonTerms,
+  fileReadStateTerms,
   glossary,
   identifierKindTerms,
   importBatchStatusTerms,
@@ -54,6 +77,7 @@ import {
   organiseRunOutcomeTerms,
   organiseRunStopTerms,
   packSourceReasonTerms,
+  placeKindTerms,
   recordKindTerms,
   reviewStateTerms,
   shareKindTerms,
@@ -87,6 +111,13 @@ const actorKinds = codes('actorKinds');
 const authorities = codes('authorities');
 const evidenceRoles = codes('evidenceRoles');
 const anchorResults = codes('anchorResults');
+// Files that are not text (ADR-0025 §1, §3): `as const` lists in vocabulary.ts too.
+const fileReadStates = codes('fileReadStates');
+const fileReadReasons = codes('fileReadReasons');
+const filePartKinds = codes('filePartKinds');
+const filePartStates = codes('filePartStates');
+const fileLeftOutKinds = codes('fileLeftOutKinds');
+const placeKinds = codes('placeKinds');
 
 // Files and folders (ADR-0015 §5): the saved views and the opening screens are zod enums in api.ts.
 const api = readFileSync(new URL('../../../packages/contracts/src/api.ts', import.meta.url), 'utf8');
@@ -192,6 +223,16 @@ const chatScopes = enumCodes('ChatScopeKind');
 const chatTurnStates = enumCodes('ChatTurnState');
 const chatCoverages = enumCodes('ChatCoverage');
 const chatItemLabels = enumCodes('ChatItemLabel');
+// "Work with a model" (ADR-0024 §12): zod enums in api.ts too.
+const chatModes = enumCodes('ChatMode');
+const chatFilesScopes = enumCodes('ChatFilesScopeKind');
+const chatChatsScopes = enumCodes('ChatChatsScopeKind');
+const chatStatementBases = enumCodes('ChatStatementBasis');
+const chatCitationLabels = enumCodes('ChatCitationLabel');
+const chatReadKinds = enumCodes('ChatReadKind');
+const chatReadOutcomes = enumCodes('ChatReadOutcome');
+const chatReadRefusals = enumCodes('ChatReadRefusal');
+const chatTurnStopCodes = enumCodes('ChatTurnStopCode');
 const sourceKinds = (() => {
   const match = /kind: z\.enum\(\[([^\]]*)\]\)/.exec(objectBody('SourceView'));
   assert.ok(match?.[1], 'SourceView.kind not found in api.ts');
@@ -231,6 +272,16 @@ const packSourceReasons = (() => {
   const found = [...body.matchAll(/reason: (?:\w+ \? )?'([a-z_]+)'(?: : '([a-z_]+)')?/g)].flatMap(m => [m[1] ?? '', m[2] ?? '']).filter(Boolean);
   return [...new Set(found)];
 })();
+
+// Saving chats from connected tools (ADR-0026 §11): zod enums in api.ts too.
+const captureTools = enumCodes('CaptureTool');
+const captureWays = enumCodes('CaptureWay');
+const captureFidelities = enumCodes('CaptureFidelity');
+const captureChatStates = enumCodes('CaptureChatState');
+const captureRefusedReasons = enumCodes('CaptureRefusedReason');
+const captureConnectionStates = enumCodes('CaptureConnectionState');
+const captureNeverSendReasons = enumCodes('CaptureNeverSendReason');
+const captureSaves = enumCodes('CaptureSaves');
 
 // ADR-0014: every contract code has exactly one label, and no two codes of a field share a label.
 const pairs: [readonly string[], Record<string, Term>, string][] = [
@@ -280,6 +331,15 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [chatTurnStates, chatTurnStateTerms, 'chat turn state'],
   [chatCoverages, chatCoverageTerms, 'chat coverage'],
   [chatItemLabels, chatItemLabelTerms, 'chat item label'],
+  [chatModes, chatModeTerms, 'chat mode'],
+  [chatFilesScopes, chatFilesScopeTerms, 'chat files scope'],
+  [chatChatsScopes, chatChatsScopeTerms, 'chat earlier chats scope'],
+  [chatStatementBases, chatStatementBasisTerms, 'chat statement basis'],
+  [chatCitationLabels, chatCitationLabelTerms, 'chat citation label'],
+  [chatReadKinds, chatReadKindTerms, 'chat read kind'],
+  [chatReadOutcomes, chatReadOutcomeTerms, 'chat read outcome'],
+  [chatReadRefusals, chatReadRefusalTerms, 'chat read refusal'],
+  [chatTurnStopCodes, chatTurnStopTerms, 'chat turn stop code'],
   [aiAllowanceStates, aiAllowanceStateTerms, 'AI allowance state'],
   [aiCapScopes, aiCapScopeTerms, 'AI cap scope'],
   [connectorScopes, connectorScopeTerms, 'connector scope'],
@@ -293,7 +353,34 @@ const pairs: [readonly string[], Record<string, Term>, string][] = [
   [importBatchStatuses, importBatchStatusTerms, 'import batch status'],
   [packSourceReasons, packSourceReasonTerms, 'pack source reason'],
   [aiOrganiseScopes, aiOrganiseScopeTerms, 'AI organising scope'],
+  [captureTools, captureToolTerms, 'saved chat tool'],
+  [captureWays, captureWayTerms, 'saved chat way'],
+  [captureFidelities, captureFidelityTerms, 'saved chat fidelity'],
+  [captureChatStates, captureChatStateTerms, 'saved chat state'],
+  [captureRefusedReasons, captureRefusedReasonTerms, 'saved chat refused reason'],
+  [captureConnectionStates, captureConnectionStateTerms, 'saved chat connection state'],
+  [captureNeverSendReasons, captureNeverSendReasonTerms, 'saved chat never-send reason'],
+  [captureSaves, captureSavesTerms, 'saved chat saves'],
+  [fileReadStates, fileReadStateTerms, 'file read state'],
+  [fileReadReasons, fileReadReasonTerms, 'file read reason'],
+  [filePartKinds, filePartKindTerms, 'file part kind'],
+  [filePartStates, filePartStateTerms, 'file part state'],
+  [fileLeftOutKinds, fileLeftOutTerms, 'file left out'],
+  [placeKinds, placeKindTerms, 'place kind'],
 ];
+
+test('ADR-0025 §1: the labels of a file\'s states are the ones its table gives', () => {
+  const label = (terms: Record<string, Term>) => Object.fromEntries(Object.entries(terms).map(([code, t]) => [code, t.label]));
+  assert.deepEqual(label(fileReadStateTerms), { read: 'Read', read_in_part: 'Read in part', not_read: 'Not read' });
+  assert.deepEqual(label(fileReadReasonTerms), {
+    no_text: 'Not read: no text in it',
+    locked: 'Not read: password-protected or old format',
+    damaged: 'Not read: damaged',
+    too_large: 'Not read: too large to read',
+    type_not_read: 'Kept, not read',
+    stopped: 'Not read: reading was stopped',
+  });
+});
 
 test('the contract readers find the import library and export codes', () => {
   assert.deepEqual(importItemKinds, ['conversation', 'document']);
@@ -310,14 +397,14 @@ test('the contract readers find the label, assignment, rule and AI codes', () =>
   assert.deepEqual(ruleConditionKeys.sort(), ['exportProject', 'sourceKind', 'titleContains']);
   assert.deepEqual(ruleActionKeys.sort(), ['folderId', 'labelId', 'projectId']);
   assert.deepEqual(aiTiers, ['small', 'mid', 'top']);
-  assert.deepEqual(aiTasks, ['find_decisions', 'ask', 'organise']);
+  assert.deepEqual(aiTasks, ['find_decisions', 'ask', 'organise', 'work']);
   assert.deepEqual(aiConsentModes, ['every_request', 'once', 'standing']);
   assert.deepEqual(aiConsentSubjects, ['source', 'chat', 'workspace', 'run']);
   assert.deepEqual(aiConsentStates, ['in_force', 'expired', 'ended']);
   assert.deepEqual(aiConsentEndReasons, ['withdrawn', 'replaced', 'never_send', 'subject_deleted', 'run_finished']);
   assert.deepEqual(aiSentUnavailableReasons, ['never_send', 'not_held', 'changed']);
   assert.deepEqual(aiConsentRequiredReasons, ['unknown', 'ended', 'expired']);
-  assert.deepEqual(aiConsentScopeReasons, ['task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling']);
+  assert.deepEqual(aiConsentScopeReasons, ['task', 'provider', 'tier', 'model', 'price_version', 'subject', 'ceiling', 'scope']);
   assert.deepEqual(aiConsentRenewals, ['model', 'price_version']);
   assert.deepEqual(aiOutcomes, ['ok', 'malformed', 'refused', 'truncated', 'provider_error', 'out_of_credit', 'network_error']);
   assert.deepEqual(aiCostBases, ['reported', 'estimate', 'not_billed']);
@@ -348,7 +435,7 @@ test('ADR-0018 §6: a stored answer’s cost then has the words of a reply’s c
 test('the contract readers find the Ask POII codes, and its labels are the ones ADR-0020 §9 gives', () => {
   assert.deepEqual(sourceKinds, ['paste', 'upload', 'import', 'chat']);
   assert.deepEqual(chatScopes, ['workspace', 'source']);
-  assert.deepEqual(chatTurnStates, ['unsent', 'waiting', 'answered', 'answered_without_ai', 'failed']);
+  assert.deepEqual(chatTurnStates, ['unsent', 'waiting', 'answered', 'answered_without_ai', 'failed', 'to_check', 'stopped']);
   assert.deepEqual(chatCoverages, ['answered', 'partly', 'not_covered']);
   assert.deepEqual(chatItemLabels, ['confirmed', 'replaced', 'candidate', 'source']);
   const label = (terms: Record<string, Term>) => Object.fromEntries(Object.entries(terms).map(([code, t]) => [code, t.label]));
@@ -361,6 +448,7 @@ test('the contract readers find the Ask POII codes, and its labels are the ones 
   });
   assert.deepEqual(label(chatTurnStateTerms), {
     unsent: 'Not sent', waiting: 'Waiting for the answer', answered: 'Answered', answered_without_ai: 'Answered without AI', failed: 'No answer',
+    to_check: 'Waiting for you to check', stopped: 'Stopped at a limit',
   });
   assert.deepEqual(label(chatScopeTerms), { workspace: 'Whole workspace', source: 'One source' });
   assert.equal(chatLeftOutTerms.left_out.label, 'No longer available to this chat');
@@ -369,6 +457,39 @@ test('the contract readers find the Ask POII codes, and its labels are the ones 
   // The screens are built (ADR-0020 step 7): Ask POII can be the opening screen, and an approval can be for one chat.
   assert.equal(openingScreenTerms.ask.label, 'Ask POII');
   for (const term of [openingScreenTerms.ask, aiConsentSubjectTerms.chat]) assert.doesNotMatch(term.meaning, /not built/i);
+});
+
+test('the contract readers find the saved-chat codes, and their labels are the ones ADR-0026 §11 gives', () => {
+  assert.deepEqual(captureTools, ['claude_code', 'claude', 'chatgpt']);
+  assert.deepEqual(captureWays, ['hook', 'connector']);
+  assert.deepEqual(captureFidelities, ['exact', 'retold']);
+  assert.deepEqual(captureChatStates, ['saving', 'ended', 'stopped', 'limit', 'deleted']);
+  assert.deepEqual(captureRefusedReasons, ['changed', 'too_large', 'deleted', 'alone', 'limit']);
+  assert.deepEqual(captureConnectionStates, ['waiting', 'saving', 'stopped']);
+  assert.deepEqual(captureNeverSendReasons, ['connection', 'tool', 'passage']);
+  assert.deepEqual(captureSaves, ['prompts', 'answers']);
+  const label = (terms: Record<string, Term>) => Object.fromEntries(Object.entries(terms).map(([code, t]) => [code, t.label]));
+  assert.deepEqual(label(captureFidelityTerms), { exact: 'Saved word for word', retold: 'Retold by the assistant' });
+  assert.deepEqual(label(captureToolTerms), { claude_code: 'Claude Code', claude: 'Claude', chatgpt: 'ChatGPT' });
+  assert.deepEqual(label(captureWayTerms), { hook: 'Saved by POII’s hook', connector: 'Saved through the connector' });
+  assert.deepEqual(label(captureChatStateTerms), {
+    saving: 'Saving', ended: 'Finished', stopped: 'Saving stopped', limit: 'Stopped at POII’s limit', deleted: 'Deleted in POII',
+  });
+  assert.deepEqual(label(captureRefusedReasonTerms), {
+    changed: 'Not saved: changed after it was saved', too_large: 'Not saved: larger than POII’s limit', deleted: 'Not saved: the chat was deleted',
+    alone: 'Not saved: an answer without its prompt', limit: 'Not saved: the chat reached POII’s limit',
+  });
+  assert.equal(captureConnectionStateTerms.waiting.label, 'Waiting for the first message');
+  assert.match(captureNeverSendReasonTerms.passage.meaning, /contains a passage from a source marked never send to AI/);
+});
+
+test('ADR-0026 §6: a connection’s choice for new chats has the two choices’ words, and the connection reason quotes the first', () => {
+  assert.deepEqual(Object.keys(captureAiChoiceTerms).sort(), ['false', 'true']);
+  assert.equal(labelOf(captureAiChoiceTerms, 'false'), 'Keep chats from this tool away from AI');
+  assert.equal(labelOf(captureAiChoiceTerms, 'true'), 'Chats from this tool may be sent to AI');
+  assert.ok(captureNeverSendReasonTerms.connection.meaning.includes(`"${captureAiChoiceTerms.false.label}"`));
+  assert.match(codeTitle(captureAiChoiceTerms, 'false') ?? '', /\(code: false\)$/);
+  assert.ok(glossary.some(group => group.terms === captureAiChoiceTerms), 'the glossary lists the choice');
 });
 
 test('every contract code has a label and a meaning, and labels are unique per field', () => {
@@ -409,4 +530,31 @@ test('docs/glossary.md lists every label with its code', () => {
       assert.ok(doc.includes(`| ${term.label} | \`${code}\` |`), `docs/glossary.md is missing the row "| ${term.label} | \`${code}\` |"`);
     }
   }
+});
+
+test('the contract readers find the codes of "Work with a model", and its labels are the ones ADR-0024 §12 gives', () => {
+  const label = (terms: Record<string, Term>) => Object.fromEntries(Object.entries(terms).map(([code, t]) => [code, t.label]));
+  assert.deepEqual(label(chatModeTerms), { records: 'From my records', model: 'Work with a model' });
+  assert.equal(aiTaskTerms.work.label, chatModeTerms.model.label);
+  assert.deepEqual(label(chatStatementBasisTerms), { records: 'From your records', model: 'From the model, not from your records' });
+  assert.deepEqual(chatCitationLabels, ['confirmed', 'replaced', 'candidate', 'source', 'earlier_answer', 'earlier_message']);
+  assert.deepEqual(label(chatCitationLabelTerms), {
+    ...label(chatItemLabelTerms),
+    earlier_answer: 'From an earlier answer, not a record', earlier_message: 'You wrote this in an earlier chat',
+  });
+  assert.deepEqual(label(chatReadKindTerms), {
+    attachment: 'Attached by you', list: 'Listed files', read_file: 'Read a file', search: 'Searched', read_chat: 'Read an earlier chat',
+  });
+  assert.deepEqual(label(chatReadOutcomeTerms), { whole: 'Sent whole', part: 'Sent in part', refused: 'Not sent' });
+  assert.deepEqual(label(chatReadRefusalTerms), {
+    out_of_scope: 'Not sent: outside what you allowed', never_send: 'Not sent: marked never send to AI', gone: 'Not sent: no longer there',
+    no_text: 'Not sent: POII has no text for it', limit: 'Not sent: this turn’s limit', person_refused: 'Not sent: you chose not to send it',
+    not_understood: 'Not sent: the request was not understood',
+  });
+  assert.deepEqual(label(chatFilesScopeTerms), {
+    named: 'Only what I attach or name', folder: 'This folder', project: 'This project', workspace: 'Everything except never-send',
+  });
+  assert.deepEqual(label(chatChatsScopeTerms), { none: 'No earlier chats', named: 'The chats I name', mine: 'All my chats' });
+  assert.deepEqual(chatTurnStopCodes, ['work_round_limit', 'work_turn_limit']);
+  assert.equal(aiConsentScopeTerms.scope.label, 'More to read than approved');
 });

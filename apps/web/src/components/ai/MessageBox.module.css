@@ -36,6 +36,10 @@
   gap: var(--space-2);
 }
 
+.composer:focus-within {
+  border-color: var(--accent);
+}
+
 /* The field has no frame of its own: the box is its frame. It grows with what is written, up to 12 rem. */
 .field {
   grid-area: field;
@@ -396,7 +400,7 @@
   height: 1.125rem;
 }
 
-/* ----- docked on a phone (Home and a chat dock the box; the page's own stylesheet fixes it to the foot) ---------------
+/* ----- docked on a phone (Home, /ask and a chat dock the box; the page's own stylesheet fixes it to the foot) ---------------
    The same parts, drawn compact: the chips above the box in one row that scrolls sideways, the line under it not
    drawn (still read out with the field), the name "Look in" read out but not drawn, no "Recommended" on the button.
    The break points are the pages' own: Home's phone and the chat's. */
@@ -437,6 +441,14 @@
   .box[data-dock="home"] .lookInSelect {
     padding-inline-start: 1.125em;
   }
+  /* The model's name keeps its room before the place's: the list opens to its whole words. */
+  .box[data-dock="home"] .lookIn {
+    flex: 1 1 5rem;
+    min-width: 5rem;
+  }
+  .box[data-dock="home"] .modelButton {
+    padding-inline: var(--space-2);
+  }
   .box[data-dock="home"] .nowName {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -445,25 +457,46 @@
 }
 
 @media (scripting: enabled) and (width < 43.75em) and (height >= 30em) {
-  .box[data-dock="chat"] {
+  .box:is([data-dock="ask"], [data-dock="chat"]) {
     gap: var(--space-2);
   }
-  .box[data-dock="chat"] .composer {
+  .box[data-dock="ask"] .chips {
+    order: -1;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .box[data-dock="ask"] .chip {
+    flex: none;
+  }
+  .box[data-dock="ask"] .lookInSelect {
+    padding-inline-start: 1.125em;
+  }
+  .box:is([data-dock="ask"], [data-dock="chat"]) .composer {
     padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   }
-  .box[data-dock="chat"] .field {
+  .box:is([data-dock="ask"], [data-dock="chat"]) .field {
     max-height: 5.5rem;
   }
-  .box[data-dock="chat"] .controls {
+  .box:is([data-dock="ask"], [data-dock="chat"]) .controls {
     flex-wrap: nowrap;
   }
-  .box[data-dock="chat"] .nowName {
+  .box[data-dock="ask"] .lookIn {
+    flex: 1 1 5rem;
+    min-width: 5rem;
+  }
+  .box[data-dock="ask"] .modelButton {
+    padding-inline: var(--space-2);
+  }
+  .box:is([data-dock="ask"], [data-dock="chat"]) .nowName {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .box[data-dock="chat"] .line,
-  .box[data-dock="chat"] .recommended {
+  .box:is([data-dock="ask"], [data-dock="chat"]) .line,
+  .box[data-dock="ask"] .lookInLabel,
+  .box:is([data-dock="ask"], [data-dock="chat"]) .recommended {
     position: absolute;
     width: 1px;
     height: 1px;

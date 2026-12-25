@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import type { ImportBatchView } from '@poii/contracts';
+import { Icon } from '@/components/Icon';
+import { PageHead } from '@/components/PageHead';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { apiTry } from '@/lib/api';
@@ -20,30 +22,37 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export default async function LibraryPage() {
   const batches = await apiTry<ImportBatchView[]>('/v1/import-batches');
   const names = batches.ok ? batches.data.map(nameOfUpload) : [];
+  const empty = batches.ok && !batches.data.length;
+  const bringIn = (
+    <a className="button" href="/imports/library/new">
+      <Icon name="import" />
+      Bring in an export or files
+    </a>
+  );
   return (
     <section className={s.library}>
       <Crumbs trail={[{ href: '/imports', label: 'Import' }]} />
-      <h1>Import library</h1>
-      <p className={s.lede} data-testid="page-purpose">
+      {/* With nothing uploaded yet, the empty card holds the one action instead. */}
+      <PageHead title="Import library" actions={empty ? null : bringIn}>
         Every export or set of files you uploaded, with the conversations and documents POII found in it, so you can read them first
         and choose what to bring in.
-      </p>
-      <p>
-        <a className="button" href="/imports/library/new">Bring in an export or files</a>
-      </p>
+      </PageHead>
       {batches.ok ? (
         batches.data.length ? (
           <ul className={s.batches} data-testid="batches">
             {batches.data.map((b, i) => (
               <li key={b.id} className={s.batch} data-testid="batch-row" data-batch-id={b.id}>
-                <a href={`/imports/library/${b.id}`}>{names[i]}</a>
+                <span className={s.tile}>
+                  <Icon name="import" />
+                </span>
+                <a className={s.batchName} href={`/imports/library/${b.id}`}>{names[i]}</a>
                 <p className={s.meta} data-testid="batch-files">
                   {b.uploads.map(u => u.fileName).join(', ')} · {formatTime(b.createdAt)}
                   {b.status === 'ready'
                     ? ` · ${plural(b.counts.conversations, 'conversation', 'conversations')}, ${plural(b.counts.documents, 'document', 'documents')} · decided ${b.progress.total - b.progress.undecided} of ${b.progress.total} · imported ${b.progress.imported} · reviewed ${b.progress.reviewed}`
                     : ''}
                 </p>
-                <p className={s.tags}>
+                <p className={s.batchTag}>
                   <span
                     className={`tag ${b.status === 'ready' ? 'ok' : ''}`.trim()}
                     data-code={b.status}
@@ -66,10 +75,11 @@ export default async function LibraryPage() {
             ))}
           </ul>
         ) : (
-          <p className="hint" data-testid="library-empty">
-            Nothing brought in yet. Start with <a href="/imports/library/new">Bring in an export or files</a>: POII lists what is in it,
-            and imports nothing until you choose.
-          </p>
+          <div className="card empty" data-testid="library-empty">
+            <h2>Nothing brought in yet</h2>
+            <p>Upload an export or files: POII lists what is in it, and imports nothing until you choose.</p>
+            <div className="row actions">{bringIn}</div>
+          </div>
         )
       ) : (
         <ProblemNotice problem={batches.problem} title="The library could not be loaded." />

@@ -356,16 +356,20 @@ test('phone: the tree is a sheet opened from the place’s chip; the crumbs and 
   await tree.getByTestId('files-tree-close').click();
   await expect(tree).toBeHidden();
 
-  // No row looks chosen while nothing is open (A21). Each row: the title and its small line, then one line with its
-  // tags and "Details", a pill button (A20).
+  // No row looks chosen while nothing is open (A21). Each row: the title and its small line, its
+  // tags under them, and "Details" (three dots, with its full name) at the right of both, on no line of its own.
   await expect(page.locator('[data-testid="files-row"][data-selected]')).toHaveCount(0);
   const waitingRow = page.locator(`[data-testid="files-row"][data-source="${waitingId}"]`);
   const title = (await waitingRow.getByTestId('files-open').boundingBox())!;
   const badge = (await waitingRow.getByTestId('files-row-badge').boundingBox())!;
   const detailsButton = (await waitingRow.getByTestId('files-details-link').boundingBox())!;
   expect(badge.y, 'the tags are under the title').toBeGreaterThanOrEqual(title.y + title.height - 1);
-  expect(Math.abs(badge.y + badge.height / 2 - (detailsButton.y + detailsButton.height / 2)), 'the tags and Details share a line').toBeLessThanOrEqual(4);
+  const words = (await waitingRow.locator('[data-testid="files-open"]').locator('xpath=..').boundingBox())!;
+  expect(detailsButton.x, 'Details is at the right of the title and the tags').toBeGreaterThanOrEqual(Math.max(words.x + words.width, badge.x + badge.width) - 1);
+  expect(detailsButton.y, 'Details starts beside the words, not above them').toBeGreaterThanOrEqual(words.y - 1);
+  expect(detailsButton.y + detailsButton.height, 'Details takes no line of its own').toBeLessThanOrEqual(badge.y + badge.height + 1);
   expect(detailsButton.height).toBeGreaterThanOrEqual(44);
+  expect(detailsButton.width).toBeGreaterThanOrEqual(44);
 
   await page.locator(`[data-testid="files-row"][data-source="${waitingId}"]`).getByTestId('files-details-link').click();
   await expect(page).toHaveURL(new RegExp(`item=${waitingId}`));

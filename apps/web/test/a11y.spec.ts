@@ -1,7 +1,10 @@
-import type { Page } from '@playwright/test';
-import { expect, test } from './security-guard';
+import type { Page, TestInfo } from '@playwright/test';
+import { expect } from './security-guard';
 import { expectNoSeriousColourFindings, otherScheme, showInScheme, type Scheme } from './other-theme';
-import { expectNoSeriousAxeFindings, openScreen, pathOf, SCREEN_PAGES, screenSeed } from './screens';
+import {
+  expectNoSeriousAxeFindings, openScreen, pathOf, SCREEN_PAGES_AI_OFF, SCREEN_PAGES_MOCK_MODEL, screenSeed, type ScreenPage, type ScreenSeed,
+} from './screens';
+import { test } from './work-screens';
 
 // Accessibility (ADR-0015 Targets: "no serious or critical automated findings on any page"; ADR-0014 §5): axe on
 // every page in SCREEN_PAGES, in both themes on both shapes of the shell (ADR-0023 §11): a desktop's side menu and a
@@ -18,22 +21,35 @@ import { expectNoSeriousAxeFindings, openScreen, pathOf, SCREEN_PAGES, screenSee
 // The dark theme here is the device's setting. A theme the person chose with the theme switch takes the same
 // values by another rule (test/tokens.test.ts proves the two copies equal; test/theme.spec.ts that the browser
 // computes the same colours, and runs the colour rules on a page with a theme chosen against the device).
+//
+// The pages of "Work with a model" that need AI on (SCREEN_PAGES_MOCK_MODEL) are opened on the install with the MOCKED
+// model (work-screens.ts, `workSeed`); every other page on the suite's own servers.
 const SHAPES = [
   { name: 'desktop', first: 'light' as Scheme, options: { viewport: { width: 1280, height: 800 }, colorScheme: 'light' as const } },
   { name: 'phone', first: 'dark' as Scheme, options: { viewport: { width: 390, height: 844 }, colorScheme: 'dark' as const, hasTouch: true, isMobile: true } },
 ];
 
+/** All of axe in the shape's first theme, then the colour rules in the other one, where the page stands. */
+async function axeInBothThemes(page: Page, testInfo: TestInfo, screen: ScreenPage, seed: ScreenSeed, shape: (typeof SHAPES)[number], second: Scheme) {
+  await openScreen(page, pathOf(screen, seed), screen.name);
+  await expectNoSeriousAxeFindings(page, `${screen.name} (${shape.name}, ${shape.first})`, testInfo);
+  await showInScheme(page, second, `${screen.name} (${shape.name})`);
+  await expectNoSeriousColourFindings(page, `${screen.name} (${shape.name}, ${second})`, testInfo);
+}
+
 for (const shape of SHAPES) {
   const second = otherScheme(shape.first);
   test.describe(`${shape.name}, ${shape.first} then ${second}`, () => {
     test.use(shape.options);
-    for (const screen of SCREEN_PAGES) {
+    for (const screen of SCREEN_PAGES_AI_OFF) {
       test(`axe: ${screen.name} (${shape.name}, ${shape.first} then ${second})`, async ({ page }, testInfo) => {
-        const seed = await screenSeed();
-        await openScreen(page, pathOf(screen, seed), screen.name);
-        await expectNoSeriousAxeFindings(page, `${screen.name} (${shape.name}, ${shape.first})`, testInfo);
-        await showInScheme(page, second, `${screen.name} (${shape.name})`);
-        await expectNoSeriousColourFindings(page, `${screen.name} (${shape.name}, ${second})`, testInfo);
+        await axeInBothThemes(page, testInfo, screen, await screenSeed(), shape, second);
+      });
+    }
+    for (const screen of SCREEN_PAGES_MOCK_MODEL) {
+      test(`axe: ${screen.name} (${shape.name}, ${shape.first} then ${second})`, async ({ page, workSeed }, testInfo) => {
+        test.skip(!workSeed, 'needs DATABASE_URL (as the API under test does) for the install with the mocked model');
+        await axeInBothThemes(page, testInfo, screen, { ...(await screenSeed()), work: workSeed }, shape, second);
       });
     }
   });

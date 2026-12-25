@@ -38,6 +38,7 @@ import {
   type AiPreviewResponse, type AiStatusResponse, type AiTier, type AiUsageResponse, type ReadingView, type SourceDetail,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { PlaceTrail } from '@/components/ai/PlaceTrail';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import {
@@ -58,6 +59,7 @@ import {
   partWords, passageOf, previewAddress,
 } from '../../logic';
 import { ModelChange, type ModelGroup } from '../../ModelChange';
+import x from '@/components/ai/ExactText.module.css';
 
 export const metadata: Metadata = { title: 'Check before it is sent' };
 
@@ -105,13 +107,13 @@ export default async function CheckPage({ params, searchParams }: { params: Para
 
   const header = (
     <>
-      <p className="crumbs">
-        <a href={reader}>{source.title}</a> /{' '}
-        <a href={details}>
-          Details<span className="visually-hidden"> of this file</span>
-        </a>{' '}
-        / <span>{ACTION}</span>
-      </p>
+      <PlaceTrail
+        places={[
+          { href: reader, words: source.title },
+          { href: details, words: <>Details<span className="visually-hidden"> of this file</span></> },
+          { words: ACTION },
+        ]}
+      />
       <h1>{TITLE}</h1>
       <p className="lede">An AI model finds decisions in this file for you: nothing leaves POII until you say so, and whatever it finds waits for your review.</p>
     </>
@@ -350,7 +352,7 @@ export default async function CheckPage({ params, searchParams }: { params: Para
         <>
           <h3>Exactly the text that will be sent</h3>
           {/* Its own scroll box: focusable and named, so the keyboard can scroll it too. */}
-          <pre className="source" data-testid="ai-prompt" role="region" aria-label="The text that will be sent" tabIndex={0}>
+          <pre className={`source ${x.text}`} data-testid="ai-prompt" role="region" aria-label="The text that will be sent" tabIndex={0}>
             {shown.promptText}
           </pre>
           <TechnicalDetails

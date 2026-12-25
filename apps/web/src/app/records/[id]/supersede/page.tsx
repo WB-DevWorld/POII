@@ -6,7 +6,8 @@ import { SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { OtherRecordFields, RecordWords } from '@/components/RecordFields';
 import { apiTry } from '@/lib/api';
-import { conflictSourceList, lineRange } from '@/lib/format';
+import { conflictSourceList } from '@/lib/format';
+import { citationWhere } from '@/lib/file-parts';
 import { codeTitle, evidenceRoleTerms, labelOf } from '@/lib/labels';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
@@ -84,7 +85,7 @@ export default async function SupersedePage({ params }: { params: Params }) {
               <span>
                 “<mark>{shortQuote(e.locator.excerpt, 160)}</mark>”{' '}
                 <span className="muted">
-                  In {e.sourceTitle ?? 'a source'}, {lineRange(e.locator.startLine, e.locator.endLine)} ·{' '}
+                  In {e.sourceTitle ?? 'a source'}, {citationWhere(e.locator)} ·{' '}
                   <span data-code={e.role} title={codeTitle(evidenceRoleTerms, e.role)}>
                     {labelOf(evidenceRoleTerms, e.role)}
                   </span>

@@ -3,10 +3,12 @@ import { notFound } from 'next/navigation';
 import type { RecordDetail } from '@poii/contracts';
 import { AnchorBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
 import { apiTry } from '@/lib/api';
-import { formatTime, lineRange } from '@/lib/format';
+import { citationWhere, placeWords } from '@/lib/file-parts';
+import { formatTime } from '@/lib/format';
 import { authorityTerms, changeKindTerms, evidenceRoleTerms, labelOf, reviewStateTerms } from '@/lib/labels';
 import { offlinePerson } from '@/lib/offline-person';
 import { itemOfPath, recordMeta } from '@/lib/offline-store';
+import { readerPassageHref } from '@/lib/offsets';
 import { CopyMetaTag, CopyNotice, NotKeptPage } from '../../CopyParts';
 import s from '../../offline.module.css';
 
@@ -18,6 +20,13 @@ import s from '../../offline.module.css';
 // it quotes come from sources that may leave the server (a derived record is never kept); a deleted source's passage
 // is not shown. Records it replaced or that replaced it are links without titles: their own copies say what they are.
 // ADR-0023 §6: a quoted passage leads with its words, and a line of the history with when it happened.
+// ADR-0025 §3, §9: a passage of a file is cited by its place ("page 4", "sheet Prices, B2:D9"), as the record page
+// cites it; a passage of a text source by its lines, as before. The place is on the evidence's own locator, so it is
+// still named once the file is deleted.
+// A quoted passage links to that passage in the Reader, as the record page links it: a file's under its page, sheet or
+// slide, a text source's at its lines. Offline, the service worker matches the address's path, not its query:
+// the link opens the source's kept copy (the whole text, not the passage), or the offline page when none is kept, as a
+// link to the source itself would.
 
 export const metadata: Metadata = { title: 'Offline copy' };
 
@@ -111,15 +120,22 @@ export default async function RecordCopyPage({ params }: { params: Promise<{ id:
                 <>
                   <blockquote>{e.locator.excerpt}</blockquote>
                   <p className="row tags">
-                    <a href={`/sources/${encodeURIComponent(e.sourceId)}/read`}>{e.sourceTitle ?? 'A source'}</a>
-                    <span className="hint">{lineRange(e.locator.startLine, e.locator.endLine)}</span>
+                    <a
+                      href={readerPassageHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)}
+                      data-testid="offline-evidence-link"
+                    >
+                      {e.sourceTitle ?? 'A source'}
+                    </a>
+                    <span className="hint" data-testid="offline-evidence-where">{citationWhere(e.locator)}</span>
                     {e.revisionNo ? <span className="hint">version {e.revisionNo}</span> : null}
                     <CodeTag terms={evidenceRoleTerms} code={e.role} />
                     <AnchorBadge result={e.anchorResult} />
                   </p>
                 </>
               ) : (
-                <p className="hint">Quoted from a source that was deleted.</p>
+                <p className="hint" data-testid="offline-evidence-deleted">
+                  Quoted from a source that was deleted{e.locator.place ? ` (it was on ${placeWords(e.locator.place)})` : ''}.
+                </p>
               )}
             </li>
           ))}

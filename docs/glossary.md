@@ -24,6 +24,7 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Seen in practice | observed (`observedAt`, lifecycle `observed`) | When someone saw it to be true in reality. |
 | Saved in POII | recorded time (`recordedAt`) | When the record was saved. |
 | Context pack | context pack (`poii.context-pack`) | An export of records with their quoted evidence, for a colleague or an AI agent. |
+| Original, text read from the file | original (`revision.original`), text layer (`contentText` of a file), place (`Locator.place`) | A PDF or an office file is kept unchanged as its original, which signed-in people can download. What POII quotes, searches and marks is the text it read from the file; a passage of a file says where it is: page 4, sheet Prices, B2:D9, slide 7, or paragraph 12 under its heading. |
 | Never send to AI | `aiAllowed: false` | The source and every record quoting it are never sent to an AI provider or put in an export for an AI. |
 | Stored answer, already done | stored result (`ai_result`, `reuse`) | An AI answer POII keeps for exactly the same text, model and instructions, for 90 days, shared in the workspace. Using it again sends nothing and costs nothing; its drafts wait for review like any other. Never kept for material marked never send to AI. |
 | Project, folder | project, folder (`parentFolderId`) | A way to find sources in Files and folders. Projects sit at the top; folders nest inside a project. |
@@ -192,6 +193,49 @@ API field: `reviewState`, or replaced (a confirmed record with a confirmed succe
 | Confirmed | `confirmed` | A person with authority confirmed it. The confirmation is recorded with name and time. |
 | Replaced | `replaced` | Confirmed once, then replaced by a confirmed record. Kept for history; no longer current. |
 | Rejected | `rejected` | A person with authority rejected it, with a reason. It is kept for history. |
+
+### Ways to read a conversation
+
+Not an API field: the Reader's address (`/sources/<id>/read?view=`). Offered for an imported conversation whose raw export POII holds (ADR-0023 §8).
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Read | `read` | The readable copy POII made from the conversation: its messages in order, with the marks on it. |
+| Structure | `structure` | The raw export read as JSON and shown as a tree of its fields and lists, one part at a time. |
+| Raw | `raw` | The raw export exactly as POII holds it, byte for byte as it sat in the export, shown as text. |
+| Side by side | `side_by_side` | Read and Raw next to each other. |
+
+### Raw export of a conversation
+
+API field: `rawExport.state` (`GET /v1/sources/:id`); the Reader works it out for the version it shows from `original` and `textMadeBy`.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Raw export held | `held` | POII holds the exact bytes of this conversation as they sat in the export, every branch included. The readable copy was made from them. |
+| Raw export not held | `not_held` | POII holds the readable copy only: the conversation was brought in before raw exports were kept and its upload is gone, or it was sent to POII already read, without its file. |
+| No raw export | `not_applicable` | Not a conversation brought in from a ChatGPT or Claude export, so there is no raw export. |
+
+### A new readable copy
+
+API field: `result.outcome` of the `source.revision_from_original` job (`POST /v1/sources/:id/revisions/from-original`), when a person asks for a new readable copy of a conversation from its raw export (ADR-0023 §8).
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| New version made | `revision_added` | The current importer made other text from the raw export, so the new readable copy is a new version of the source. Marks moved with it where the words are the same. |
+| Same text, no new version | `same_text` | The current importer makes exactly the text this version already holds, so no new version was made. POII notes that the current importer made it. |
+
+### Structure: kinds of value
+
+Not an API field: the six kinds of JSON value, as the Structure view names them.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Fields | `object` | A group of named values (a JSON object). |
+| List | `array` | Values in order (a JSON array). |
+| Text | `string` | A piece of text (a JSON string). |
+| Number | `number` | A number, as the export writes it. |
+| True or false | `boolean` | A yes-or-no value (JSON true or false). |
+| Empty | `null` | No value (JSON null). |
 
 ### Import library: compared with POII
 
@@ -556,6 +600,7 @@ API field: `task` (`POST /v1/ai/preview`)
 | Finding decisions | `find_decisions` | Drafts candidate facts, requirements, decisions and questions from a part of one source. |
 | Ask POII | `ask` | Answers a question from confirmed records first, citing each statement. It never confirms anything. |
 | Organising | `organise` | Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one. |
+| Work with a model | `work` | Answers in an Ask POII chat while the model asks POII to read files and earlier chats inside what you allowed. Every read is listed. It never confirms anything. |
 
 ### AI organising: what is sent
 
@@ -642,6 +687,7 @@ API field: `details.reason` of `409 consent_out_of_scope` (`POST /v1/ai/run`; AD
 | Prices changed | `price_version` | POII’s AI price table changed since the approval. |
 | Outside the approval | `subject` | The request includes material the approval does not cover: another source, or a record that does not quote this source. |
 | Over the approval’s limit | `ceiling` | What the approval has spent, plus the most this request could cost, would pass the approval’s own spending limit. |
+| More to read than approved | `scope` | The chat may now read more than when you approved: a file, folder or chat was added to what it may read, or its limit per question was raised. Narrowing it never asks again. |
 
 ### AI approvals: approve again to keep using
 
@@ -696,7 +742,7 @@ API field: `scope.kind` (`POST /v1/chats`, `GET /v1/chats`; ADR-0020)
 
 ### Ask POII: where a question stands
 
-API field: `state` (`GET /v1/chats/:id`, `GET /v1/chats/:id/turns/:n`; ADR-0020)
+API field: `state` (`GET /v1/chats/:id`, `GET /v1/chats/:id/turns/:n`; ADR-0020; `to_check` and `stopped` ADR-0024, in chats that work with a model)
 
 | Shown as | Code | Meaning |
 | --- | --- | --- |
@@ -705,6 +751,8 @@ API field: `state` (`GET /v1/chats/:id`, `GET /v1/chats/:id/turns/:n`; ADR-0020)
 | Answered | `answered` | The AI answered. Every statement kept points to a checked source; nothing was confirmed. |
 | Answered without AI | `answered_without_ai` | POII answered by itself with what it found, labelled, at no cost. Nothing was sent to AI. |
 | No answer | `failed` | There is no answer, for the reason shown. Send again to try once more. |
+| Waiting for you to check | `to_check` | The model asked to read more. Under Ask every time POII shows what it asked for and sends nothing until you choose. |
+| Stopped at a limit | `stopped` | The question reached a limit before the model answered, for the reason shown. Nothing more was sent; what it read stays in the chat. |
 
 ### Ask POII: how far an answer covers it
 
@@ -734,6 +782,114 @@ API field: `leftOut` (`POST /v1/chats/:id/turns/:n/preview`; ADR-0020 §3)
 | Shown as | Code | Meaning |
 | --- | --- | --- |
 | No longer available to this chat | `left_out` | It is marked never send to AI now, so POII no longer sends it, or the answers that used it, in this chat. |
+
+### Ask POII: how a chat works
+
+API field: `mode` of a chat (ADR-0024 §1). Chosen when the chat starts and never changed (`409 chat_mode_fixed`); chats from before are `records`.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| From my records | `records` | Answers come from your confirmed records first, each statement citing a checked source. |
+| Work with a model | `model` | The model asks POII to read files and earlier chats inside what you allowed, and may answer in its own words, labelled. Every read is listed. |
+
+### Ask POII: files the model may read
+
+API field: `scope.files.kind` of a chat that works with a model (`PUT /v1/chats/:id/scope`; ADR-0024 §3). Files attached in the chat are always included; never-send is never read.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Only what I attach or name | `named` | The model may read only the files you attach to a message or name, up to 20. |
+| This folder | `folder` | The model may read every file in one folder, as it is at each read: files added later are included. |
+| This project | `project` | The model may read every file in one project, as it is at each read: files added later are included. |
+| Everything except never-send | `workspace` | The model may list and read every file in the workspace, except what is marked never send to AI. |
+
+### Ask POII: earlier chats the model may read
+
+API field: `scope.chats.kind` of a chat that works with a model (ADR-0024 §7). Only your own chats, and never by search.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| No earlier chats | `none` | The model cannot read any earlier chat. |
+| The chats I name | `named` | The model may read the earlier chats of yours that you name, up to 10. |
+| All my chats | `mine` | The model may read any chat you started, except one that holds material marked never send to AI. |
+
+### Ask POII: what a statement rests on
+
+API field: `basis` of a statement in an answer that worked with a model (ADR-0024 §9), shown on the statement itself.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| From your records | `records` | The statement cites what the model read, and POII checked each quote against the text. |
+| From the model, not from your records | `model` | The model’s own reasoning or knowledge. No source backs it; read it as a suggestion. |
+
+### Ask POII: what a citation points to
+
+API field: `label` of a citation (ADR-0024 §7), strongest first. The first four are those of "Ask POII: what an answer drew on"; an earlier chat is never a record.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Confirmed | `confirmed` | A person with authority confirmed it. The confirmation is recorded with name and time. |
+| Replaced | `replaced` | Confirmed once, then replaced by a confirmed record. Kept for history; no longer current. |
+| Awaiting review | `candidate` | Saved, but nobody with authority has confirmed it yet. Agents and exports treat it as unconfirmed. |
+| From a source, not a record | `source` | A passage of a source that no record states. Nobody has confirmed it. |
+| From an earlier answer, not a record | `earlier_answer` | Something a model said in an earlier chat. It is an answer, not a record; cite a record or a source for anything that matters. |
+| You wrote this in an earlier chat | `earlier_message` | Your own words in an earlier chat. Nobody has confirmed them. |
+
+### Ask POII: what the model read
+
+API field: `kind` of a read (ADR-0024 §2 and §6). Every read is listed under What was sent, sent or not.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Attached by you | `attachment` | A file you attached to your message, sent with it from its beginning. |
+| Listed files | `list` | The model asked what it may read here: titles, lengths and dates of files in scope, never their text. |
+| Read a file | `read_file` | The model asked to read a file in scope, from a place it named. |
+| Searched | `search` | The model searched inside what you allowed, with POII’s own search. Never-send material is left out. |
+| Read an earlier chat | `read_chat` | The model asked to read an earlier chat of yours that you allowed, each part labelled by who said it. |
+
+### Ask POII: how much of a read was sent
+
+API field: `outcome` of a read (ADR-0024 §2)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Sent whole | `whole` | All of it was sent. |
+| Sent in part | `part` | Part of it was sent; POII says which characters. The model can ask for the rest. |
+| Not sent | `refused` | Nothing of it was sent, for the reason shown. |
+
+### Ask POII: why a read was not sent
+
+API field: `reason` of a read (ADR-0024 §2). The model gets one line for the first three alike, so it cannot learn that a never-send file exists; you see which it was.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Not sent: outside what you allowed | `out_of_scope` | The model asked for something outside this chat’s scope, or by a key POII never gave it. |
+| Not sent: marked never send to AI | `never_send` | It is marked never send to AI, so POII did not send it or say that it exists. |
+| Not sent: no longer there | `gone` | It was deleted, or you may no longer read it. |
+| Not sent: POII has no text for it | `no_text` | POII kept this file but could not read its text, so the model cannot read it either. |
+| Not sent: this turn’s limit | `limit` | The question had reached its limit of reads, characters or money, so the model was told to answer from what it had. |
+| Not sent: you chose not to send it | `person_refused` | Under Ask every time you chose Answer without them. |
+| Not sent: the request was not understood | `not_understood` | The model asked in a way POII does not take, so nothing was read. |
+
+### Ask POII: how a step ended
+
+API field: `endedAs` of a round of a chat turn (ADR-0024 §4 and §11). A step is one call to the model; a question takes at most five.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Asked to read | `reads` | The model asked to read more before it answers; POII served what it allows in the next step. |
+| Answered | `answer` | The model answered in this step. |
+| Stopped at the limit | `limit` | The model still asked to read in the last step POII allows, or the next step would have passed the money limit. |
+| Failed | `failed` | The call did not succeed, or POII could not use what came back. Nothing more was sent. |
+
+### Ask POII: why a question stopped
+
+API field: `failureCode` of a turn in state `stopped` (ADR-0024 §4)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Did not finish in its steps | `work_round_limit` | The model still asked to read after the last step POII allows for one question. Nothing more was sent; Go on asks it to continue. |
+| Reached its limit in money | `work_turn_limit` | The next step would have passed this question’s limit in money. Nothing more was sent; the cost so far is shown. |
 
 ### AI for approvers
 
@@ -780,6 +936,96 @@ API field: `registeredBy` (`GET /v1/connector/clients`; ADR-0015 §13)
 | Registered here | `owner` | The owner registered it in POII, on the Assistants page. |
 | Registered itself | `open_registration` | It registered itself while open registration was switched on (POII_CONNECTOR_OPEN_REGISTRATION). |
 
+### Saved chats: from which tool
+
+API field: `tool` (`GET /v1/captures/connections`, `GET /v1/captures/chats`; ADR-0026 §1). Shown on Assistants (`/settings/connector`).
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Claude Code | `claude_code` | Claude Code on your own computer, saving through POII’s hook. |
+| Claude | `claude` | Claude on the web, the desktop app or a phone, saving through the connector when you ask it to. |
+| ChatGPT | `chatgpt` | ChatGPT on the web, saving through the connector when you ask it to. |
+
+### Saved chats: how a tool saves
+
+API field: `way` (`GET /v1/captures/connections`; ADR-0026 §1)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Saved by POII’s hook | `hook` | A small program POII ships runs on your computer after each message and sends it to POII. |
+| Saved through the connector | `connector` | The assistant calls POII’s save tool through the connector, when you ask it to save the chat. |
+
+### Saved chats: how faithful the words are
+
+API field: `fidelity` (`GET /v1/captures/connections`, `GET /v1/captures/chats`; ADR-0026 §1). Also said in the first lines of every saved chat.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Saved word for word | `exact` | The words exactly as they were typed and answered, less any line that looked like a secret, which is withheld and marked. |
+| Retold by the assistant | `retold` | The assistant wrote its own copy of the chat into POII. POII cannot check these words against what was said. |
+
+### Saved chats: connections
+
+API field: `state` (`GET /v1/captures/connections`; ADR-0026 §5)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Waiting for the first message | `waiting` | Connected; nothing has arrived from the tool yet. |
+| Saving | `saving` | Chats from this tool are saved as they happen. |
+| Stopped | `stopped` | Nothing more is saved from this tool. What was saved stays. |
+
+### Saved chats: where a chat stands
+
+API field: `state` (`GET /v1/captures/chats`, and the reply of `POST /v1/captures/messages`; ADR-0026 §11)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Saving | `saving` | New messages of this chat are saved as they arrive. |
+| Finished | `ended` | The tool said the chat ended. If it goes on, its new messages are saved here again. |
+| Saving stopped | `stopped` | Saving was stopped for the tool this chat came from. What was saved stays. |
+| Stopped at POII’s limit | `limit` | The chat reached the most POII saves for one chat. Later messages are counted, not saved. |
+| Deleted in POII | `deleted` | Someone deleted this chat in POII. Its new messages are not saved; it is never brought back. |
+
+### Saved chats: messages not saved
+
+API field: `reason` (`refused` in the reply of `POST /v1/captures/messages`) and `notSaved` (`GET /v1/captures/chats`; ADR-0026 §8, §9)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Not saved: changed after it was saved | `changed` | The tool sent this message again with other words. The first words stay. |
+| Not saved: larger than POII’s limit | `too_large` | The message is longer than POII saves for one message. A note with its size stands in its place; nothing is cut silently. |
+| Not saved: the chat was deleted | `deleted` | Someone deleted the chat in POII, so its new messages are dropped and counted. |
+| Not saved: an answer without its prompt | `alone` | POII keeps an answer only when it follows a prompt that was typed, and this one’s prompt never arrived. |
+| Not saved: the chat reached POII’s limit | `limit` | The chat already holds the most POII saves for one chat, so this message is counted, not saved. |
+
+### Saved chats: why kept away from AI
+
+API field: `neverSendReason` (`GET /v1/captures/chats`; ADR-0026 §6). Whether a chat is kept away from AI is its source’s own setting; this says why saving set it.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Kept away from AI by its connection | `connection` | The tool was connected with "Keep chats from this tool away from AI". |
+| Kept away from AI at the tool’s request | `tool` | The tool asked POII to keep this chat away from AI. A tool can only ask for more care, never less. |
+| Contains a never-send passage | `passage` | A message in this chat contains a passage from a source marked never send to AI, so the whole chat is kept away from AI. |
+
+### Saved chats: what a tool sends
+
+API field: `saves` (`GET /v1/captures/chats`, and the capture request; ADR-0026 §3: the hook's `capture` setting)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Prompts | `prompts` | The prompts the person sent are saved. |
+| Answers | `answers` | The assistant’s final answers are saved. |
+
+### Saved chats: new chats and AI
+
+API field: `aiAllowed` of a connection (`GET /v1/captures/connections`; ADR-0026 §6). Chosen when a tool is connected on the Assistants page, with nothing preselected; afterwards it can only be tightened there. Each chat keeps the setting it was saved with.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Keep chats from this tool away from AI | `false` | Each new chat saved from this tool is marked never send to AI. Only a person with authority can allow one later, in POII. |
+| Chats from this tool may be sent to AI | `true` | New chats saved from this tool may be sent to AI, like any source that allows it. The tool, or a copied never-send passage, can still keep one away from AI. |
+
 ### AI organising: why a suggestion was left out
 
 API field: `dropped` (the reply of an organising request; ADR-0021 §6). Nothing of an item left out was stored.
@@ -823,3 +1069,73 @@ API field: `stop` (the `result` of an `ai.organise_run` job, `GET /v1/jobs/:id`;
 | Cancelled | `cancelled` | A person cancelled the run. Its approval ended with it, and nothing more was sent. |
 | Stopped: approval does not cover it | `out_of_scope` | The approval no longer covers the run, for example because the model or the prices changed. Approve again to go on. |
 | Stopped: AI not available | `unavailable` | AI, the provider or the tier could no longer be used, or the person who started the run may no longer use AI. Nothing more was sent. |
+
+### Files: how much was read
+
+API field: `reading.state` (`RevisionMeta.reading`, ADR-0025 §1)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Read | `read` | POII read the text of the whole file. The layout, pictures and formatting are in the original, which is kept unchanged. |
+| Read in part | `read_in_part` | Some pages, sheets or slides hold no text (they may be pictures or blank). POII kept them but did not read them: nothing on them can be found by search or quoted. |
+| Not read | `not_read` | POII kept the file unchanged but has no text from it, so it can be found by browsing but not by its words, and cannot be quoted. Download the original to read it. |
+
+### Files: why one was not read
+
+API field: `reading.reason` (only with `not_read`; ADR-0025 §1)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Not read: no text in it | `no_text` | The file is made of pictures of pages, such as a scan. POII does not read text from pictures yet. |
+| Not read: password-protected or old format | `locked` | The file needs a password, or is in an old Office format (.doc, .xls, .ppt). POII opens neither; a copy without a password, or saved as .docx, .xlsx or .pptx, can be read. |
+| Not read: damaged | `damaged` | POII could not read the file: it is damaged, or not the kind of file its name says. |
+| Not read: too large to read | `too_large` | The file passed one of the limits on reading a file: its size, its pages, sheets or slides, or the length of its text. |
+| Kept, not read | `type_not_read` | POII keeps this kind of file but does not read it yet. |
+| Not read: reading was stopped | `stopped` | Reading took too long or too much memory, so POII stopped. The file is kept unchanged. |
+
+### Files: their parts
+
+API field: `kind` of `parts` (`GET /v1/sources/:id/reading`; ADR-0025 §3, §4)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Page | `page` | A page of a PDF, numbered as the file numbers it. |
+| Sheet | `sheet` | A sheet of a workbook, by its name. A hidden sheet is read like any other and says it is hidden. |
+| Slide | `slide` | A slide of a presentation, numbered as the file numbers it. |
+| Slide notes | `notes` | The speaker notes of a slide. |
+| Heading | `heading` | A heading of a document. The paragraphs under it are found by it. |
+
+### Files: a part with no text
+
+API field: `state` of `parts` (ADR-0025 §3)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Read | `read` | POII read the text of this page, sheet or slide. |
+| No text | `no_text` | This page, sheet or slide holds no text (it may be a picture or blank). POII kept it but did not read it. |
+
+### Files: what was not read
+
+API field: `reading.leftOut` (a count per code; ADR-0025 §1, §8)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Pictures | `pictures` | Text inside pictures is not read. |
+| Charts | `charts` | Text inside charts is not read. |
+| Files inside it | `embedded_files` | Files kept inside this file are never opened. |
+| Macros | `macros` | The file holds macros. POII never runs them. |
+| Headers and footers | `headers_footers` | The text of headers and footers is not read. |
+| Tracked deletions | `tracked_deletions` | Text marked as deleted with tracked changes is not read. |
+| Form fields | `form_fields` | What is typed into a form field is not read. |
+| Content linked from outside it | `linked_content` | Pictures, templates or files the file links to are never fetched. |
+
+### Files: where a passage is
+
+API field: `place.kind` (`Locator.place`; ADR-0025 §3)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Page | `page` | A passage of a PDF is found by its page: "page 4", "pages 4 to 5". |
+| Sheet and cells | `sheet` | A passage of a workbook is found by its sheet and cells: "sheet Prices, B2:D9". |
+| Slide | `slide` | A passage of a presentation is found by its slide: "slide 7", or "slide 7, notes" for its speaker notes. |
+| Paragraph | `paragraph` | A passage of a Word document is found by its paragraph and the heading above it: "paragraph 12, under 'Pricing'". |

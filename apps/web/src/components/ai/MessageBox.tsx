@@ -1,7 +1,7 @@
 // The message box (ADR-0023 §3, the New look's composer), built once for Home, a new chat (/ask) and a chat: one 26 px
 // box with the question field and one row of controls under it: "Look in" (where the page offers it), a quiet button
 // that shows the model chosen and opens "How POII answers" and the model, and a round Send. Under the box, one quiet
-// line says what the chosen way does; on Home and /ask a row of chips follows ("Find only, no AI" and the starters).
+// line says the way chosen in a few words (its whole meaning is in "How POII answers", behind the button); on Home and /ask a row of chips follows ("Find only, no AI" and the starters).
 //
 // Every field is a plain field of the form around it, so the box works without JavaScript: the model and the ways are
 // radio buttons in a native popover, which a button opens without script (popovertarget). What the button and the
@@ -10,12 +10,12 @@
 // server the form was sent with JavaScript, so "Ask every time" opens its check as a short sheet over the chat
 // (AskCheckField).
 //
-// Where the page docks the box on a phone (Home, a chat), `dock` names the page, and the stylesheet draws the box
+// Where the page docks the box on a phone (Home, /ask, a chat), `dock` names the page, and the stylesheet draws the box
 // compact there: the line under it is not drawn, the chips scroll sideways above it, and Send stays in view.
 import type { ReactNode } from 'react';
 import { SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
-import { howChoice, type AskHow, type ModelChoice } from '@/lib/ai-ask';
+import { howChoice, howLine, type AskHow, type ModelChoice } from '@/lib/ai-ask';
 import { AskCheckField } from './AskCheckField';
 import { AskMessageField } from './AskMessageField';
 import m from './MessageBox.module.css';
@@ -44,7 +44,7 @@ type Props = {
   chips?: ReactNode;
   /** Send is the quiet one where bringing something in is the page's main action. */
   sendQuiet?: boolean;
-  dock?: 'home' | 'chat';
+  dock?: 'home' | 'ask' | 'chat';
 };
 
 /** The words "Find only, no AI" (one label for the code `without_ai`). */
@@ -101,6 +101,7 @@ export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, look
         </fieldset>
       ) : null}
       {menu}
+      <p className="hint">A question holds at most {maxLength.toLocaleString('en-US')} characters.</p>
     </>
   );
   return (
@@ -156,15 +157,9 @@ export function MessageBox({ fieldId, maxLength, placeholder, defaultValue, look
         </div>
       )}
       <p className={m.line} id={lineId} data-part="line" data-testid="ask-line">
-        {ways.map(how => {
-          const words = howChoice(how, consentMode);
-          return (
-            <span key={how} className={m.lineNow} data-how={how}>
-              {words.label}: {words.meaning}{' '}
-            </span>
-          );
-        })}
-        At most {maxLength.toLocaleString('en-US')} characters.
+        {ways.map(how => (
+          <span key={how} className={m.lineNow} data-how={how}>{howLine(how, consentMode)}</span>
+        ))}
         {/* Only where the field's script runs: without it Enter starts a new line, and Send sends. */}
         <span className={m.lineEnter} data-testid="ask-line-enter">
           {' '}Enter sends; Shift+Enter starts a new line.

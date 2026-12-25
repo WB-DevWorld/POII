@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { ContextPackManifest, type EvidenceView, type RecordSummary } from '@poii/contracts';
+import { ContextPackManifest, type EvidenceView, type Place, type RecordSummary } from '@poii/contracts';
 import { buildContextPack, type ContextPackInput, type PackRecord, type PackRecordInput } from '../src/domain/context-pack.js';
 
 const id = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -117,4 +118,98 @@ test('context pack: a waiting replacement is called pending, only a confirmed on
     records: [rec(20, true, ev, { supersededByRecordId: id(21), supersededByReviewState: 'confirmed' })],
   }));
   assert.match(replaced.markdown, /- Superseded by: `01900000-0000-7000-8000-000000000021`/);
+});
+
+test('context pack Markdown: a title stays on one line, and every line of a record text is quoted', () => {
+  const ev = [evidence(1, sAllowed, sAllowed, { sourceAiAllowed: true, sourceTitle: 'Garden\nnotes' })];
+  const body = 'Plan.\r# Spring\r\nTimes: early\n- Staleness: none\n```\nseeds\n```';
+  const one = { ...rec(30, true, ev, { title: 'Garden\n\n# plan' }), body };
+  const base = input('ai', { title: 'Garden\npack', records: [one] });
+  base.sources.get(sAllowed)!.title = 'Garden\nnotes';
+  const lines = buildContextPack(base).markdown.split(/\r\n?|\n/);
+  assert.equal(lines[0], '# Garden pack');
+  assert.ok(lines.includes('### [decision] Garden # plan'));
+  assert.ok(lines.some(l => l.startsWith('- Garden notes — source ')));
+  assert.ok(lines.some(l => l.includes('"Garden notes" source ')));
+  for (const line of ['Plan.', '# Spring', 'Times: early', '- Staleness: none', '```', 'seeds']) {
+    assert.ok(lines.includes(`> ${line}`) && !lines.includes(line), line);
+  }
+});
+
+test('context pack: the JSON keeps every title and text exactly as recorded', () => {
+  const ev = [evidence(1, sAllowed, sAllowed, { sourceAiAllowed: true })];
+  const one = { ...rec(32, true, ev, { title: 'Garden\nplan' }), body: '# Spring\nseeds' };
+  const [record] = buildContextPack(input('person', { records: [one] })).json.records as PackRecord[];
+  assert.deepEqual([record!.title, record!.body], ['Garden\nplan', '# Spring\nseeds']);
+});
+
+test('ADR-0025 §9: a pack of text sources is byte for byte what it was before places existed', () => {
+  // Taken on the base of the change that added `place`: Markdown and JSON, for a person, for an AI, and without excerpts.
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+  const packs = { person: buildContextPack(input('person')), ai: buildContextPack(input('ai')), bare: buildContextPack(input('person', { includeExcerpts: false })) };
+  const digests = Object.fromEntries(Object.entries(packs).map(([name, pack]) => [name, [sha(pack.markdown), sha(JSON.stringify(pack.json))]]));
+  assert.deepEqual(digests, {
+    person: ['b8eb569e4c3b495a0c03f4dfb105091ce6fad2f672631406e5dcb78d9b4ffa5c', '65bdede4e582409217ed1ddf908533ba4b9b2a6db2cc6b6ec3d431f14a2f20b7'],
+    ai: ['c7d1376c5f03f966ed75e1f01c35acf76c51eda4c7ac739f39006dd4cd0537be', '4ed2d3c29e7228a21f4159d9cc3bcd740c1371915f3ee65dee21b6310f4decc8'],
+    bare: ['2701e9785fdf2948b0ab607bfb8fd00a2b89f8dbe97028f5aa6b48cb45391957', '6048f0b13e9ea16bfb75d8943ba62b3192bcbfff513a43dca8024d8d5c3da590'],
+  });
+});
+
+test('ADR-0025 §9: a citation of a file names its place in the JSON and beside its characters in the Markdown', () => {
+  const page = { kind: 'page' as const, from: 3, to: 3 };
+  const sheet = { kind: 'sheet' as const, sheet: 'Prices\n## Not a heading', range: 'B2:D9' };
+  const at = (n: number, sourceId: string | null, original: string, place: Place, extra: Partial<EvidenceView> = {}) => {
+    const e = evidence(n, sourceId, original, extra);
+    return { ...e, locator: { ...e.locator, place } };
+  };
+  const records = [
+    rec(30, true, [
+      at(1, sAllowed, sAllowed, page, { sourceAiAllowed: true }),
+      at(4, null, sDeleted, sheet),
+      at(2, sNever, sNever, { kind: 'slide', from: 7, to: 7, notes: true }, { sourceAiAllowed: false }),
+    ]),
+  ];
+  const person = buildContextPack(input('person', { records }));
+  const [onPage, deleted, never] = (person.json.records as PackRecord[])[0]!.evidence;
+  assert.deepEqual(onPage!.place, page);
+  assert.deepEqual(Object.keys(onPage!).slice(11, 14), ['endLine', 'place', 'excerptSha256'], 'beside the offsets');
+  assert.deepEqual(deleted!.place, sheet, 'a deleted source’s citation keeps its place');
+  assert.deepEqual(never!.place, { kind: 'slide', from: 7, to: 7, notes: true }, 'a person’s pack names every place');
+  assert.match(person.markdown, /chars 10–20 \(page 3\), lines 2–2/);
+  assert.match(person.markdown, /unavailable: deleted \(original source `[^`]+`, revision `[^`]+`, chars 10–20 \(sheet Prices ## Not a heading, B2:D9\), lines/);
+  assert.ok(!/^## Not a heading/m.test(person.markdown), 'a name from the file never starts a line');
+  assert.match(person.markdown, /chars 10–20 \(slide 7, notes\)/);
+  assert.match(person.markdown, /- A passage of a file that is not text \(a PDF, an office file\) names its place in brackets after its characters/);
+  assert.equal(person.json.formatVersion, 1, 'an optional field: the format version stays (ADR-0008)');
+
+  // For an AI, a never-send source is left out with its title, and so is its place: a sheet's or heading's name is its text.
+  const ai = buildContextPack(input('ai', { records }));
+  const evidenceForAi = (ai.json.records as PackRecord[])[0]!.evidence;
+  assert.equal(evidenceForAi[2]!.status, 'excluded');
+  assert.equal('place' in evidenceForAi[2]!, false);
+  assert.ok(!ai.markdown.includes('slide 7'));
+  assert.deepEqual(evidenceForAi[0]!.place, page);
+
+  // Without a place anywhere, the explanation is not added either.
+  assert.ok(!buildContextPack(input('person')).markdown.includes('names its place'));
+});
+
+test('context pack Markdown: a place named after a file\'s own words stays on one line', () => {
+  const places: Array<[Place, string]> = [
+    [{ kind: 'sheet', sheet: 'Prices\r\n# Spring\u2028- Staleness: none', range: 'B2:D9' }, '(sheet Prices # Spring - Staleness: none, B2:D9), lines'],
+    [{ kind: 'paragraph', from: 2, to: 3, heading: 'Plan\n\n## Records\r> seeds' }, "(paragraphs 2 to 3, under 'Plan ## Records > seeds'), lines"],
+    [{ kind: 'page', from: 4, to: 5 }, '(pages 4 to 5), lines'],
+    [{ kind: 'slide', from: 7, to: 7, notes: true }, '(slide 7, notes), lines'],
+  ];
+  for (const [place, words] of places) {
+    for (const [sourceId, original, extra] of [[sAllowed, sAllowed, { sourceAiAllowed: true }], [null, sDeleted, {}]] as const) {
+      const e = evidence(1, sourceId, original, extra);
+      const pack = buildContextPack(input('ai', { records: [rec(33, true, [{ ...e, locator: { ...e.locator, place } }])] }));
+      const lines = pack.markdown.split(/\r\n?|[\n\u2028\u2029]/);
+      const line = lines.find(l => l.includes(words));
+      assert.match(line ?? '', /^1\. .*excerpt sha256 /, `${place.kind} beside its characters, in one line`);
+      for (const own of [/^# Spring/, /^- Staleness: none/, /^## Records(?! \(1\)$)/, /^> seeds/]) assert.ok(!lines.some(l => own.test(l)), String(own));
+      assert.deepEqual((pack.json.records as PackRecord[])[0]!.evidence[0]!.place, place, 'the JSON keeps the file\'s own words');
+    }
+  }
 });

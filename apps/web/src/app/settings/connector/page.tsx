@@ -7,11 +7,13 @@ import r from '@/components/SettingsRows.module.css';
 import f from '../family.module.css';
 import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { apiTry } from '@/lib/api';
+import { captureView } from '@/lib/connector-capture';
 import { activeConnections, listState, orderClients, orderGrants } from '@/lib/connector-clients';
 import { formatDay, formatTime } from '@/lib/format';
 import { codeTitle, connectorGrantStateTerms, connectorRegisteredByTerms, connectorScopeTerms, labelOf } from '@/lib/labels';
 import { linkOrigin } from '@/lib/link-origin';
 import { disableClientAction, revokeConnectionAction } from './actions';
+import { CaptureSection, readCapture } from './CaptureSection';
 import { RegisterForm } from './RegisterForm';
 
 // Assistants: the connector's clients and connections (ADR-0015 §13), laid out as the New look's connections drawing
@@ -22,8 +24,8 @@ import { RegisterForm } from './RegisterForm';
 // (app/connector/authorize) when it connects. Here the owner also disables an assistant (every connection it has
 // stops) or revokes one connection. The API decides who may (`manage_connectors`, the owner) and answers 404 on all of
 // it while the connector is off: the page then says so instead, and someone without the capability gets a plain
-// sentence, not an error. Only what the API offers is shown: the drawing's hook row (Claude Code) and what each
-// assistant saved have no API yet, so they are left out.
+// sentence, not an error. Under it, CaptureSection (ADR-0026 §5) shows
+// the tools that save their chats here, the hook (Claude Code) among them, and what each saved.
 
 export const metadata: Metadata = { title: 'Assistants' };
 export const dynamic = 'force-dynamic';
@@ -31,10 +33,12 @@ export const dynamic = 'force-dynamic';
 /** Where the owner's checklist to switch the connector on lives (the repository is public). */
 const RUNBOOK = 'docs/runbooks/staging-deploy.md';
 
-export default async function AssistantsPage() {
-  const [clients, grants] = await Promise.all([
+export default async function AssistantsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const view = captureView(await searchParams);
+  const [clients, grants, capture] = await Promise.all([
     apiTry<ConnectorClientView[]>('/v1/connector/clients'),
     apiTry<ConnectorGrantView[]>('/v1/connector/grants'),
+    readCapture(view),
   ]);
   const refused = !clients.ok ? listState(clients.problem) : !grants.ok ? listState(grants.problem) : null;
 
@@ -56,6 +60,7 @@ export default async function AssistantsPage() {
             <dd>{RUNBOOK}, “The connector”</dd>
           </dl>
         </details>
+        <CaptureSection connector={null} view={view} data={capture} />
       </section>
     );
   }
@@ -228,6 +233,8 @@ export default async function AssistantsPage() {
           </ul>
         )}
       </div>
+
+      <CaptureSection connector={{ grants: grants.ok ? grants.data : null }} view={view} data={capture} />
     </section>
   );
 }

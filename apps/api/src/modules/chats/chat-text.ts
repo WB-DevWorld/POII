@@ -69,6 +69,11 @@ export interface ChatHeader {
   /** `workspace`, or `source` with that source's id (never its title: see chatHeader). */
   scope: { kind: 'workspace' } | { kind: 'source'; sourceId: string };
   startedAt: Date;
+  /**
+   * ADR-0024: `model` for a chat of "Work with a model", whose scope has versions and so is not in the header (which never
+   * changes). Left out for "From my records", whose header stays as it was.
+   */
+  mode?: 'model';
 }
 
 /**
@@ -78,9 +83,21 @@ export interface ChatHeader {
  * AI must not stay in it before never-send reaches chats (ADR-0020 §12 step 4).
  */
 export function chatHeader(header: ChatHeader): string {
+  if (header.mode === 'model') {
+    const started = header.startedAt.toISOString().slice(0, 10);
+    return `# ${oneLine(header.title) || 'Ask POII chat'}\n\nAsk POII chat, Work with a model. Chat id: ${header.chatId}. Started ${started}.\n`;
+  }
   const scope = header.scope.kind === 'workspace' ? 'whole workspace' : `one source (${header.scope.sourceId})`;
   const started = header.startedAt.toISOString().slice(0, 10);
   return `# ${oneLine(header.title) || 'Ask POII chat'}\n\nAsk POII chat. Chat id: ${header.chatId}. Scope: ${scope}. Started ${started}.\n`;
+}
+
+/**
+ * ADR-0024 §10: the block that keeps "Your own instructions" in the chat's text, the first time and at every change,
+ * attributed to the person who wrote them; cleared ones say so.
+ */
+export function instructionsBlockText(text: string): string {
+  return text ? `Own instructions: ${text}` : 'Own instructions: none from now on.';
 }
 
 export interface ChatBlock {

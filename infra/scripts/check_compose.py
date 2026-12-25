@@ -218,6 +218,18 @@ def main(argv):
         for key in (services[name].get('environment') or {}):
             check(not str(key).startswith('POII_ACCESSLOBBY_'), f'{name} must not receive {key}')
 
+    # Saving chats from connected tools (ADR-0026, docs/runbooks/staging-deploy.md): off until an environment switches it
+    # on, its limits the API's own unless set, and only the API receives its settings.
+    if check('POII_CAPTURE_ENABLED' in api_env, 'api must receive POII_CAPTURE_ENABLED'):
+        check(str(api_env.get('POII_CAPTURE_ENABLED')).lower() == 'false',
+              'POII_CAPTURE_ENABLED must default to false: saving chats stays off until an environment switches it on')
+    for key in ('POII_CAPTURE_MAX_MESSAGE_CHARS', 'POII_CAPTURE_MAX_CHAT_CHARS', 'POII_CAPTURE_RATE_LIMIT_PER_MINUTE'):
+        if check(key in api_env, f'api must receive {key} (empty by default)'):
+            check(str(api_env.get(key) or '') == '', f'{key} must have no default: the API holds it')
+    for name in ('db', 'storage-init', 'migrate', 'web'):
+        for key in (services[name].get('environment') or {}):
+            check(not str(key).startswith('POII_CAPTURE_'), f'{name} must not receive {key}')
+
     # Cloudflare proxy (docs/runbooks/cloudflare.md): the client-address header is off by default, and the only labels
     # in source Compose are the slots that attach the origin-pull TLS option, one router each, inert by default.
     check(str(services['api']['environment'].get('POII_CLIENT_IP_HEADER', '')) == '',

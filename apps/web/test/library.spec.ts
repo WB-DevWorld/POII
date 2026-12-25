@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { makePdf } from '../../../packages/contracts/test/files/pdf-fixtures';
 import { makeZip } from './zip-writer';
 import { expect, test } from './security-guard';
 
@@ -96,10 +97,54 @@ test('an export is uploaded, read, chosen item by item, imported as never-send a
   await page.getByTestId('start-review').click();
   await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?review=/);
   await expect(page.getByTestId('review-bar')).toContainText('0 of 2 done');
-  await expect(page.getByTestId('reader-summary')).toContainText('Never sent to AI');
+  await expect(page.getByTestId('reader-never-send')).toHaveText('Never sent to AI');
   await page.getByTestId('review-bar').getByRole('button', { name: 'Done with this one, next conversation' }).click();
   await expect(page.getByTestId('review-bar')).toContainText('1 of 2 done');
   await page.getByTestId('review-bar').getByRole('button', { name: 'Done reviewing' }).click();
   await expect(page).toHaveURL(/reviewed=all/);
   await expect(page.getByText('You reviewed every imported item of this upload.')).toBeVisible();
+});
+
+// ADR-0025 §9: the upload field suggests the kinds the library reads, and the page names them and its limit. Both are
+// in the page's HTML, so this holds without JavaScript.
+test.describe('the upload field, without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the upload field suggests exports, PDF, Word, Excel, PowerPoint and text files, and the page names them', async ({ page }) => {
+    await page.goto('/imports/library/new');
+    const accept = ((await page.getByLabel('Choose the export, or the files').getAttribute('accept')) ?? '').split(',');
+    for (const kind of ['.zip', '.json', '.md', '.txt', '.csv', '.pdf', '.docx', '.xlsx', '.pptx', 'application/pdf']) expect(accept, kind).toContain(kind);
+    for (const kind of ['.doc', '.xls', '.ppt', '.png', 'image/*']) expect(accept, kind).not.toContain(kind);
+    await expect(page.getByTestId('page-purpose')).toContainText('PDF, Word, Excel, PowerPoint');
+    await expect(page.getByTestId('library-kinds')).toContainText('up to 200 MB; a larger one is listed as not read');
+    // The kinds in full are one line that opens, a native disclosure.
+    await page.getByText('Which files', { exact: true }).click();
+    const notRead = page.getByTestId('library-not-read');
+    await expect(notRead).toContainText('are listed as not read and are not imported');
+    await expect(notRead.getByRole('link', { name: 'Add a source' })).toHaveAttribute('href', '/sources/new');
+  });
+});
+
+// ADR-0025 §4, §9: a PDF read before it is imported is shown as its Reader shows it, page by page from its map: a "# "
+// line is text, and lines like a conversation's headers do not make it a conversation.
+test('a PDF is read before importing as its Reader shows it, page by page, its "# " lines as text', async ({ page }) => {
+  test.setTimeout(120_000);
+  const lines = [
+    `# Not a heading ${runId}`, 'The first invented page of a report.', '### Message 1 · user · Someone · time unknown', '### Message 2 · assistant · Else · time unknown',
+  ];
+  await page.goto('/imports/library/new');
+  await page.getByLabel('Choose the export, or the files').setInputFiles({
+    name: `markup-${runId}.pdf`, mimeType: 'application/pdf', buffer: makePdf({ pages: lines.map(line => ({ lines: [line] })) }),
+  });
+  await page.getByTestId('upload-start').click();
+  await expect(page).toHaveURL(/\/imports\/library\/[0-9a-f-]{36}$/, { timeout: 60_000 });
+  await expect(page.getByTestId('batch-summary')).toContainText(/(^|\D)1 document(?!s)/, { timeout: 60_000 });
+
+  await page.getByTestId('item').first().getByRole('link').first().click();
+  const text = page.getByTestId('item-preview');
+  await expect(text).toHaveAttribute('data-kind', 'document');
+  await expect(text.getByTestId('file-part-heading')).toHaveText(lines.map((_, i) => `Page ${i + 1} of ${lines.length}`));
+  for (const line of lines) await expect(text, `"${line}" is shown whole`).toContainText(line);
+  await expect(text.getByRole('heading', { name: /Not a heading/ })).toHaveCount(0);
+  await expect(text.getByTestId('preview-message')).toHaveCount(0);
 });

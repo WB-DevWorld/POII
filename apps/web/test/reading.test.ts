@@ -4,7 +4,7 @@ import type { ReadingBlock } from '@poii/contracts';
 import { markdownSpans } from '../src/lib/markdown';
 import {
   PAGE_COSTS, PAGE_WEIGHT, blockHasMark, coveringMark, filterParam, foldRuns, headingTitle, idParam, markStateOf, matchesFilter, outlineOf, pageOf,
-  pageParam, piecesOf, primaryMark, readingPages, readingReturn, shownText, type ReadingPage,
+  pageParam, piecesOf, primaryMark, readingPages, readingReturn, shownText, type ReadingPage, importPreamble, waitingIn,
 } from '../src/lib/reading';
 
 const mark = (evidenceId: string, startChar: number, endChar: number) => ({ evidenceId, startChar, endChar });
@@ -305,6 +305,20 @@ test('a heading reads in the outline without its Markdown markers', () => {
   assert.equal(headingTitle('### snake_case stays'), 'snake_case stays');
   assert.equal(headingTitle('##   '), 'Untitled part');
   assert.equal(headingTitle(`# ${'word '.repeat(30)}`).length, 80);
+  for (const [raw, title] of [['## Closed ##', 'Closed'], ['# Closed #  ', 'Closed'], ['# C#', 'C#'], ['# a # b', 'a # b'], ['# #', '#'], ['#', 'Untitled part'], [' ##', 'Untitled part']] as const) {
+    assert.equal(headingTitle(raw), title, raw);
+  }
+});
+
+test('a heading made to be slow to read is read at once: the text comes from imported files', () => {
+  const n = 1_000_000;
+  const hostile = [`# a${' '.repeat(n)}x`, `# a${' #'.repeat(n)}x`, `# a ${'#'.repeat(n)}x`, `# a${' '.repeat(n)}${'#'.repeat(n)}`, `# a${'\t \n'.repeat(n / 2)}#x`, `# a${'* `'.repeat(n)}`];
+  const start = performance.now();
+  const titles = hostile.map(headingTitle);
+  // A time that grew with the square of the length would be minutes; a slow machine needs well under a second for each.
+  assert.ok(performance.now() - start < 5_000, `${Math.round(performance.now() - start)} ms`);
+  assert.deepEqual([titles[0], titles[3]], ['a x', 'a']);
+  assert.ok(titles.every(title => title.length <= 80));
 });
 
 test('a document outline lists its headings, the marks in each part, and the page each is on', () => {
@@ -336,4 +350,27 @@ test('a document outline lists its headings, the marks in each part, and the pag
   const twos = readingPages(blocks, text, [], [], 2 * (PAGE_COSTS.block + PAGE_COSTS.line) + 2 * 30);
   assert.deepEqual(twos.map(p => p.parts.length), [2, 2, 2, 2]);
   assert.deepEqual(outlineOf({ kind: 'document', blocks }, text, marks, twos).map(e => e.page), [1, 2, 3]);
+});
+
+test('importPreamble takes the two lines the importer wrote, and nothing else', () => {
+  const line = 'Imported conversation. Provider: ChatGPT. Origin key: chatgpt:1. Messages: 1. Order: as listed in the export.';
+  const text = `Title\n${line}\nhello`;
+  const part = (at: number, type: string, start: number, end: number) =>
+    ({ at, block: { type, start, end, ranges: [[start, end]] } as unknown as ReadingBlock, continued: false, continues: false });
+  const shown = [part(0, 'heading', 0, 5), part(1, 'note', 6, 6 + line.length), part(2, 'message', 7 + line.length, text.length)];
+  const slice = (a: number, b: number) => text.slice(a, b);
+  const view = { source: { kind: 'import' }, format: 'conversation_import' };
+  assert.equal(importPreamble(view, shown, slice), 2);
+  assert.equal(importPreamble({ ...view, source: { kind: 'paste' } }, shown, slice), 0, 'not a source the importer made');
+  assert.equal(importPreamble({ ...view, format: 'plain' }, shown, slice), 0);
+  assert.equal(importPreamble(view, shown, () => 'My own words.'), 0, 'other words before the first message');
+  assert.equal(importPreamble(view, shown.slice(1), slice), 0, 'a later page');
+  assert.equal(importPreamble(view, [shown[0]!, shown[1]!, part(2, 'note', 0, 1)], slice), 0, 'more than the two lines');
+});
+
+test('waitingIn finds each mark in the block its words end in', () => {
+  const marks = [{ evidenceId: 'a', startChar: 2, endChar: 8 }, { evidenceId: 'b', startChar: 4, endChar: 14 }];
+  assert.deepEqual(waitingIn({ ranges: [[0, 5], [6, 10]] }, marks).map(m => m.evidenceId), ['a']);
+  assert.deepEqual(waitingIn({ ranges: [[12, 20]] }, marks).map(m => m.evidenceId), ['b']);
+  assert.deepEqual(waitingIn({ ranges: [] }, marks), []);
 });

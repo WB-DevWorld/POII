@@ -334,6 +334,18 @@ export class OrganiseService {
 
   // ----- filing --------------------------------------------------------------------------------------
 
+  /**
+   * The project sources are filed in, as filing checks it: in this workspace (`404` otherwise) and not archived
+   * (`409 project_archived`). Also asked before a file is brought in from a project's page (FilesService), so the
+   * person hears it at once rather than when the file has been read.
+   */
+  async projectToFileIn(exec: Exec, ctx: RequestContext, id: string): Promise<ProjectRow> {
+    requireCapability(ctx.actor, 'propose');
+    const proj = await this.findProject(exec, ctx, id);
+    if (proj.archivedAt) throw conflict('project_archived', 'This project is archived');
+    return proj;
+  }
+
   private async assertSources(exec: Exec, ctx: RequestContext, ids: string[]) {
     const found = await exec.select({ id: source.id }).from(source).where(and(eq(source.workspaceId, ctx.workspace.id), inArray(source.id, ids)));
     if (found.length !== new Set(ids).size) throw notFound('Source');
@@ -362,8 +374,7 @@ export class OrganiseService {
     const ids = [...new Set(input.sourceIds)];
     await this.assertSources(tx, ctx, ids);
     const target = input.folderId ? await this.findFolder(tx, ctx, input.folderId) : null;
-    const proj = await this.findProject(tx, ctx, target ? target.projectId : input.projectId!);
-    if (proj.archivedAt) throw conflict('project_archived', 'This project is archived');
+    const proj = await this.projectToFileIn(tx, ctx, target ? target.projectId : input.projectId!);
     let filed = 0;
     for (const sourceId of ids) {
       const intoProject = tx.insert(sourceProject).values({

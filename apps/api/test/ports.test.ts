@@ -34,6 +34,10 @@ async function storageContract(storage: StoragePort) {
   const read: number[] = [];
   for await (const chunk of (await storage.openRead('originals/x'))!) read.push(...chunk);
   assert.deepEqual(read, [1, 2, 3]);
+  // A range: those bytes only, the end exclusive.
+  const part: number[] = [];
+  for await (const chunk of (await storage.openRead('originals/x', { start: 1, end: 2 }))!) part.push(...chunk);
+  assert.deepEqual(part, [2]);
   assert.equal(await storage.openRead('originals/missing'), null);
   assert.equal(await storage.exists('originals/missing'), false);
   async function* broken() {

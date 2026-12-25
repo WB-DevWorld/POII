@@ -1,9 +1,10 @@
 import { aiConfig, aiEnabledSetting, type AiSettings } from './ai/settings.js';
 import {
-  accessLobbySettings, authSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, type AccessLobbySettings,
-  type AuthSettings, type ConnectorSettings,
+  accessLobbySettings, authSettings, captureSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, type AccessLobbySettings,
+  type AuthSettings, type CaptureSettings, type ConnectorSettings,
 } from './auth/settings.js';
 import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
+import { readingLimitsFromEnv, type ReadingLimits } from './file-reading/limits.js';
 import { refuseAgePrivateKeys } from './modules/backup/age-stage.js';
 
 // The AI settings (#13) and the identity settings (#14, #17, the connector, the web app's address, the metrics bearer
@@ -15,8 +16,8 @@ export {
   type AiProviderSetting, type AiProviderSettings, type AiSettings, type AiTierSetting,
 } from './ai/settings.js';
 export {
-  ACCESSLOBBY_WEB_PATHS, accessLobbySettings, CONNECTOR_MCP_PATH, connectorSettings, MAX_PASSWORD_LENGTH, MIN_METRICS_TOKEN_LENGTH,
-  MIN_PASSWORD_LENGTH, MIN_SESSION_SECRET_LENGTH, type AccessLobbySettings, type AuthSettings, type ConnectorSettings,
+  ACCESSLOBBY_WEB_PATHS, accessLobbySettings, captureSettings, CONNECTOR_MCP_PATH, connectorSettings, MAX_PASSWORD_LENGTH, MIN_METRICS_TOKEN_LENGTH,
+  MIN_PASSWORD_LENGTH, MIN_SESSION_SECRET_LENGTH, type AccessLobbySettings, type AuthSettings, type CaptureSettings, type ConnectorSettings,
 } from './auth/settings.js';
 
 export interface Settings {
@@ -55,10 +56,18 @@ export interface Settings {
   accesslobbyRefused: string | null;
   /** ADR-0015 §13: the connector (OAuth authorisation server and MCP endpoint). Null unless POII_CONNECTOR_ENABLED=true. */
   connector: ConnectorSettings | null;
+  /** ADR-0026: saving chats from connected tools. Null unless POII_CAPTURE_ENABLED=true (every /v1/captures route is 404). */
+  capture: CaptureSettings | null;
   /** ADR-0017: how often the job runner looks for work. */
   jobs: { pollMs: number };
   /** ADR-0017: resumable uploads. */
   uploads: { maxBytes: number; chunkSize: number; expireHours: number };
+  /**
+   * ADR-0025 §8, files that are not text (each a setting; defaults, owner to confirm). `maxOriginalBytes`: the largest
+   * file kept as a source (POII_FILE_MAX_BYTES, 200 MB; exports for the import library keep the upload limit). `reading`:
+   * the limits on reading one file in the reading child (POII_FILE_READ_*, file-reading/limits.ts).
+   */
+  files: { maxOriginalBytes: number; reading: ReadingLimits };
   /**
    * ADR-0015 §8, search at size: the most passages holding the words of a search (and, separately, records) that one
    * search looks at and ranks (POII_SEARCH_RANK_LIMIT). When more hold them, the answer says `truncated: true`.
@@ -70,6 +79,8 @@ export interface Settings {
 /** ADR-0017 defaults. A part of 8 MiB stays far below Cloudflare's 100 MB request limit. */
 export const DEFAULT_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024;
 export const DEFAULT_UPLOAD_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+/** ADR-0025 §8: the largest file kept as a source (default, owner to confirm). */
+export const DEFAULT_FILE_MAX_BYTES = 200 * 1024 * 1024;
 
 /**
  * ADR-0015 §8 target (search p95 ≤ 500 ms with 2,000 sources and 1 GB of text): measured in
@@ -127,12 +138,17 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
       chunkSize: numberEnv(env, 'POII_UPLOAD_CHUNK_BYTES', DEFAULT_UPLOAD_CHUNK_SIZE, 64 * 1024, 32 * 1024 * 1024),
       expireHours: numberEnv(env, 'POII_UPLOAD_EXPIRE_HOURS', 24, 1, 24 * 30),
     },
+    files: {
+      maxOriginalBytes: numberEnv(env, 'POII_FILE_MAX_BYTES', DEFAULT_FILE_MAX_BYTES, 1, 2 * 1024 ** 3 - 1),
+      reading: readingLimitsFromEnv(env),
+    },
     search: { rankLimit: numberEnv(env, 'POII_SEARCH_RANK_LIMIT', DEFAULT_SEARCH_RANK_LIMIT, 1, 10_000_000) },
     aiEnabled: aiEnabledSetting(env),
     webBaseUrl: webBaseUrlSetting(env), // ADR-0004, read in auth/settings.ts
     ai: aiConfig(env), // #13 AI
     ...accessLobbyOrRefusal(env, identityAdapter, options), // #17 AccessLobby OIDC
     connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
+    capture: captureSettings(env), // ADR-0026, read in auth/settings.ts
   };
 }
 

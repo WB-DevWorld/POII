@@ -2,6 +2,7 @@ import type { SharedApproval, SharedEvidence, SharedItem, SharedRecord } from '@
 import type { ReactNode } from 'react';
 import { AnchorBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
 import { LayoutPreview } from '@/components/LayoutPreview';
+import { placeWords, sourceKindWords, sourceTextName } from '@/lib/file-parts';
 import rows from '@/components/SettingsRows.module.css';
 import { formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, changeKindTerms, evidenceRoleTerms, sourceKindTerms, stalenessTerms } from '@/lib/labels';
@@ -9,9 +10,13 @@ import s from './shared.module.css';
 
 // What a guest reads on a shared page (ADR-0016 slice 2), one view per kind. Only what the API sent: no ids, no links
 // into POII (the guest has no account), people by name. Who said something stays apart from who confirmed it, as on
-// every other page. Everything is drawn as text, never as HTML.
+// every other page. Everything is drawn as text, never as HTML. A passage of a file that is not text names its place
+// ("page 4", "sheet Prices, B2:D9"), as the API sent it (ADR-0025 §3, §7); a text source's passage shows as before.
 // ADR-0023 §6: a row leads with its words (the title, or the quoted passage), then the date; its kind and state come
 // after, as tags.
+// A shared source is named as the Reader names it: a conversation, a file by its kind ("PDF"), or a document. A file
+// that is not text is read under the headings of its pages, sheets and slides, from its map (ADR-0025 §4, §7): the
+// text layer and its places, nothing of the original.
 // ADR-0023 §3: the title, then the line that says what this is (`intro`, the same for every kind), then cards, each
 // with its heading inside. Exact words of a source are under the yellow marker, and nothing else is.
 
@@ -51,6 +56,7 @@ function Evidence({ evidence }: { evidence: SharedEvidence }) {
       {evidence.available ? <Quote>{evidence.excerpt}</Quote> : <p className="hint">{evidence.excerpt}</p>}
       <p className="row tags">
         <strong>{evidence.sourceTitle ?? 'A source'}</strong>
+        {evidence.place ? <span className="hint" data-testid="shared-evidence-place">{placeWords(evidence.place)}</span> : null}
         <span className="hint">{lineRange(evidence.startLine, evidence.endLine)}</span>
         {evidence.revisionNo ? <span className="hint">version {evidence.revisionNo}</span> : null}
         <CodeTag terms={evidenceRoleTerms} code={evidence.role} />
@@ -68,6 +74,7 @@ export function SharedConversationView({ item, intro }: { item: Conversation; in
     <>
       <h1 data-testid="shared-title">{item.source.title}</h1>
       <p className={`row tags ${s.facts}`}>
+        <span data-testid="shared-what">{sourceKindWords(item.layout, item.parts ? item.source.mediaType : null)}</span>
         <CodeTag terms={sourceKindTerms} code={item.source.kind} />
         <span className="hint">
           version {item.revision.revisionNo}, saved {formatTime(item.revision.createdAt)}
@@ -75,7 +82,14 @@ export function SharedConversationView({ item, intro }: { item: Conversation; in
       </p>
       {intro}
       <div className={turns ? s.text : `card ${s.text}`}>
-        <LayoutPreview text={item.revision.contentText} layout={item.layout} marks={marks} label="The conversation" testId="shared-text" />
+        <LayoutPreview
+          text={item.revision.contentText}
+          layout={item.layout}
+          parts={item.parts}
+          marks={marks}
+          label={sourceTextName(item.layout.kind, !!item.parts)}
+          testId="shared-text"
+        />
       </div>
       <h2 id="marks-title">Marks ({item.marks.length})</h2>
       {item.marks.length === 0 ? (
@@ -89,7 +103,10 @@ export function SharedConversationView({ item, intro }: { item: Conversation; in
               </p>
               {mark.record.body && mark.record.body !== mark.record.title ? <p className={s.body}>{mark.record.body}</p> : null}
               {mark.spans.map((span, j) => (
-                <Quote key={j}>{item.revision.contentText.slice(span.startChar, span.endChar)}</Quote>
+                <div key={j}>
+                  {span.place ? <p className="hint" data-testid="shared-mark-place">{placeWords(span.place)}</p> : null}
+                  <Quote>{item.revision.contentText.slice(span.startChar, span.endChar)}</Quote>
+                </div>
               ))}
               <p>
                 <Attribution by={mark.record.statedByDisplayName} role={mark.record.statedRole} mode={mark.record.statementMode} />
@@ -273,8 +290,12 @@ export function SharedPackView({ item, intro }: { item: Pack; intro: ReactNode }
   );
 }
 
-/** Says what the kind holds, for the line above every shared page. */
-export function sharedKindWords(kind: SharedItem['kind']): string {
-  return { conversation: 'a conversation', story: 'the story of a record', picture: 'the current picture', context_pack: 'a context pack' }[kind];
+/**
+ * Says what the item is, for the line above every shared page. A shared source is a conversation when it reads as one,
+ * else a document (a file that is not text too; the line under its title names its kind).
+ */
+export function sharedKindWords(item: SharedItem): string {
+  if (item.kind === 'conversation') return item.layout.kind === 'conversation' ? 'a conversation' : 'a document';
+  return { story: 'the story of a record', picture: 'the current picture', context_pack: 'a context pack' }[item.kind];
 }
 

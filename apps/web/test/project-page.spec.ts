@@ -37,6 +37,7 @@ test('a project page: where it stands, its files and folders, and its records, w
   await expect(page).toHaveURL(new RegExp(`/projects/${project.id}$`));
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Harbour depot ${runId}`);
   await expect(page.getByTestId('project-purpose')).toHaveText(`Moving the depot to the harbour (${runId}).`);
+  await expect(page.getByTestId('project-ask'), 'AI is off here, so asking with it is not offered').toHaveCount(0);
   const sections = page.getByTestId('project-sections');
   await expect(sections.getByRole('link')).toHaveText(['Overview', /^Chats\s*0$/, /^Files and folders\s*1$/, /^Records\s*2$/, 'Timeline', 'Connections']);
   await expect(sections.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');

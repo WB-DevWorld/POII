@@ -874,7 +874,7 @@ test('restore into a clean install reproduces the source, the record, its approv
   await expect(page.getByTestId('api-status')).toContainText('ready');
   // The flat sources list folded into All files and folders (ADR-0023 §5).
   await page.goto(`${clean}/sources`);
-  await expect(page.getByTestId('files-empty')).toHaveText('Nothing in POII yet. Bring in a conversation or document from Home.');
+  await expect(page.getByTestId('files-empty')).toHaveText('Nothing in POII yet. Bring in a conversation or document to start.');
   await page.goto(`${clean}/records/${seed.recordId}`);
   await expect(page.getByText('This record does not exist or was deleted.')).toBeVisible();
 

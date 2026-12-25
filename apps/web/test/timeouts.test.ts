@@ -52,6 +52,14 @@ test('the server waits on the API only through these limits; the transfer limit 
       assert.equal(limit, "method === 'PUT' ? API_TRANSFER_TIMEOUT_MS : API_LONG_TIMEOUT_MS", file);
       continue;
     }
+    // ADR-0025 §9: a form sent without JavaScript brings its file in from the server, one upload part at a time (PUT).
+    if (file === 'lib/file-bring-in.ts' && limit === 'API_TRANSFER_TIMEOUT_MS') {
+      const text = readFileSync(join(SRC, file), 'utf8');
+      const part = text.slice(text.indexOf('async function putPart('), text.indexOf('\n}\n', text.indexOf('async function putPart(')));
+      assert.ok(part.includes("method: 'PUT'") && part.includes('AbortSignal.timeout(API_TRANSFER_TIMEOUT_MS)'), `${file}: the transfer limit only for a part`);
+      assert.equal(text.split('API_TRANSFER_TIMEOUT_MS)').length - 1, 1, `${file}: the transfer limit once, for a part`);
+      continue;
+    }
     assert.ok(allowed.has(limit), `${file}: waits ${limit}; use API_TIMEOUT_MS or API_LONG_TIMEOUT_MS (lib/timeouts.ts)`);
   }
 });

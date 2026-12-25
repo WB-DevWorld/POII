@@ -3,15 +3,19 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { JobView } from '@poii/contracts';
+import s from './JobWatcher.module.css';
 
 // ADR-0017: a page that started a background job shows its progress and refreshes itself when the job is done.
 // Without JavaScript the page says what is happening and offers a plain "Check again" link.
-export function JobWatcher({ jobId, label, checkHref }: { jobId: string; label: string; checkHref: string }) {
+// `refreshEvery` (ms): the page is drawn again that often while the job runs too, for a page that shows the job's
+// stored steps itself (ADR-0024 §13: a question's steps, "by the existing check-again watcher"; nothing is streamed).
+export function JobWatcher({ jobId, label, checkHref, refreshEvery }: { jobId: string; label: string; checkHref: string; refreshEvery?: number }) {
   const router = useRouter();
   const [job, setJob] = useState<JobView | null>(null);
 
   useEffect(() => {
     let stopped = false;
+    let drawnAt = Date.now();
     const tick = async () => {
       try {
         const r = await fetch(`/api/jobs/${jobId}`, { cache: 'no-store' });
@@ -23,6 +27,10 @@ export function JobWatcher({ jobId, label, checkHref }: { jobId: string; label: 
             router.refresh();
             return;
           }
+          if (refreshEvery && Date.now() - drawnAt >= refreshEvery) {
+            drawnAt = Date.now();
+            router.refresh();
+          }
         }
       } catch {
         // Offline for a moment: try again.
@@ -33,12 +41,12 @@ export function JobWatcher({ jobId, label, checkHref }: { jobId: string; label: 
     return () => {
       stopped = true;
     };
-  }, [jobId, router]);
+  }, [jobId, router, refreshEvery]);
 
   const done = job?.progress.done ?? 0;
   const total = job?.progress.total ?? null;
   return (
-    <div role="status" aria-live="polite" data-testid="job-watcher" data-status={job?.status ?? 'queued'}>
+    <div className={s.job} role="status" aria-live="polite" data-testid="job-watcher" data-status={job?.status ?? 'queued'}>
       <p>
         {label}
         {job?.progress.message ? `: ${job.progress.message}` : '…'}

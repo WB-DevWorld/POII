@@ -7,13 +7,14 @@
 // An answer is shown, never recorded as a record; a proposal becomes a candidate only when a person presses; nothing
 // here confirms or approves a record. An "approval" is ADR-0019's: to send and to spend, never a record's approval.
 import type {
-  AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationView, ChatItemLabel, ChatScopeKind, ChatTurnCounts, ChatTurnItemView,
-  ChatTurnPreviewResponse, ChatTurnView, ReadingBlock,
+  AiConsentView, AiProvider, AiReplyCost, AiTier, AiUsageResponse, ChatCitationLabel, ChatCitationView, ChatMode, ChatScopeKind,
+  ChatTurnCounts, ChatTurnItemView, ChatTurnPreviewResponse, ChatTurnView, ReadingBlock,
 } from '@poii/contracts';
 import { formatUsd } from './ai-spending';
 import { formatDay, modelName } from './format';
 import { expiresAtFor, expiryChoices, parseCeiling, type ExpiryHours } from './ai-consent';
 import { AI_TIERS, leftOf, providerLabel, tierLabel } from './ai-spending';
+import { placeSuffix } from './file-parts';
 import { readerPassageHref } from './offsets';
 
 /** ADR-0020 §1 (default, owner to confirm): the longest message. The contract's CHAT_MESSAGE_MAX_CHARS, repeated here so the client field needs no schema. */
@@ -82,8 +83,37 @@ export function startingHow(c: HowContext, asked?: string): AskHow {
   return 'without_ai';
 }
 
-/** The words of each way, for the radio buttons of the mode line. */
-export function howChoice(how: AskHow, consentMode?: 'once' | 'standing'): HowChoice {
+/**
+ * The task a chat sends with, by its mode (ADR-0024 §1): `ask` for "From my records", `work` for "Work with a model". An
+ * approval covers a chat only when it names the chat's task.
+ */
+export type ChatTask = 'ask' | 'work';
+export const taskOfMode = (mode: ChatMode): ChatTask => (mode === 'model' ? 'work' : 'ask');
+
+/**
+ * The words of each way, for the radio buttons of the mode line. In "Work with a model" (ADR-0024 §3) asking once and
+ * asking every time both open "Check before it is sent" first: once, to approve for the chat what the model may read and
+ * its limits; every time, to see each step before it goes.
+ */
+export function howChoice(how: AskHow, consentMode?: 'once' | 'standing', mode: ChatMode = 'records'): HowChoice {
+  if (mode === 'model') {
+    switch (how) {
+      case 'consent':
+        return consentMode === 'standing'
+          ? { how, label: 'Under your standing approval', meaning: 'POII sends what the model asks to read from what you allow, without asking again, within your standing approval. Every read is listed.' }
+          : { how, label: 'Under your approval for this chat', meaning: 'POII sends what the model asks to read from what you allow, without asking again until the approval ends. Every read is listed.' };
+      case 'approve':
+        return {
+          how,
+          label: 'Ask once: approve for this chat',
+          meaning: 'POII first shows what the model may read, what is sent now and the limits. You approve once; then POII sends what the model asks to read from what you allow without asking each time.',
+        };
+      case 'every_request':
+        return { how, label: 'Ask every time', meaning: 'POII shows exactly what it would send before every step, and sends nothing until you choose.' };
+      default:
+        break;
+    }
+  }
   switch (how) {
     case 'consent':
       return consentMode === 'standing'
@@ -103,24 +133,43 @@ export function howChoice(how: AskHow, consentMode?: 'once' | 'standing'): HowCh
 }
 
 /**
+ * The one quiet line under the message box (the prototype's): the way chosen in a few words. Its whole meaning, and the
+ * most a question may hold, stand in "How POII answers", behind the box's button.
+ */
+export function howLine(how: AskHow, consentMode?: 'once' | 'standing'): string {
+  switch (how) {
+    case 'consent':
+      return consentMode === 'standing' ? 'Your standing approval covers this.' : 'Sending to AI is approved for this chat.';
+    case 'approve':
+      return 'You approve sending to AI once for this chat.';
+    case 'every_request':
+      return 'Nothing is sent to AI until you have checked it.';
+    case 'without_ai':
+      return 'Find only, no AI: nothing is sent to AI.';
+  }
+}
+
+/**
  * ADR-0019 §2 and ADR-0020 §7: the approvals `actorId` gave that are in force and may cover `chatId`: Ask once for this
  * chat, and standing approvals for the whole workspace that name Ask POII. Another person's approval never covers
  * anyone else's request.
  */
-export function consentsForChat(consents: readonly AiConsentView[], actorId: string, chatId: string): AiConsentView[] {
+export function consentsForChat(consents: readonly AiConsentView[], actorId: string, chatId: string, task: ChatTask = 'ask'): AiConsentView[] {
   return consents.filter(c =>
-    c.state === 'in_force' && c.grantedByActorId === actorId && c.tasks.some(t => t.task === 'ask')
+    c.state === 'in_force' && c.grantedByActorId === actorId && c.tasks.some(t => t.task === task)
     && ((c.mode === 'once' && c.subject.kind === 'chat' && c.subject.id === chatId) || (c.mode === 'standing' && c.subject.kind === 'workspace')));
 }
 
 /** Whether an approval covers Ask POII at this provider and model: its provider, the task at that tier, and not waiting to be renewed. */
-export function consentCovers(c: Pick<AiConsentView, 'provider' | 'tasks' | 'needsRenewal'>, provider: string | null, tier: AiTier | null): boolean {
-  return !!provider && !!tier && c.provider === provider && c.tasks.some(t => t.task === 'ask' && t.tier === tier) && !c.needsRenewal;
+export function consentCovers(
+  c: Pick<AiConsentView, 'provider' | 'tasks' | 'needsRenewal'>, provider: string | null, tier: AiTier | null, task: ChatTask = 'ask',
+): boolean {
+  return !!provider && !!tier && c.provider === provider && c.tasks.some(t => t.task === task && t.tier === tier) && !c.needsRenewal;
 }
 
 /** The approval that covers sending the chat at its provider and model: the chat's own first, then a standing one. */
-export function coveringConsent(consents: readonly AiConsentView[], provider: string | null, tier: AiTier | null): AiConsentView | null {
-  const covers = (c: AiConsentView) => consentCovers(c, provider, tier);
+export function coveringConsent(consents: readonly AiConsentView[], provider: string | null, tier: AiTier | null, task: ChatTask = 'ask'): AiConsentView | null {
+  const covers = (c: AiConsentView) => consentCovers(c, provider, tier, task);
   return consents.find(c => c.mode === 'once' && covers(c)) ?? consents.find(c => c.mode === 'standing' && covers(c)) ?? null;
 }
 
@@ -130,14 +179,14 @@ export function coveringConsent(consents: readonly AiConsentView[], provider: st
  * action asks this before it makes the chat: a send it would refuse never leaves an empty chat behind.
  */
 export function coversNewChat(
-  consents: readonly AiConsentView[], actorId: string, consentId: string, provider: string | null, tier: AiTier | null,
+  consents: readonly AiConsentView[], actorId: string, consentId: string, provider: string | null, tier: AiTier | null, task: ChatTask = 'ask',
 ): boolean {
-  return consentsForChat(consents, actorId, '').some(c => c.id === consentId && c.mode === 'standing' && consentCovers(c, provider, tier));
+  return consentsForChat(consents, actorId, '', task).some(c => c.id === consentId && c.mode === 'standing' && consentCovers(c, provider, tier, task));
 }
 
 /** "Anthropic · Standard, Most capable": what an approval covers for Ask POII, for the words beside it. */
-export function consentModelWords(c: Pick<AiConsentView, 'provider' | 'tasks'>): string {
-  const tiers = AI_TIERS.filter(t => c.tasks.some(x => x.task === 'ask' && x.tier === t));
+export function consentModelWords(c: Pick<AiConsentView, 'provider' | 'tasks'>, task: ChatTask = 'ask'): string {
+  const tiers = AI_TIERS.filter(t => c.tasks.some(x => x.task === task && x.tier === t));
   return `${providerLabel(c.provider)} · ${tiers.map(tierLabel).join(', ')}`;
 }
 
@@ -255,7 +304,7 @@ export type ApprovalBody = {
   mode: 'once';
   subject: { kind: 'chat'; id: string };
   provider: AiProvider;
-  tasks: Array<{ task: 'ask'; tier: AiTier }>;
+  tasks: Array<{ task: ChatTask; tier: AiTier }>;
   ceilingUsd: number | null;
   expiresAt?: string;
   replacesConsentId?: string;
@@ -264,10 +313,12 @@ export type ApprovalBody = {
 /**
  * ADR-0020 §7: the approval to ask once for one chat: its provider, Ask POII at the chat's model (and the models an
  * approval it replaces named, `keep`), its own spending limit (USD 1.00 unless changed) and its end (24 hours unless
- * changed). The form's `ceiling` and `expiry`; `replaces` the chat's earlier approval.
+ * changed). The form's `ceiling` and `expiry`; `replaces` the chat's earlier approval. ADR-0024 §3: a chat of "Work with
+ * a model" names the task `work` (its limit is USD 2.00 unless changed; the API adds the scope version and turn limit).
  */
 export function approvalBody(
   fd: FormData, chatId: string, provider: AiProvider, tier: AiTier, limits: { expiryHours: ExpiryHours; maxCeilingUsd: number }, now: Date,
+  task: ChatTask = 'ask',
 ): { ok: true; body: ApprovalBody } | { ok: false; message: string } {
   const tiers = new Set<AiTier>([tier]);
   for (const t of field(fd, 'keep').split(',').map(x => x.trim()).filter(Boolean)) if (isTier(t)) tiers.add(t);
@@ -279,7 +330,7 @@ export function approvalBody(
     mode: 'once',
     subject: { kind: 'chat', id: chatId },
     provider,
-    tasks: AI_TIERS.filter(t => tiers.has(t)).map(t => ({ task: 'ask', tier: t })),
+    tasks: AI_TIERS.filter(t => tiers.has(t)).map(t => ({ task, tier: t })),
     ceilingUsd: ceiling.ceilingUsd,
   };
   const expiresAt = expiresAtFor('once', hours, limits.expiryHours, now);
@@ -396,16 +447,48 @@ export function beforeParam(value: string | undefined): number | undefined {
   return n >= 2 && n <= 51 ? n : undefined;
 }
 
-/** A chat page: earlier turns (`before`), a question to ask again (`again`), a fixed notice or a failure code, and an anchor. */
+/** The most jobs the chat's address names in `reading`: as many as one message may carry files. */
+const READING_MAX = 5;
+
+/**
+ * A chat page: earlier turns (`before`), a question to ask again (`again`), "Go on" in the message box after a question
+ * that stopped (`goOn`, ADR-0024 §4), a fixed notice or a failure code, the jobs reading files attached (`reading`), and
+ * an anchor.
+ */
 export function chatHref(
   chatId: string,
-  params: { before?: number; again?: number; notice?: string; failed?: string; how?: AskHow } = {},
+  params: { before?: number; again?: number; goOn?: boolean; notice?: string; failed?: string; how?: AskHow; reading?: readonly string[] } = {},
   anchor?: string,
 ): string {
   const notice = params.notice && /^[a-z-]{1,40}$/.test(params.notice) ? params.notice : undefined;
   const failed = params.failed && /^[a-z_]{1,40}$/.test(params.failed) ? params.failed : undefined;
-  return withQuery(`/ask/${encodeURIComponent(chatId)}`, { before: params.before, again: params.again, how: params.how, notice, failed }, anchor);
+  const reading = (params.reading ?? []).filter(isId).slice(0, READING_MAX);
+  return withQuery(
+    `/ask/${encodeURIComponent(chatId)}`,
+    { before: params.before, again: params.again, goon: params.goOn ? '1' : undefined, how: params.how, notice, failed, reading: reading.length ? reading.join(',') : undefined },
+    anchor,
+  );
 }
+
+/**
+ * ADR-0024 §6 with ADR-0025 (the owner's decision of 2026-12-14): the jobs reading the files a message was sent with,
+ * as `reading` names them in the chat's address (at most one per file a message may carry), so the page can say how
+ * each one ended after it waited on it.
+ */
+export function readingParam(value: string | undefined): string[] {
+  return [...new Set((value ?? '').split(',').filter(isId))].slice(0, READING_MAX);
+}
+
+/** The refusals of an attachment that say what was wrong with the file; any other end of its job is POII's own. */
+const ATTACHMENT_REFUSALS = new Set(['attachment_not_text', 'attachment_never_send', 'attachment_too_large', 'attachment_limit']);
+/**
+ * How a job that read an attached file and did not attach it is put to the person: its refusal (never-send, too large,
+ * one too many, a kind POII does not take), or `attachment_failed` for every failure of POII's own.
+ */
+export const attachmentFailureCode = (code: string | null | undefined): string => (code && ATTACHMENT_REFUSALS.has(code) ? code : 'attachment_failed');
+
+/** ADR-0024 §3 and §13: the page that changes what a chat of "Work with a model" may read ("change" on the scope line). */
+export const scopeHref = (chatId: string): string => `/ask/${encodeURIComponent(chatId)}/scope`;
 
 // ----- the chat's evidence (ADR-0023 §2 and §4) ------------------------------------------------------------------------
 
@@ -448,7 +531,12 @@ export function evidenceTurn<T extends { turnNo: number; answer: unknown }>(turn
   return turns.find(t => t.turnNo === asked) ?? [...turns].reverse().find(t => t.answer) ?? turns[turns.length - 1];
 }
 
-export const previewHref = (chatId: string, turnNo: number): string => `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/preview`;
+/**
+ * A question's "Check before it is sent". ADR-0024 §3: for a chat of "Work with a model", `how: 'approve'` opens it as the
+ * page that approves once for the chat ("Ask once"); without it, it sends this question and shows every step first.
+ */
+export const previewHref = (chatId: string, turnNo: number, how?: 'approve'): string =>
+  `/ask/${encodeURIComponent(chatId)}/turns/${turnNo}/preview${how ? `?how=${how}` : ''}`;
 /** The id of "Check before it is sent" drawn as a short sheet over the chat (app/ask/[id]/ChatCheck.tsx). */
 export const CHECK_SHEET_ID = 'ask-check';
 /**
@@ -517,11 +605,26 @@ export function placeHref(p: Pick<ChatCitationView, 'recordId' | 'sourceId' | 'r
   return null;
 }
 
-/** ADR-0020 §9: a citation names the source and revision ("Meeting notes, revision 2"), or the record and the version cited. */
-export function placeName(p: Pick<ChatCitationView, 'recordId' | 'recordVersionNo' | 'revisionNo' | 'title' | 'available'>): string {
-  if (!p.available || !p.title) return 'No longer available';
-  if (p.recordId) return p.recordVersionNo ? `${p.title}, version ${p.recordVersionNo}` : p.title;
-  return p.revisionNo ? `${p.title}, revision ${p.revisionNo}` : p.title;
+/**
+ * ADR-0020 §9: a citation names the source and revision ("Meeting notes, revision 2"), or the record and the version
+ * cited. ADR-0025 §3: a passage of a file also names where it lies, in the words the Reader and a record's evidence use
+ * ("Harbour report, revision 1, page 3").
+ */
+export function placeName(p: Named): string {
+  const { title, detail } = placeWordsOf(p);
+  return detail ? `${title}, ${detail}` : title;
+}
+
+type Named = Pick<ChatCitationView, 'recordId' | 'recordVersionNo' | 'revisionNo' | 'title' | 'available' | 'place'>;
+
+/**
+ * placeName in its two parts, for a row or a heading that leads with the title and says the rest quietly under it: "Meeting
+ * notes" and "revision 2, page 3"; "Ship on Friday" and "version 3".
+ */
+export function placeWordsOf(p: Named): { title: string; detail: string } {
+  if (!p.available || !p.title) return { title: 'No longer available', detail: '' };
+  if (p.recordId) return { title: p.title, detail: p.recordVersionNo ? `version ${p.recordVersionNo}` : '' };
+  return { title: p.title, detail: `${p.revisionNo ? `, revision ${p.revisionNo}` : ''}${placeSuffix(p)}`.replace(/^, /, '') };
 }
 
 /** An item's name, as a citation's. */
@@ -606,9 +709,13 @@ export function removedWords(counts: Pick<ChatTurnCounts, 'statementsRemoved' | 
   return `POII removed ${parts.join(' and ')} it could not check against what was sent: it never shows a statement it cannot point to.`;
 }
 
-/** ADR-0020 §4: an answer with no checked citation to a confirmed record starts with "Not from confirmed records". */
-export function notFromConfirmed(statements: ReadonlyArray<{ citations: ReadonlyArray<{ label: ChatItemLabel }> }>): boolean {
-  return statements.length > 0 && !statements.some(st => st.citations.some(c => c.label === 'confirmed'));
+/**
+ * ADR-0020 §4: an answer with no checked citation to a confirmed record starts with "Not from confirmed records".
+ * ADR-0024 §9: only its cited statements count; one of the model's own cites nothing and carries its own label.
+ */
+export function notFromConfirmed(statements: ReadonlyArray<{ citations: ReadonlyArray<{ label: ChatCitationLabel }> }>): boolean {
+  const cited = statements.filter(st => st.citations.length > 0);
+  return cited.length > 0 && !cited.some(st => st.citations.some(c => c.label === 'confirmed'));
 }
 
 /**
@@ -684,6 +791,27 @@ export function failureWords(code: string | null, context: { topTierMissing?: bo
       return 'Only the newest question of a chat is sent. Ask again in a new message.';
     case 'chat_turn_limit':
       return 'This chat holds the most questions a chat can. Continue in a new chat.';
+    // ADR-0024 §12, "Work with a model".
+    case 'attachment_not_text':
+      return 'POII does not take this kind of file: it takes text, PDFs, Word, PowerPoint and Excel files and pictures, not sound, video, archives or programs. Nothing was attached and nothing was sent. Your question is saved; send it without the file, or attach another.';
+    case 'attachment_reading':
+      return 'POII is still reading a file you attached to this question. Send it once the file is read; nothing goes before that.';
+    case 'attachment_never_send':
+      return 'This file contains a passage from a source marked never send to AI. It was not attached and nothing was sent. Your question is saved.';
+    case 'attachment_too_large':
+      return 'This file is larger than an attachment may be. Nothing was attached and nothing was sent. Your question is saved.';
+    case 'attachment_limit':
+      return 'This message or this chat already holds as many attachments as it may. Nothing more was attached and nothing was sent. Your question is saved.';
+    case 'attachment_failed':
+      return 'POII could not take in the file you attached. Nothing was attached and nothing was sent. Your question is saved; try attaching it again.';
+    case 'instructions_never_send':
+      return 'Your own instructions contain a passage from a source marked never send to AI, so they were not saved and nothing was sent. Your question is still in the message box.';
+    case 'turn_limit_too_low':
+      return 'The limit for one question is too low to send even the first step of this one, so nothing was sent. Raise it on the chat’s page What the model may read (change, beside Looks in), or Find without AI.';
+    case 'chat_scope_too_large':
+      return 'More files or earlier chats are named than a chat may read. Nothing was changed and nothing was sent.';
+    case 'chat_mode_fixed':
+      return 'A chat keeps the way it works from its start. Start a new chat to work the other way.';
     case 'api_timeout':
     case 'api_unreachable':
       return 'POII did not answer in time. Your question is saved; reload the page to see whether it was sent.';
@@ -761,7 +889,10 @@ export type NumberedPlace = {
   key: string;
   href: string | null;
   name: string;
-  label: ChatItemLabel;
+  /** `name` in its two parts (placeWordsOf). */
+  title: string;
+  detail: string;
+  label: ChatCitationLabel;
   quote: string | null;
   /** The statements that cite it, by number. */
   statements: number[];
@@ -794,7 +925,7 @@ export function numberedPlaces(statements: ReadonlyArray<{ statementNo: number; 
         continue;
       }
       byKey.set(key, {
-        no: byKey.size + 1, key, href: placeHref(c), name: placeName(c), label: c.label, quote: c.quote, statements: [st.statementNo],
+        no: byKey.size + 1, key, href: placeHref(c), name: placeName(c), ...placeWordsOf(c), label: c.label, quote: c.quote, statements: [st.statementNo],
         recordId: c.recordId, sourceId: c.sourceId, revisionId: c.revisionId, startChar: c.startChar, endChar: c.endChar,
       });
     }
@@ -830,46 +961,4 @@ export const citedByWords = (statements: readonly number[]): string =>
 /** The one line under an answer: "This reply $0.0110. Left today $1.97 of $2.00." The rest stays folded under it. */
 export function replyCostLine(cost: Pick<AiReplyCost, 'callUsd'> & { daily: Pick<AiReplyCost['daily'], 'remainingUsd' | 'capUsd'> }): string {
   return `This reply ${formatUsd(cost.callUsd)}. Left today ${leftOf(cost.daily.remainingUsd, cost.daily.capUsd)}.`;
-}
-
-/** Where a passage sits in its source's text, as the evidence panel says it: who said it, in which message, and when. */
-export type PassageContext = {
-  /** The words just before the quoted ones and just after them, in the same paragraph or message, shortened with "…". */
-  before: string;
-  after: string;
-  /** The message holding it, in a conversation; null in a document. */
-  message: { index: number; speaker: string; at: string | null } | null;
-};
-
-const CONTEXT_CHARS = 160;
-
-/**
- * The words around a passage (characters `start` to `end` of `text`) in the block that holds its start, as the Reader
- * shows them (a block's slices, so the importer's quote markers and the message's header line are left out), and the
- * message that block is. Null when no block holds the passage.
- */
-export function passageContext(text: string, blocks: readonly ReadingBlock[], start: number, end: number, max = CONTEXT_CHARS): PassageContext | null {
-  const block = blocks.find(b => b.ranges.some(([a, z]) => start >= a && start < z)) ?? blocks.find(b => start >= b.start && start < b.end);
-  if (!block) return null;
-  const shown = (from: number, to: number) =>
-    block.ranges.flatMap(([a, z]) => (Math.max(a, from) < Math.min(z, to) ? [text.slice(Math.max(a, from), Math.min(z, to))] : [])).join(' ').replace(/\s+/g, ' ');
-  const lead = shown(block.start, start);
-  const rest = shown(end, block.end);
-  const cutStart = (words: string) => {
-    if (words.length <= max) return words;
-    const cut = words.slice(words.length - max);
-    const space = cut.indexOf(' ');
-    return `…${(space >= 0 && space < max / 2 ? cut.slice(space + 1) : cut).trimStart()}`;
-  };
-  const cutEnd = (words: string) => {
-    if (words.length <= max) return words;
-    const cut = words.slice(0, max);
-    const space = cut.lastIndexOf(' ');
-    return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
-  };
-  return {
-    before: cutStart(lead.trimStart()),
-    after: cutEnd(rest.trimEnd()),
-    message: block.type === 'message' ? { index: block.index, speaker: block.speaker, at: block.at } : null,
-  };
 }

@@ -1,10 +1,10 @@
 import type { RecordCurrentFacts } from '@poii/contracts';
-import { AnchorBadge } from '@/components/Badges';
-import { formatTime, lineRange } from '@/lib/format';
+import { AnchorBadge, RetoldTag } from '@/components/Badges';
+import { citationWhere } from '@/lib/file-parts';
 import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
 import { readerPassageHref } from '@/lib/offsets';
 import { shortQuote } from '@/lib/short-quote';
-import { formatDay } from '@/lib/format';
+import { formatDay, formatTime } from '@/lib/format';
 import s from './CurrentFacts.module.css';
 
 // What a record that counts now carries on the Records list filtered to "Decided now" (ADR-0023 §5): whether it was
@@ -66,9 +66,10 @@ export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFa
             )}
             <p>
               <a href={readerPassageHref(evidence.sourceId, evidence.revisionId ?? evidence.locator.revisionId, evidence.locator.startChar, evidence.locator.endChar)}>
-                Main evidence: {evidence.sourceTitle ?? 'source'}, {lineRange(evidence.locator.startLine, evidence.locator.endLine)}
+                Main evidence: {evidence.sourceTitle ?? 'source'}, {citationWhere(evidence.locator)}
               </a>{' '}
               <AnchorBadge result={evidence.anchorResult} />
+              {evidence.retold ? <> <RetoldTag /></> : null}
             </p>
           </div>
         ) : (

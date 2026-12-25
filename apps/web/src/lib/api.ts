@@ -61,6 +61,8 @@ export class ApiTimeoutError extends Error {
 }
 
 /**
+ * `body`: sent as JSON, a string as it is, and bytes (Uint8Array, ArrayBuffer, Blob) as they are, as
+ * application/octet-stream.
  * `timeoutMs`: how long to wait for the complete answer (default API_TIMEOUT_MS; see ./timeouts).
  * `anonymous`: leave the browser's session out (the CSRF header and the web app's Origin still go), for the calls of
  * someone who is not a member yet: an invitation is checked and accepted as nobody, whoever else is signed in here.
@@ -103,6 +105,8 @@ type Call = { init: RequestInit; timeoutMs: number; requestId: string };
 
 async function buildCall(init: JsonInit): Promise<Call> {
   const { body, idempotencyKey, headers, timeoutMs = API_TIMEOUT_MS, signal, anonymous = false, ...rest } = init;
+  // Bytes (a part of an upload) go as they are, as application/octet-stream; everything else as JSON.
+  const binary = body instanceof Uint8Array || body instanceof ArrayBuffer || body instanceof Blob;
   const requestId = crypto.randomUUID();
   const extra: Record<string, string> = { 'x-request-id': requestId, ...sessionHeaders(anonymous ? undefined : await currentSession()) };
   if (idempotencyKey) extra['idempotency-key'] = idempotencyKey;
@@ -112,8 +116,10 @@ async function buildCall(init: JsonInit): Promise<Call> {
     requestId,
     init: {
       ...rest,
-      headers: { accept: 'application/json', 'content-type': 'application/json', ...extra, ...((headers as Record<string, string>) ?? {}) },
-      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+      headers: {
+        accept: 'application/json', 'content-type': binary ? 'application/octet-stream' : 'application/json', ...extra, ...((headers as Record<string, string>) ?? {}),
+      },
+      body: body === undefined ? undefined : binary || typeof body === 'string' ? (body as BodyInit) : JSON.stringify(body),
       cache: 'no-store',
       // The limit covers the whole answer: it also ends a body that stops arriving.
       signal: signal ? AbortSignal.any([signal, limit]) : limit,
@@ -174,7 +180,7 @@ export async function apiRaw(path: string, init: JsonInit = {}): Promise<Respons
 }
 
 /** A readable problem: the API's error code and message, or a connection failure. */
-export type Problem = { code: string; message: string; status?: number; requestId?: string; issues?: string[] };
+export type Problem = { code: string; message: string; status?: number; requestId?: string; issues?: string[]; plain?: string };
 
 export function toProblem(error: unknown): Problem {
   if (error instanceof ApiError && error.status === 401) {

@@ -41,7 +41,7 @@ test('the breadcrumb names the project and folder; a source filed nowhere says s
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/sources/${d.plans}/read`);
   const crumbs = page.getByTestId('reader-crumbs');
-  await expect(crumbs).toHaveText(`Files and folders › ${d.projectName} › Plans`);
+  await expect(crumbs, 'the path ends in the source itself').toHaveText(`Files and folders › ${d.projectName} › Plans › Garden plan ${runId}`);
   await expect(crumbs.getByRole('link', { name: 'Plans' })).toHaveAttribute('href', new RegExp(`folder=${d.folderId}`));
   await expect(page.getByTestId('reader-lead')).toContainText('kept exactly as it arrived');
   // The folder pane is for very wide screens only.
@@ -51,7 +51,7 @@ test('the breadcrumb names the project and folder; a source filed nowhere says s
   await expect(page).toHaveURL(new RegExp(`/files\\?.*folder=${d.folderId}`));
 
   await page.goto(`/sources/${d.loose}/read`);
-  await expect(page.getByTestId('reader-crumbs')).toHaveText('Files and folders › Not in a folder yet');
+  await expect(page.getByTestId('reader-crumbs')).toHaveText(`Files and folders › Not in a folder yet › Loose note ${runId}`);
 });
 
 test('from 1920 px a pane lists what else is in the folder, this source marked as the current one', async ({ page, request }) => {

@@ -1,5 +1,7 @@
 import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test';
+import { makePdf } from '../../../packages/contracts/test/files/pdf-fixtures';
 import { startCleanInstall, type CleanInstall } from './clean-install';
+import { bringInFile } from './files-api';
 import { expectNoSeriousAxeFindings, expectSoundLayout } from './screens';
 import { WORDS } from './menu';
 import { expect, test } from './security-guard';
@@ -172,7 +174,7 @@ test('Ask once from /ask: Enter sends, the chat opens at the answer with labels,
     // The box's button names the model chosen, the recommended one (the settings' provider at Ask POII's tier); the
     // line under the box says what the way chosen does.
     await expect(start.getByTestId('ask-menu-button')).toContainText('Recommended');
-    await expect(start.getByTestId('ask-line')).toHaveText(/^Ask once: approve for this chat: You approve once/, { useInnerText: true });
+    await expect(start.getByTestId('ask-line')).toHaveText(/^You approve sending to AI once for this chat\./, { useInnerText: true });
     // Behind it: the models, only those that can be used, as radio buttons, and "How POII answers" with the approval.
     await openMenu(start);
     await expect(start.getByRole('radio', { name: 'Ask once: approve for this chat' })).toBeChecked();
@@ -310,7 +312,7 @@ test('Ask once from /ask: Enter sends, the chat opens at the answer with labels,
     // chosen, here the approval (ADR-0023 §2).
     const next = page.getByTestId('ask-message-form');
     expect(await next.getByTestId('ask-menu').evaluate(el => el.hasAttribute('popover') && !el.matches(':popover-open'))).toBe(true);
-    await expect(next.getByTestId('ask-line')).toHaveText(/^Under your approval for this chat: POII sends without asking again/, { useInnerText: true });
+    await expect(next.getByTestId('ask-line')).toHaveText(/^Sending to AI is approved for this chat\./, { useInnerText: true });
     await expect(next.getByTestId('ask-menu-button')).not.toHaveText('', { useInnerText: true });
     await expect(next.getByTestId('ask-message-field')).toHaveAttribute('placeholder', 'Ask a follow-up');
     await expectNoSeriousAxeFindings(page, 'an answered chat');
@@ -402,6 +404,15 @@ test('Ask every time: a follow-up opens Check before it is sent as a short sheet
     await expect(sheet).toHaveCount(0);
     await expect(page.locator('#ask-message')).toBeVisible();
     await expect(page.locator('#turn-2')).toHaveAttribute('data-state', 'unsent');
+  });
+
+  await test.step('the address of the check for a question that is not waiting to be sent opens the chat alone', async () => {
+    for (const other of [1, 9]) {
+      await page.goto(web(`/ask/${chatId}?check=${other}`));
+      await expect(page.locator('#ask-message')).toBeVisible();
+      await expect(sheet, `question ${other}`).toHaveCount(0);
+    }
+    await page.goto(web(`/ask/${chatId}#turn-2`));
   });
 
   await test.step('the question’s own Send opens the sheet again; its Send sends the preview the sheet showed and answers at #turn-2', async () => {
@@ -547,11 +558,19 @@ test('at 360 px with JavaScript: /ask, a chat, a preview and What was sent in on
         expect(await quoteStyle(page.locator('#turn-1 blockquote').first()), 'quoted words on a phone: the serif at 22 px').toEqual({ family: 'Instrument Serif', size: '22px', rule: 'none', chip: 'Geist' });
       }
     }
-    // /ask's question box is in the page's flow. A chat's message box is docked at the foot of the screen (ADR-0023 §2,
-    // amending ADR-0020 §9), and nothing at the end of the page stays under it: the page keeps room for it.
+    // The message box of /ask and of a chat is docked at the foot of the screen (ADR-0023 §2, amending ADR-0020 §9), and
+    // nothing at the end of the page stays under it: the page keeps room for it.
     await page.goto(web(`/ask?source=${sourceId}`));
     await expect(page.getByTestId('ask-start-form').getByTestId('ask-message-field')).toBeVisible();
-    expect(await page.getByTestId('ask-start-form').evaluate(el => getComputedStyle(el.closest('section') ?? el).position)).toBe('static');
+    const first = page.getByTestId('ask-start-form').locator('[data-dock="ask"]');
+    expect(await first.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
+    const firstAt = (await first.boundingBox())!;
+    expect(Math.round(firstAt.y + firstAt.height), "/ask's box sits on the foot of the screen").toBe(740);
+    expect(firstAt.height, "/ask's box leaves most of the screen to the page").toBeLessThan(740 / 3);
+    await expect(first.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({ ratio: 1 });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const last = (await page.locator('#main').boundingBox())!;
+    expect(last.y + last.height, "the end of /ask clears its box").toBeLessThanOrEqual(firstAt.y + 0.5);
     await page.goto(web(`/ask/${chatId}`));
     const box = page.locator('#ask-message');
     expect(await box.evaluate(el => getComputedStyle(el).position)).toBe('fixed');
@@ -714,7 +733,7 @@ test('ADR-0023 §2 and §4: the chat beside its evidence, where it was said, the
       const box = (await sheet.boundingBox())!;
       expect(Math.round(box.y + box.height), 'the sheet sits on the foot of the screen').toBe(844);
       expect(box.width).toBe(390);
-      expect(Math.round(box.height), 'it takes 60% of the screen, as a mark\'s card does').toBe(Math.round(844 * 0.6));
+      expect(Math.round(box.height), 'it takes 84% of the screen, less what keeps the top bar and the head row in view').toBe(Math.min(Math.round(844 * 0.84), 844 - 132));
       const title = (await plain.getByRole('heading', { level: 1 }).boundingBox())!;
       expect(title.y + title.height, 'it never reaches the page\'s title').toBeLessThanOrEqual(box.y);
       // At 200% text the head row grows taller than the room above a sheet that still holds its close button and a few
@@ -1121,5 +1140,61 @@ test('a decision an approval replaced reads Replaced in the chat, as in the read
     } finally {
       await context.close();
     }
+  });
+});
+
+test('ADR-0025 §3: an answer from a PDF names the page of each passage it cites, where it was said and where POII looked, in the Reader’s words', async ({ page, request }) => {
+  // Last, so that no other test finds this file. Page 2 is a picture with no text: a passage is named by the file's
+  // own page number, not by its order in the text POII read.
+  test.setTimeout(120_000);
+  const title = `Harbour report ${runId}`;
+  const job = await bringInFile(request, clean!.apiUrl, {
+    title, fileName: 'harbour-report.pdf',
+    bytes: makePdf({
+      pages: [
+        { lines: [`Invented harbour report ${runId}, the quillon berth.`, 'The quillon berth is closed for repairs until spring.'] },
+        { picture: true },
+        { lines: [`Invented harbour report ${runId}, the quillon crane.`, 'The quillon crane is booked for the spring repairs.'] },
+      ],
+    }),
+  });
+  expect(job.status, JSON.stringify(job.error)).toBe('succeeded');
+  const pdfId = (job.result as { sourceId: string }).sourceId;
+  const named = (n: number) => `${title}, revision 1, page ${n}`;
+
+  await page.goto(web(`/ask?source=${pdfId}`));
+  const start = page.getByTestId('ask-start-form');
+  await write(start, 'What is planned for the quillon berth and the quillon crane?', 'approve');
+  await send(start);
+  const pdfChat = await chatOpened(page, 1);
+  const turn = page.locator('#turn-1');
+  await expect(turn).toHaveAttribute('data-state', 'answered');
+
+  await test.step('each citation names its source, its revision and its page', async () => {
+    // In the order search ranked them; one numbered chip for each page's passage, named for the place it opens in the
+    // evidence panel (the New look), where the link to the Reader is (the last step).
+    const chips = turn.getByTestId('ask-citation');
+    await expect(chips).toHaveCount(2);
+    const names = await chips.evaluateAll(els => els.map(el => (el.getAttribute('aria-label') ?? '').replace(/^Source \d+: /, '')));
+    expect(names.sort()).toEqual([named(1), named(3)]);
+  });
+
+  await test.step('Where POII looked lists the passages sent with the same names', async () => {
+    const looked = turn.getByTestId('ask-looked');
+    await looked.locator('summary').click();
+    await expect(looked.getByRole('link', { name: named(1), exact: true })).toBeVisible();
+    await expect(looked.getByRole('link', { name: named(3), exact: true })).toBeVisible();
+  });
+
+  await test.step('Where it was said, in the evidence panel, names each page too and opens the Reader at the passage', async () => {
+    await page.goto(web(`/ask/${pdfChat}?evidence=where&turn=1#ask-evidence`));
+    const panel = page.getByTestId('ask-evidence');
+    const rows = panel.getByTestId('ask-where-item');
+    await expect(rows.getByText(named(1), { exact: true })).toBeVisible();
+    await expect(rows.getByText(named(3), { exact: true })).toBeVisible();
+    const place = panel.getByTestId('ask-where-place');
+    await expect(place.getByRole('heading', { level: 3 })).toHaveText(new RegExp(`^${escaped(title)}, revision 1, page [13]$`));
+    await expect(place.getByTestId('ask-where-open')).toHaveAttribute('href', new RegExp(`^/sources/${pdfId}/read\\?`));
+    await expectNoSeriousAxeFindings(page, 'an answer citing a PDF');
   });
 });

@@ -6,17 +6,27 @@
 //
 // ADR-0023 §5 and ADR-0024 §13: this is "Check before it is sent" for a question of a chat, drawn as the one for a file
 // is (app/ai/check): one sentence under the title, what will be sent and what is left, then the whole request, each a
-// card, then Send docked at the foot of the window with "Find only, no AI" and the way back (the New look's choice 15).
+// card, then, docked at the foot of the window, the way back, "Find only, no AI" and Send (the New look's choice 15).
 // ADR-0023 §6: the request's length and sha256 are under "Technical details".
+//
+// ADR-0024 §3: for a question of "Work with a model" the API answers with the first request of the turn, and the page
+// draws WorkCheck.tsx: under "Ask once" (`?how=approve`) it approves for the chat and sends, under "Ask every time" it
+// sends and later steps are checked on the round check page.
 import type { Metadata } from 'next';
-import type { AiUsageResponse, ChatDetail, ChatTurnPreviewResponse } from '@poii/contracts';
+import {
+  AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_WORK_CONSENT_CEILING_USD, type AiUsageResponse, type ChatDetail,
+  type ChatTurnPreviewResponse, type ChatWorkPreviewResponse,
+} from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskRequest } from '@/components/ai/AskRequest';
+import { Crumbs } from '@/components/Crumbs';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { explainAiCode } from '@/app/ai/logic';
 import { frameCall } from '@/lib/frame';
+import { expiryChoices } from '@/lib/ai-consent';
 import { meTry } from '@/lib/me';
+import { first, type SearchParams } from '@/lib/notices';
 import { chatHref, isId, labelCountWords, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { capWarning, formatUsd, pricesAsOf, providerLabel, tierLabel } from '@/lib/ai-spending';
 import { apiTry, query, type Result } from '@/lib/api';
@@ -24,6 +34,7 @@ import { formatTime, modelName } from '@/lib/format';
 import { aiTaskTerms, aiTierTerms, chatLeftOutTerms, codeTitle, labelOf } from '@/lib/labels';
 import { sendTurnAction } from '../../../../actions';
 import c from '@/app/ai/ai.module.css';
+import { WorkCheck } from './WorkCheck';
 
 export const metadata: Metadata = { title: 'Check before it is sent' };
 
@@ -31,8 +42,9 @@ const TITLE = 'Check before it is sent';
 
 type Params = Promise<{ id: string; n: string }>;
 
-export default async function TurnPreviewPage({ params }: { params: Params }) {
+export default async function TurnPreviewPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const { id, n } = await params;
+  const sp = await searchParams;
   const turnNo = turnParam(n);
   const valid = isId(id) && turnNo !== null;
   // The chat, who is asking and the preview at once (owner's page budget: two rounds). Making a preview sends nothing:
@@ -40,15 +52,13 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   const [chat, me, made, frame] = await Promise.all([
     valid ? apiTry<ChatDetail>(`/v1/chats/${encodeURIComponent(id)}${query({ limit: 1 })}`) : null,
     meTry(),
-    valid ? apiTry<ChatTurnPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }) : null,
+    valid ? apiTry<ChatTurnPreviewResponse | ChatWorkPreviewResponse>(`/v1/chats/${encodeURIComponent(id)}/turns/${turnNo}/preview`, { method: 'POST' }) : null,
     frameCall(),
   ]);
   // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
   const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';
   const crumbs = (
-    <p className="crumbs">
-      <a href="/ask">Ask POII</a> / {chat?.ok ? <a href={back}>{chat.data.title}</a> : <span>A chat</span>}
-    </p>
+    <Crumbs trail={[{ href: '/ask', label: 'Ask POII' }, ...(chat?.ok ? [{ href: back, label: chat.data.title }] : [])]} />
   );
   if (!valid || !chat?.ok) {
     return (
@@ -66,9 +76,13 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
   const preview = made!;
   // The spending left comes with the menu's own call when it is there (lib/frame).
   // (null there for someone who may not use AI, whom the API would refuse as well).
-  const usage: Result<AiUsageResponse> | null = frame?.ok
+  const usageRead: Promise<Result<AiUsageResponse>> | Result<AiUsageResponse> | null = frame?.ok
     ? frame.data.aiUsage ? { ok: true, data: frame.data.aiUsage } : null
-    : await apiTry<AiUsageResponse>('/v1/ai/usage');
+    : apiTry<AiUsageResponse>('/v1/ai/usage');
+  const usage = await usageRead;
+  const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
+  // Only the chat's newest question can be sent, and the chat's answer holds it.
+  const turn = chat.data.turns.find(t => t.turnNo === turnNo);
 
   if (!preview.ok) {
     const explanation = explainAiCode(preview.problem.code);
@@ -85,12 +99,37 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
     );
   }
 
+  if (preview.data.task === 'work') {
+    const w = preview.data;
+    return (
+      <section className={c.check} data-testid="ask-preview-page" data-mode="model">
+        {crumbs}
+        <h1>{TITLE}</h1>
+        <WorkCheck
+          p={w}
+          chatId={id}
+          back={back}
+          work={chat.data.work}
+          how={first(sp.how) === 'approve' ? 'approve' : 'every_request'}
+          canGrant={mayUseAi && me.ok && me.data.aiEnabled}
+          mayUseAi={mayUseAi}
+          resets={{ daily: usage?.ok ? usage.data.dayResetsAt : null, monthly: usage?.ok ? usage.data.monthResetsAt : null }}
+          drawnJob={turn?.jobId ?? ''}
+          approval={{
+            ceilingDefault: CHAT_WORK_CONSENT_CEILING_USD.toFixed(2),
+            maxCeiling: formatUsd(AI_CONSENT_MAX_CEILING_USD),
+            expiry: expiryChoices('once', AI_CONSENT_EXPIRY_HOURS),
+          }}
+        />
+      </section>
+    );
+  }
+
   const p = preview.data;
   const blocked = capWarning(p);
   const resets = usage?.ok ? (blocked === 'daily' ? usage.data.dayResetsAt : usage.data.monthResetsAt) : null;
   const newItems = { confirmed: 0, replaced: 0, candidate: 0, source: 0 };
   for (const item of p.items) newItems[item.label] += 1;
-  const mayUseAi = me.ok && (me.data.allowed?.includes('ai_execute') ?? false);
 
   return (
     <section className={c.check} data-testid="ask-preview-page">
@@ -101,7 +140,13 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
       </p>
       <section className={`card ${c.part}`} aria-labelledby="ask-preview-what-heading">
       <h2 id="ask-preview-what-heading">What will be sent</h2>
-      <dl className="meta" data-testid="ask-preview-facts">
+      {turn ? (
+        <div className={c.message} data-testid="ask-preview-message">
+          <span>Your message</span>
+          <p>{turn.message.text}</p>
+        </div>
+      ) : null}
+      <dl className={c.rows} data-testid="ask-preview-facts">
         <div>
           <dt>Task</dt>
           <dd data-code={p.task} title={codeTitle(aiTaskTerms, p.task)}>{labelOf(aiTaskTerms, p.task)}</dd>
@@ -177,6 +222,16 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
         <p className={c.summary} data-testid="ask-preview-summary">
           Question {p.turnNo} to {modelName(p.model)}, at most {formatUsd(p.estimatedCostUsd)}. Left today {formatUsd(p.remainingDailyCapUsd)}.
         </p>
+        <a className="button secondary" href={back}>
+          Back to the chat
+        </a>
+        <ActionForm action={sendTurnAction} aria-label={`Answer question ${p.turnNo} without AI`} testId="ask-preview-without-ai">
+          <input type="hidden" name="formKey" value={crypto.randomUUID()} />
+          <input type="hidden" name="chatId" value={id} />
+          <input type="hidden" name="turnNo" value={p.turnNo} />
+          <input type="hidden" name="how" value="without_ai" />
+          <SubmitButton className="secondary">Find only, no AI</SubmitButton>
+        </ActionForm>
         {!blocked && mayUseAi ? (
           <ActionForm action={sendTurnAction} aria-label={`Send question ${p.turnNo}`} testId="ask-preview-send">
             <input type="hidden" name="formKey" value={crypto.randomUUID()} />
@@ -187,16 +242,6 @@ export default async function TurnPreviewPage({ params }: { params: Params }) {
             <SubmitButton>Send</SubmitButton>
           </ActionForm>
         ) : null}
-        <ActionForm action={sendTurnAction} aria-label={`Answer question ${p.turnNo} without AI`} testId="ask-preview-without-ai">
-          <input type="hidden" name="formKey" value={crypto.randomUUID()} />
-          <input type="hidden" name="chatId" value={id} />
-          <input type="hidden" name="turnNo" value={p.turnNo} />
-          <input type="hidden" name="how" value="without_ai" />
-          <SubmitButton className="secondary">Find only, no AI</SubmitButton>
-        </ActionForm>
-        <a className="button secondary" href={back}>
-          Back to the chat
-        </a>
       </div>
     </section>
   );

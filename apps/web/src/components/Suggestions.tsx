@@ -3,7 +3,7 @@ import type { SuggestionView } from '@poii/contracts';
 import { decideSuggestionsAction } from '@/app/suggestions/actions';
 import { filesHref } from '@/lib/files';
 import { midSentence } from '@/lib/format';
-import { excerpt, passageHref, plural } from '@/lib/labelling';
+import { excerpt, passageHref, plural, wordsOf, type PassageWords } from '@/lib/labelling';
 import { codeTitle, labelKindTerms, labelOf, mentionTypeTerms, suggestionKindTerms } from '@/lib/labels';
 import {
   confirmWords, decidedWords, decisionRef, estimateWords, modelWords, newLabelWords, plainWhat, suggestedByWords, suggestionsHref,
@@ -41,8 +41,8 @@ type Props = {
   hash: string;
   /** The form's name for assistive technology ("Suggestions for this source"). */
   label: string;
-  /** One source's own lists: "On this source", and passages quoted from the version shown (when its text is here). */
-  source?: { id: string; revisionId?: string; text?: string };
+  /** One source's own lists: "On this source", and its passages quoted when their words came with them (`passageWords`). */
+  source?: { id: string; words?: PassageWords };
   /** Titles of records an agent's label suggestion is on. */
   recordTitles?: ReadonlyMap<string, string>;
   /**
@@ -136,10 +136,10 @@ function Where({ v, source, recordTitles }: { v: SuggestionView; source?: Props[
   const title = v.source ? <a href={`/sources/${v.source.id}/read`}>{v.source.title || 'A source'}</a> : 'a source that is gone';
   const passage = v.target === 'passage' && v.source && v.revisionId && v.startChar !== null && v.endChar !== null;
   if (!passage) return <p className={s.where}>{here ? 'On this source' : <>{v.kind === 'filing' ? 'For' : 'On'} {title}</>}</p>;
-  const quoted = here && source.text && source.revisionId === v.revisionId ? ` “${excerpt(source.text, v.startChar!, v.endChar!, 80)}”` : '';
+  const words = here && source.words ? wordsOf(source.words, v.revisionId!, v.startChar!, v.endChar!) : '';
   return (
     <p className={s.where}>
-      {here ? `On the passage${quoted}` : <>On a passage of {title}</>}{' '}
+      {here ? `On the passage${words ? ` “${words}”` : ''}` : <>On a passage of {title}</>}{' '}
       <a className={s.go} href={passageHref(v.source!.id, v.revisionId!, v.startChar!, v.endChar!)} data-testid="suggestion-go">
         Go to passage
       </a>

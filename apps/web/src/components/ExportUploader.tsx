@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { useEarlyFiles } from '@/lib/early-files';
 import { sendFile, UploadProblem, type FileLike, type UploadProgress } from '@/lib/uploader';
+import { FilePick } from './FilePick';
 import styles from './ExportUploader.module.css';
 
 // ADR-0015 §4: bring in a full export or many files. Each file is sent in parts and kept unchanged; a dropped
@@ -29,7 +30,8 @@ const deps = {
   online: () => (navigator.onLine ? Promise.resolve() : new Promise<void>(resolve => window.addEventListener('online', () => resolve(), { once: true }))),
 };
 
-export function ExportUploader() {
+/** `accept`: what the file picker suggests (lib/file-parts.ts LIBRARY_ACCEPT, passed by the page so this bundle stays small). */
+export function ExportUploader({ accept }: { accept: string }) {
   const [files, setFiles] = useState<FileLike[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
@@ -80,17 +82,19 @@ export function ExportUploader() {
   };
 
   return (
-    <div className={styles.uploader} data-testid="export-uploader">
+    <div className={`card ${styles.uploader}`} data-testid="export-uploader">
       <label htmlFor="export-files">Choose the export, or the files</label>
-      <input
-        id="export-files"
-        type="file"
-        ref={input}
-        multiple
-        accept=".zip,.json,.md,.markdown,.txt,application/zip,application/json,text/markdown,text/plain"
-        onChange={e => choose(e.currentTarget.files)}
-        disabled={busy}
-      />
+      <FilePick words="Choose them, or drop them on the box. Large files go up in parts.">
+        <input
+          id="export-files"
+          type="file"
+          ref={input}
+          multiple
+          accept={accept}
+          onChange={e => choose(e.currentTarget.files)}
+          disabled={busy}
+        />
+      </FilePick>
       {rows.length ? (
         <ul className={styles.files} data-testid="upload-files">
           {rows.map(row => (

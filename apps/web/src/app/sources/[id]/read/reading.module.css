@@ -14,13 +14,36 @@
   --read-measure: 70ch;
 }
 
+/* The New look's wide column (1100 px): the text and its panel side by side. */
+@media (min-width: 68.75em) {
+  :global(.page):has(> .reader > .layout) {
+    max-width: var(--page-broad);
+    padding-inline: clamp(1.5rem, 3vw, 2.5rem);
+  }
+}
+
 .head {
   margin-bottom: 1.5rem;
 }
 
+.head > * {
+  margin-block: 0;
+}
+
+.head > * + * {
+  margin-top: 0.75rem;
+}
+
 .head h1 {
-  margin-bottom: 0.25rem;
+  margin: 0 0 0.5rem;
+  padding-block: 0;
   overflow-wrap: anywhere;
+}
+
+/* The Reader's title is a step smaller than a page's own (ADR-0023 "Open points" 6): 56 px, on a phone 38. */
+.head .headText h1 {
+  font-size: clamp(2.375rem, 1.6rem + 2.6vw, 3.5rem);
+  line-height: 1.04;
 }
 
 /* A phone with the browser's text size raised (under 20em, globals.css section 8; WCAG 1.4.4): the header's frame
@@ -30,41 +53,100 @@
   .head {
     padding-inline: 0.5rem;
   }
+  .head .headText h1 {
+    font-size: var(--text-2xl);
+  }
 }
 
-.crumbs,
 .meta {
   color: var(--muted);
   margin: 0.25rem 0;
 }
 
-/* The head's title, lead and line of tags and counts, and beside them (or under them, when there is no room) "Details"
-   and "Ask POII about this source" (steps 3 to 5). */
+.crumbs {
+  color: var(--muted);
+}
+
+/* The first row: where the source is on the left; "Original held", "Details" and "Ask POII about this source" on the
+   right. The path ends in this source's own name, a long one shortened by the page (the
+   title just below has all of it). Names wrap and are never cut by a box, so they hold at any text spacing (1.4.12). */
+.topRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.path {
+  flex: 1 1 12rem;
+  min-width: 0;
+  gap: 0 0.35rem;
+}
+
+.path a {
+  overflow-wrap: anywhere;
+}
+
+.crumbHere,
+.crumbLast {
+  display: none;
+}
+
+.crumbHere {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+@media (min-width: 80em) {
+  .crumbLast {
+    display: inline;
+  }
+  .crumbHere {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 109.99em) {
+  .crumbLong {
+    display: none;
+  }
+}
+
+/* The title and its lead sentence, and at the right of them (or under them, when there is no room) the ways to read. */
 .headRow {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
+  justify-content: space-between;
   gap: 1rem 1.5rem;
 }
 
+.topRow + .headRow {
+  margin-top: 1.25rem;
+}
+
 .headText {
-  flex: 1 1 24rem;
+  flex: 1 1 22rem;
   min-width: 0;
 }
 
 .lead {
-  margin: 0.25rem 0 0;
+  margin: 0;
   color: var(--muted);
-  font-size: var(--text-answer);
+  font-size: 1rem;
+  line-height: 1.5;
   max-width: 36em;
+  text-wrap: pretty;
 }
 
 .headTags {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  margin-right: 0.5rem;
-  vertical-align: middle;
+  margin: 0.5rem 0 0;
 }
 
 .headTags :global(.tag) {
@@ -73,9 +155,79 @@
 
 .headActions {
   display: flex;
+  flex: 0 1 auto;
+  max-width: 100%;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 0.5rem;
   margin: 0;
+}
+
+.heldTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0 0.25rem 0 0;
+  padding: 0.4rem 0.75rem;
+}
+
+.heldTag :global(.icon) {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+/* A phone: the path is the place this source is in, and the row's buttons are their icons (their names stay for a
+   screen reader and as the control's name), so title, ways to read and text follow at once. */
+@media (max-width: 43.74em) {
+  .head {
+    margin-bottom: 0.5rem;
+  }
+  .path :global(:is(a, span)):not(:nth-last-child(3)) {
+    display: none;
+  }
+  .topRow + .headRow {
+    /* The serif's letters stand taller than their line: clear of the row's links, at any text size. */
+    margin-top: 0.625rem;
+  }
+  .topRow {
+    column-gap: 0.5rem;
+  }
+  .path {
+    flex-basis: 4rem;
+  }
+  .headActions .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .headActions :global(.button):has(.label) {
+    width: var(--target);
+    padding: 0;
+    gap: 0;
+  }
+}
+
+/* "Original held" gives its room to the path first: the lead sentence and the line under the text say it too. */
+@media (max-width: 59.99em) {
+  .heldTag {
+    display: none;
+  }
+}
+
+/* Where the row is short the main button says "Ask"; its name stays "Ask POII about this source". */
+@media (max-width: 79.99em) {
+  .askMore {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* The quiet button (the New look's ghost): the shell's secondary button, a little lighter. */
@@ -84,7 +236,7 @@
 }
 
 .ghost :global(.icon),
-.headActions :global(.icon) {
+.headActions :global(.button .icon) {
   width: 1.125rem;
   height: 1.125rem;
 }
@@ -100,31 +252,50 @@
   line-height: 1.4;
 }
 
-/* The filter (?show=): one row of chips, "All marks", the kinds and "Awaiting review", each with its count in a
-   bubble; the one in use is the pressed chip (the shell's .chip, aria-current). No shape and no kind colour. */
+/* The filter (?show=): one quiet row, "All marks", the kinds and "Awaiting review", each with its count in a bubble;
+   the one in use is the pressed chip (the shell's .chip, aria-current). No shape and no kind colour. On a phone the row
+   scrolls inside itself, cut at the window's edge so it is seen to go on; Tab brings each into view. */
 .counts {
   list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 1rem 0 0;
+  gap: 0.25rem;
   padding: 0;
+}
+
+.head > .counts {
+  margin-block: 1.25rem 0;
 }
 
 .count {
   display: flex;
+  flex: none;
 }
 
 .count :global(.chip) {
+  padding-inline: 0.75rem;
+  border-color: transparent;
   background: transparent;
+  color: var(--muted);
 }
 
 .count :global(.chip)[aria-current='true'] {
-  background: var(--accent-bg);
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--fg);
 }
 
-.count :global(.chip)[aria-current='true'] .bubble {
-  background: var(--surface);
+@media (min-width: 20em) and (max-width: 29.99em) {
+  .counts {
+    flex-wrap: nowrap;
+    margin-inline: calc(-1 * var(--gutter));
+    padding: 0.25rem var(--gutter);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .head > .counts {
+    margin-top: 0.5rem;
+  }
 }
 
 /* "To mark a decision, select its words and choose Decision", while nothing is marked yet (first-use findings,
@@ -185,9 +356,11 @@
   align-items: start;
 }
 
+/* The panel gives way first (300 px at 1100 px, 392 px from 1400 px), so the text beside it keeps about 60 characters. */
 @media (min-width: 68.75em) {
   .layout {
-    grid-template-columns: minmax(0, 1fr) 24.5rem;
+    grid-template-columns: minmax(0, 1fr) clamp(18.75rem, 28vw, 24.5rem);
+    column-gap: clamp(1.5rem, 3vw, 2.75rem);
   }
 }
 
@@ -201,8 +374,14 @@
 }
 
 @media (min-width: 120em) {
-  :global(.page):has(> .reader) {
-    max-width: var(--page-wide);
+  :global(.page):has(> .reader > .layout > :is(.side, .picture)) {
+    max-width: 97rem;
+  }
+  :global(.page):has(> .reader > .layout > .side):has(> .reader > .layout > .picture) {
+    max-width: 117rem;
+  }
+  .layout:has(> :is(.side, .picture)) {
+    column-gap: 1.75rem;
   }
   .layout:has(> .side) {
     grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr) 24.5rem;
@@ -430,12 +609,106 @@
   line-height: var(--leading-reading);
 }
 
-/* How marking works, under the text once something is marked. */
-.howTo {
+/* Under the text, in small quiet words: the counts and the version, the raw export, the copy kept on this device, and
+   how marking works. */
+.about {
   max-width: 40em;
-  margin: 1.5rem 0 0;
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+.about > * {
+  margin: 0 0 0.5rem;
+}
+
+.about > .howTo {
+  margin-top: 0.75rem;
+}
+
+/* What the importer wrote above an imported conversation, folded: a quiet line over the first message. */
+.preamble {
+  margin-bottom: 0.5rem;
+}
+
+.preamble > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--target);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  list-style: none;
+  cursor: pointer;
+}
+
+.preamble > summary::-webkit-details-marker {
+  display: none;
+}
+
+.preamble > summary::before {
+  content: '';
+  flex: none;
+  width: 0.4em;
+  height: 0.4em;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.preamble[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.preamble .heading {
+  margin-top: 0.25rem;
+}
+
+/* "It waits for your review": a quiet note under the words, with the marker's square, and its button beside it. */
+.waits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 1rem 0;
+}
+
+.message .waits {
+  margin-bottom: 0;
+}
+
+.waits :global(.button) {
+  font-weight: 500;
+}
+
+.waits > span {
+  flex: 1 1 14rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--target);
+  padding: 0.6rem 1rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  font-size: var(--text-ui);
+  line-height: 1.5;
+}
+
+.waits > span::before {
+  content: '';
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 0.25rem;
+  background: var(--mark);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-mark) 25%, transparent);
+}
+
+/* The note says the state, so the tag of a mark it covers says the kind alone (its name still says both). */
+.flow:has(+ .waits) .tag[data-state='candidate'] > span {
+  display: none;
 }
 
 .flow {
@@ -497,56 +770,21 @@
   margin-bottom: 1rem;
 }
 
-/* A conversation reads as one column of messages; the line over each says who wrote it and when. */
+/* A conversation reads as one column of messages, a line between two; the row over each says who wrote it and when. */
 .message {
   margin: 0;
-  padding: 0.75rem 0;
+  padding: 0 0 1.5rem;
 }
 
-.messageHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
-  margin-bottom: 0.6rem;
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
+.message:last-child {
+  padding-bottom: 0;
 }
 
-/* Who wrote a message: initials on the accent for a person, a spark on a quiet tile for an assistant. Decoration: the
-   name beside it says it in words. */
-.avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--accent-contrast);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.avatar[data-assistant] {
-  background: var(--surface-2);
-  color: var(--fg);
-}
-
-.avatar :global(.icon) {
-  width: 1.125rem;
-  height: 1.125rem;
-}
-
-.speaker {
-  font-weight: 600;
-  font-size: var(--text-md);
-}
-
-.when {
-  color: var(--muted);
+.message + .message,
+.fold + .message,
+.fold .message {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
 }
 
 .message .flow {
@@ -557,7 +795,15 @@
    wide as its words. A <details>, so it opens without JavaScript; the messages stay in the page with their offsets, so
    a selection in an opened fold still marks. "Show" turns into "Hide" once it is open. */
 .fold {
-  margin: 0.75rem 0;
+  margin: 0 0 1.5rem;
+}
+
+.fold[open] {
+  margin-bottom: 0;
+}
+
+.fold[open] > .foldSummary {
+  margin-bottom: 1.5rem;
 }
 
 .foldSummary {
@@ -705,7 +951,7 @@
   color: var(--tag-open-fg);
 }
 
-.tagState {
+.tag > span {
   font-weight: 500;
 }
 
@@ -727,10 +973,12 @@
 .pager {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  margin-top: 2rem;
-  font-family: var(--font-sans);
+  gap: 0 1rem;
+  margin-top: 1.5rem;
+  color: var(--muted);
+  font-size: var(--text-ui);
 }
 
 /* The panel (steps 3 to 5, choice 1): beside the text on a desktop, its parts switched by a row of links drawn as a
@@ -745,6 +993,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
 .panelTop {
@@ -761,7 +1010,7 @@
   flex-wrap: wrap;
   gap: 0.25rem;
   padding: 0.25rem;
-  border-radius: 1.6rem;
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
 }
 
@@ -772,8 +1021,8 @@
   justify-content: center;
   gap: 0.4rem;
   min-height: var(--target);
-  padding: 0 0.6rem;
-  border-radius: var(--radius-pill);
+  padding: 0 0.5rem;
+  border-radius: 0.625rem;
   color: var(--muted);
   font-size: 0.84375rem;
   font-weight: 500;
@@ -789,7 +1038,7 @@
   background: var(--surface);
   color: var(--fg);
   font-weight: 600;
-  box-shadow: 0 0 0 1px var(--line-strong);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow-card);
 }
 
 /* Close the panel: only where the panel is a sheet (a phone or a tablet). */
@@ -865,12 +1114,17 @@
   margin: 0;
 }
 
-/* A part of the panel: the open mark, a passage being marked, labelled or added to a record. */
+/* A part of the panel: the open mark, a passage being marked, labelled or added to a record. Its parts stand 16 px
+   apart, whatever each is. */
 .card {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 1rem;
   scroll-margin-top: 1rem;
+}
+
+.card > * {
+  margin-block: 0;
 }
 
 .cardKind {
@@ -926,20 +1180,28 @@
   overflow: auto;
 }
 
+/* A row per fact, its name at the left, a line between two rows and at both ends. */
 .facts {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 0.25rem 0.75rem;
-  margin: 0 0 0.75rem;
+  grid-template-columns: minmax(5.75rem, max-content) minmax(0, 1fr);
+  border-bottom: 1px solid var(--line);
   font-size: 0.9375rem;
 }
 
+.facts :is(dt, dd) {
+  margin: 0;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+
 .facts dt {
+  padding-right: 0.75rem;
   color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.75;
 }
 
 .facts dd {
-  margin: 0;
   overflow-wrap: anywhere;
 }
 
@@ -954,6 +1216,12 @@
   margin: 0.5rem 0;
 }
 
+/* What else can be done with the open mark: buttons as wide as the card, one under the other. */
+.cardButtons {
+  display: grid;
+  gap: 0.5rem;
+}
+
 /* Previous mark, Close, Next mark: quiet buttons in one row, and more rows when the words do not fit beside each other
    (a phone with the browser's text size doubled, WCAG 1.4.4), rather than running out of the sheet. */
 .cardNav {
@@ -962,6 +1230,24 @@
   justify-content: space-between;
   gap: 0.5rem;
   margin-top: 0.5rem;
+}
+
+/* Around the open mark: three equal places, so Close stays in the middle also at the first and the last mark. */
+.markNav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.markNav a {
+  padding-inline: 0.25rem;
+}
+
+@media (width < 20em) {
+  .markNav {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .cardNav a,
@@ -1107,7 +1393,7 @@
 
 /* "Keys: J and K move between marks…" (sketch 11), drawn by the browser once the keys work. */
 .shortcutHint {
-  margin: 0 0 1rem;
+  margin: 0;
   color: var(--muted);
   font-size: var(--text-xs);
 }
@@ -1156,10 +1442,7 @@
 /* Acting from a mark: confirm, replace an earlier decision, reject, change the stage. */
 .actions {
   display: grid;
-  gap: 0.5rem;
-  margin: 0.5rem 0 0.75rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
+  gap: 0.75rem;
 }
 
 .actions form,
@@ -1168,25 +1451,52 @@
   gap: 0.35rem;
 }
 
-/* Confirm and Reject side by side (steps 3 to 5): Confirm a quiet button with its note folded under it, Reject a
-   quiet button that opens the reason it needs. Under each other when there is no room. */
-.decide {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0.5rem;
+/* Confirm and Reject side by side (steps 3 to 5), each half of the card: Confirm the card's main button, with its note
+   folded in the row under both, Reject a quiet button that opens the reason it needs across the card. */
+.actions > .decide {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 0.5rem;
+  align-items: start;
 }
 
 .decide > form {
-  flex: 1 1 8rem;
-  justify-items: start;
+  display: contents;
+}
+
+.decide > form > * {
+  grid-column: 1 / -1;
+}
+
+.decide > form > button {
+  grid-column: 1;
+}
+
+.decide > form > .noteFold {
+  order: 3;
 }
 
 .decide > .more {
-  flex: 1 1 8rem;
+  grid-column: 2;
 }
 
-.note > summary,
+.decide > .more[open] {
+  grid-column: 1 / -1;
+  order: 2;
+  margin-top: 0.5rem;
+}
+
+@media (width < 20em) {
+  .actions > .decide {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.5rem;
+  }
+  .decide > .more {
+    grid-column: 1;
+  }
+}
+
+.noteFold > summary,
 .more > summary {
   display: inline-flex;
   align-items: center;
@@ -1195,12 +1505,12 @@
   list-style: none;
 }
 
-.note > summary::-webkit-details-marker,
+.noteFold > summary::-webkit-details-marker,
 .more > summary::-webkit-details-marker {
   display: none;
 }
 
-.note > summary {
+.noteFold > summary {
   color: var(--accent);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -1211,11 +1521,14 @@
 /* Reject: drawn as the quiet button it is beside. */
 .more > summary {
   justify-content: center;
-  padding: 0 1.125rem;
-  border: 1px solid var(--line-strong);
+  width: 100%;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--surface);
-  font-weight: 600;
+  box-shadow: var(--shadow-quiet);
+  font-size: var(--text-ui);
+  font-weight: 500;
 }
 
 .more > summary:hover {
@@ -1260,17 +1573,20 @@
   margin-top: 0.3rem;
 }
 
+/* The stage: what it is now over the buttons that change it, side by side. */
 .stage {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
   gap: 0.5rem;
-  align-items: center;
-  margin: 0.5rem 0;
+}
+
+.stage > :not(button) {
+  grid-column: 1 / -1;
 }
 
 .stageLabel {
   color: var(--muted);
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
 }
 
 .cardHint {
@@ -1312,7 +1628,7 @@
     inset: auto 0 calc(var(--bar-height) + env(safe-area-inset-bottom)) 0;
     max-height: calc(60dvh - var(--bar-height) - env(safe-area-inset-bottom));
     border-width: 1px 0 0;
-    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    border-radius: var(--radius-box) var(--radius-box) 0 0;
     padding: 0.625rem 1rem 1.25rem;
   }
   .rail[data-open='true']::before {
@@ -1397,4 +1713,11 @@
     max-height: calc(100dvh - 2rem);
     overflow: auto;
   }
+}
+
+/* A chat being saved: what waits to be shown, and the button that shows it. */
+.waitingMessages {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
 }

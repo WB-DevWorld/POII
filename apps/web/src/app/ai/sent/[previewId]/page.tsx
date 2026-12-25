@@ -8,7 +8,8 @@
 // ADR-0023 §5: the fold of `/sources/[id]/ai/sent/[previewId]`, which now leads here. The address names the request
 // alone and the page takes its source from the request, so a request is never shown under another source's name. A
 // question of an Ask POII chat shows its whole request, the instructions and every message (ADR-0020 §3), as the
-// chat's own "What was sent" does.
+// chat's own "What was sent" does. A question of "Work with a model" (ADR-0024 §11) shows every step, the list of
+// reads and the first request whole (components/ai/AskWorkSent.tsx).
 //
 // The New look (ADR-0023 §6, its choice 16): the page opens with what came back and the way to review it; then the
 // request in rows, the part of the file in the words of its reading layout and what is left now; then the text. The
@@ -18,6 +19,8 @@
 import type { Metadata } from 'next';
 import type { AiSentView, AiUsageResponse, ReadingView, SourceDetail } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
+import { AskWorkSent } from '@/components/ai/AskWorkSent';
+import { PlaceTrail } from '@/components/ai/PlaceTrail';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
@@ -42,9 +45,7 @@ export default async function SentPage({ params }: { params: Params }) {
   if (!sent?.ok) {
     return (
       <section className={styles.check} data-testid="ai-sent-page" data-found="false">
-        <p className="crumbs">
-          <a href="/settings/ai">AI spending</a> / <span>What was sent</span>
-        </p>
+        <PlaceTrail places={[{ href: '/settings/ai', words: 'AI spending' }, { words: 'What was sent' }]} />
         <h1>What was sent</h1>
         {sent && sent.problem.status !== 404 ? (
           <ProblemNotice problem={sent.problem} title="What was sent could not be loaded." />
@@ -61,7 +62,7 @@ export default async function SentPage({ params }: { params: Params }) {
   }
 
   const view = sent.data;
-  const chat = view.task === 'ask';
+  const chat = view.task === 'ask' || view.task === 'work';
   const file = view.sourceId && !chat ? view.sourceId : null;
   // The source the request was made for, when the text is shown (the API names it only then): for a file its reading
   // layout at the revision that was sent, so the part can be said in messages; for a chat the chat itself.
@@ -80,22 +81,16 @@ export default async function SentPage({ params }: { params: Params }) {
       : { href: aiPageHref(file), words: 'Find decisions in this file' }
     : null;
   const crumbs = (
-    <p className="crumbs">
-      {file ? (
-        <>
-          {title && reader ? <a href={reader}>{title}</a> : <span>A file</span>} / <a href={from?.href} data-testid="ai-sent-task-crumb">{from?.words}</a> /{' '}
-          <span>What was sent</span>
-        </>
-      ) : chatHref ? (
-        <>
-          <a href="/ask">Ask POII</a> / {title ? <a href={chatHref}>{title}</a> : <span>A chat</span>} / <span>What was sent</span>
-        </>
-      ) : (
-        <>
-          <a href="/settings/ai">AI spending</a> / <span>What was sent</span>
-        </>
-      )}
-    </p>
+    <PlaceTrail
+      places={[
+        ...(file
+          ? [title && reader ? { href: reader, words: title } : { words: 'A file' }, { href: from?.href, words: from?.words, testId: 'ai-sent-task-crumb' }]
+          : chatHref
+            ? [{ href: '/ask', words: 'Ask POII' }, title ? { href: chatHref, words: title } : { words: 'A chat' }]
+            : [{ href: '/settings/ai', words: 'AI spending' }]),
+        { words: 'What was sent' },
+      ]}
+    />
   );
   const whole = !!(view.system && view.messages);
   const laterNote = (
@@ -214,6 +209,11 @@ export default async function SentPage({ params }: { params: Params }) {
         </dl>
       </section>
 
+      {view.work ? (
+        <section className={`card ${styles.part}`} aria-labelledby="ai-sent-work-steps" data-testid="ai-sent-work">
+          <AskWorkSent work={view.work} view={view} idPrefix="ai-sent-work" />
+        </section>
+      ) : (
       <section className={`card ${styles.part}`} aria-labelledby="ai-sent-text-heading">
         <h2 id="ai-sent-text-heading">{whole ? 'The whole request' : 'The text'}</h2>
         {whole ? (
@@ -227,6 +227,7 @@ export default async function SentPage({ params }: { params: Params }) {
           <SentText view={view} note={laterNote} />
         )}
       </section>
+      )}
       <p className={styles.ends}>
         {file && reader ? (
           <a className="button secondary" href={reader}>

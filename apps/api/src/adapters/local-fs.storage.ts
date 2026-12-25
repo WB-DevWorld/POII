@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
 import { dirname, join, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { assertStorageKey, type StoragePort } from '../ports/storage.js';
+import { assertStorageKey, type ByteRange, type StoragePort } from '../ports/storage.js';
 
 export class LocalFsStorage implements StoragePort {
   readonly name = 'local';
@@ -64,10 +64,10 @@ export class LocalFsStorage implements StoragePort {
     return { byteLength };
   }
 
-  async openRead(key: string): Promise<AsyncIterable<Uint8Array> | null> {
+  async openRead(key: string, range?: ByteRange): Promise<AsyncIterable<Uint8Array> | null> {
     const path = this.pathFor(key);
     if (!(await this.exists(key))) return null;
-    return createReadStream(path);
+    return createReadStream(path, range ? { start: range.start, end: range.end - 1 } : {});
   }
 
   async exists(key: string): Promise<boolean> {

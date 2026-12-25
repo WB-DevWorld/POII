@@ -9,6 +9,7 @@ import {
   describeTime,
   explainCode,
   formatDay,
+  messageTime,
   fullDayWords,
   formatTime,
   headlineParts,
@@ -294,4 +295,12 @@ test('where a source came from, said once: the chat app, a named platform, the s
   assert.deepEqual(sourceOrigin({ title: 'Try POII', origin: { sample: true } }, 'Pasted'), { label: 'Sample', title: 'Try POII' });
   assert.deepEqual(sourceOrigin({ title: 'notes.md', origin: {} }, 'Uploaded file'), { label: 'Uploaded file', title: 'notes.md' });
   assert.deepEqual(sourceOrigin({ title: 'x', origin: null }, 'Pasted'), { label: 'Pasted', title: 'x' });
+});
+
+test('messageTime gives the UTC day and minute, with the year only when it is not this one', () => {
+  const now = new Date('2026-12-25T00:00:00Z');
+  assert.equal(messageTime('2026-12-06T13:51:10.000Z', now), '6 Dec, 13:51');
+  assert.equal(messageTime('2025-12-06T03:05:00.000Z', now), '6 Dec 2025, 03:05');
+  assert.equal(messageTime('2026-01-01T00:30:00+02:00', now), '31 Dec 2025, 22:30');
+  assert.equal(messageTime('not a date', now), 'not a date');
 });

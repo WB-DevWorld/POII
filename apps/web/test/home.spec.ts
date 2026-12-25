@@ -202,7 +202,7 @@ test.describe('on a computer', () => {
     await expect(button.locator('[data-how="without_ai"]')).toBeVisible();
     await expect(button.locator('[data-model]').filter({ visible: true }), 'no model is shown').toHaveCount(0);
     await expect(button).toHaveAccessibleName('How POII answers and the model: Find only, no AI');
-    await expect(form.getByTestId('ask-line')).toHaveText(/^Find only, no AI: POII lists what it finds/, { useInnerText: true });
+    await expect(form.getByTestId('ask-line')).toHaveText(/^Find only, no AI: nothing is sent to AI\./, { useInnerText: true });
     await expect(form.getByTestId('ask-how-choice')).toHaveCount(1);
     await expect(form.locator('[data-testid="ask-how-choice"][data-how="without_ai"]')).toBeChecked();
     const menu = form.getByTestId('ask-menu');

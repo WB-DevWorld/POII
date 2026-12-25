@@ -1,0 +1,30 @@
+/* A file field as a drop zone (components/FilePick.tsx): the field itself is the dashed box, taller where there is a mouse
+   to drop with, and the words under it say so. */
+.zone input[type='file'] {
+  display: block;
+  padding: var(--space-3);
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+}
+
+.zone input[type='file']:hover {
+  border-color: var(--accent);
+}
+
+.words {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .zone input[type='file'] {
+    padding: 1.75rem var(--space-5);
+  }
+
+  .words {
+    display: block;
+    margin: var(--space-2) 0 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+  }
+}

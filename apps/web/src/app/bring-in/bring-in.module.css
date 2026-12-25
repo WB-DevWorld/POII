@@ -1,0 +1,96 @@
+/* The front door for bringing things in: one card a way, after the prototype's rows (a tile, the title, a small line).
+   The whole card is the link's target; its name is the title alone. */
+.ways {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: var(--space-6) 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.way {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.way:hover {
+  border-color: var(--accent);
+}
+
+.tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.words {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.title::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-card);
+  content: "";
+}
+
+.text {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.go {
+  flex: none;
+  color: var(--muted);
+}
+
+.earlier {
+  color: var(--muted);
+}
+
+.earlier a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* A narrow window, or text at twice its size on a phone: the words take the room, the tile stands over them. */
+@media (width < 20em) {
+  .way {
+    flex-wrap: wrap;
+    padding: var(--space-4);
+  }
+
+  .words {
+    flex-basis: 100%;
+  }
+
+  .go {
+    display: none;
+  }
+}

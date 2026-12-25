@@ -10,6 +10,7 @@ import type { z } from 'zod';
 import { audit } from '../../common/audit.js';
 import { AppError, badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
+import { loadRevisionMap } from '../../common/revision-maps.js';
 import { DB } from '../../common/tokens.js';
 import { newId } from '../../common/util.js';
 import { approvalAuthority, requireCapability, roleOf } from '../../authorization/authorization.js';
@@ -18,6 +19,7 @@ import type { Db } from '../../db/client.js';
 import { actor, approval, record, recordEvidence, source, sourceRevision } from '../../db/schema/index.js';
 import type { Exec, RecordRow } from '../../db/types.js';
 import { computeLocator } from '../../domain/locator.js';
+import { crossesSheets, placeOf } from '../../domain/place.js';
 import { DEFAULT_TIMES, mergeTimes, type TimeConflictValue, type Times } from '../../domain/times.js';
 import { auditOwnChatProposal, ownChatProposal } from '../chats/chat-proposals.js';
 import { findSource } from '../sources/sources.repository.js';
@@ -169,17 +171,33 @@ export class RecordsService {
     }
   }
 
-  /** `ai`: an AI caller may not cite a never-send source, checked before anything about its text is computed. */
+  /**
+   * `ai`: an AI caller may not cite a never-send source, checked before anything about its text is computed.
+   * ADR-0025 §3: a citation of a file names its place (`locator.place`), worked out from the revision's map, never
+   * taken from the caller; a passage that runs from one sheet into another is `400 invalid_span`, from a person and
+   * from an AI alike. A text source's locator has no place, as before.
+   */
   private async buildEvidence(exec: Exec, ctx: RequestContext, input: Evidence, ai = false) {
     const src = await findSource(exec, ctx.workspace.id, input.sourceId);
     if (ai) assertSourceReadableByAi(src);
+    const columns = { id: sourceRevision.id, text: sourceRevision.contentText, readState: sourceRevision.readState };
     const revision = input.revisionId
-      ? (await exec.select({ id: sourceRevision.id, text: sourceRevision.contentText }).from(sourceRevision)
+      ? (await exec.select(columns).from(sourceRevision)
         .where(and(eq(sourceRevision.id, input.revisionId), eq(sourceRevision.sourceId, src.id))))[0]
-      : (await exec.select({ id: sourceRevision.id, text: sourceRevision.contentText }).from(sourceRevision)
+      : (await exec.select(columns).from(sourceRevision)
         .where(eq(sourceRevision.sourceId, src.id)).orderBy(desc(sourceRevision.revisionNo)).limit(1))[0];
     if (!revision) throw notFound('Revision');
     const locator = computeLocator(revision.text, revision.id, input.startChar, input.endChar);
+    if (revision.readState !== null) {
+      const map = await loadRevisionMap(exec, revision.id);
+      if (crossesSheets(map, locator.startChar, locator.endChar)) {
+        throw badRequest('invalid_span', 'A passage may not run from one sheet into another: cite each sheet on its own', {
+          startChar: locator.startChar, endChar: locator.endChar,
+        });
+      }
+      const place = placeOf(map, revision.text, locator.startChar, locator.endChar);
+      if (place) locator.place = place;
+    }
     return {
       sourceAiAllowed: src.aiAllowed,
       values: {

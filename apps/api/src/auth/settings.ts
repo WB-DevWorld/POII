@@ -2,7 +2,9 @@
 // (apps/api/src/auth/**): the identity adapter, the owner's sign-in, session lifetime and secret, the client address,
 // the web app's address, AccessLobby, the connector and the metrics bearer secret decide who gets in. config.ts composes
 // them into Settings and re-exports these names; apps/api/test/settings-gated.test.ts fails when one of them is read
-// anywhere the release policy does not gate as identity-auth-permissions-tokens.
+// anywhere the release policy does not gate as identity-auth-permissions-tokens. ADR-0026: so are the settings of saving
+// chats from connected tools, whose capture tokens and limits decide what a connected tool may write.
+import { CAPTURE_DEFAULT_MAX_CHAT_CHARS, CAPTURE_DEFAULT_MAX_MESSAGE_CHARS, CAPTURE_DEFAULT_RATE_LIMIT_PER_MINUTE } from '@poii/contracts';
 
 // The identity adapter and the owner (ADR-0004, #14 auth and tokens) -------------------------------------------------
 /** `Settings.identityAdapter`, `Settings.allowLocalOwnerRemote` and `Settings.ownerDisplayName` (see Settings). */
@@ -264,6 +266,32 @@ export function connectorSettings(env: NodeJS.ProcessEnv, identityAdapter: strin
   };
 }
 // end ADR-0015 §13 connector -----------------------------------------------------------------------
+
+// ADR-0026 saving chats from connected tools ---------------------------------------------------------
+// Off unless POII_CAPTURE_ENABLED=true; while off, every /v1/captures route answers 404 and no other setting below is
+// read. Read here because the capture route takes capture tokens and its limits bound what a token may write (identity).
+export interface CaptureSettings {
+  /** Characters per message (POII_CAPTURE_MAX_MESSAGE_CHARS, 1,000 to 1,000,000, default 200,000). A longer one is a note. */
+  maxMessageChars: number;
+  /** Characters per saved chat (POII_CAPTURE_MAX_CHAT_CHARS, 10,000 to 19,000,000, default 5,000,000). */
+  maxChatChars: number;
+  /** Capture requests per connection per minute (POII_CAPTURE_RATE_LIMIT_PER_MINUTE, 1 to 10,000, default 120). */
+  ratePerMinute: number;
+}
+
+export function captureSettings(env: NodeJS.ProcessEnv): CaptureSettings | null {
+  if (env.POII_CAPTURE_ENABLED !== 'true') return null;
+  // A revision holds at most 20,000,000 characters (the source content limit); a chat stays under it with its headers.
+  const maxChatChars = numberEnv(env, 'POII_CAPTURE_MAX_CHAT_CHARS', CAPTURE_DEFAULT_MAX_CHAT_CHARS, 10_000, 19_000_000);
+  const maxMessageChars = numberEnv(env, 'POII_CAPTURE_MAX_MESSAGE_CHARS', CAPTURE_DEFAULT_MAX_MESSAGE_CHARS, 1_000, 1_000_000);
+  if (maxMessageChars > maxChatChars) throw new Error('POII_CAPTURE_MAX_MESSAGE_CHARS must not be larger than POII_CAPTURE_MAX_CHAT_CHARS');
+  return {
+    maxMessageChars,
+    maxChatChars,
+    ratePerMinute: numberEnv(env, 'POII_CAPTURE_RATE_LIMIT_PER_MINUTE', CAPTURE_DEFAULT_RATE_LIMIT_PER_MINUTE, 1, 10_000),
+  };
+}
+// end ADR-0026 saving chats from connected tools -----------------------------------------------------
 
 // ADR-0015 §8 metrics ------------------------------------------------------------------------------
 /** POII_METRICS_TOKEN: unset or empty turns `GET /metrics` off; when set it must be long enough not to be guessed. */

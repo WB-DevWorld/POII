@@ -3,6 +3,7 @@
 // keyboard can reach. The text is shown as text, never as HTML: what a source or an answer says is data.
 import type { AiMessage } from '@poii/contracts';
 import s from '@/app/ask/ask.module.css';
+import x from '@/components/ai/ExactText.module.css';
 
 type Props = {
   system: string;
@@ -18,7 +19,7 @@ export function AskRequest({ system, messages, tense }: Props) {
     <div className={s.request} data-testid="ask-request">
       <details className={s.more}>
         <summary className="fold">The instructions POII sends first ({system.length.toLocaleString('en-US')} characters)</summary>
-        <pre className="source" role="region" aria-label="The instructions that are sent first" tabIndex={0} data-testid="ask-request-system">
+        <pre className={`source ${x.text}`} role="region" aria-label="The instructions that are sent first" tabIndex={0} data-testid="ask-request-system">
           {system}
         </pre>
       </details>
@@ -28,7 +29,7 @@ export function AskRequest({ system, messages, tense }: Props) {
             Message {i + 1} of {messages.length}: {roleWords(message.role)}
           </h3>
           <pre
-            className="source"
+            className={`source ${x.text}`}
             role="region"
             aria-label={`Message ${i + 1}, the text that ${tense}`}
             tabIndex={0}

@@ -2,7 +2,7 @@ import type { ImportReviewView, SuggestionView } from '@poii/contracts';
 import { reviewedAction } from '@/app/imports/library/actions';
 import { decideSuggestionsAction } from '@/app/suggestions/actions';
 import { apiTry } from '@/lib/api';
-import { plural } from '@/lib/labelling';
+import { plural, type PassageWords } from '@/lib/labelling';
 import { readerFoldHref } from '@/lib/folds';
 import { decisionRef } from '@/lib/suggestions';
 import { ActionForm, SubmitButton } from './ActionForm';
@@ -20,7 +20,7 @@ type Waiting = {
   canConfirm: boolean;
   /** The reading view's own address, to come back to after a decision. */
   back: string;
-  source: { id: string; revisionId: string; text: string };
+  source: { id: string; words: PassageWords };
 };
 
 // ADR-0015 §4, the review queue in the reading view (`?review=<batch id>`): where you are in the batch, and

@@ -37,6 +37,11 @@ import { SearchPageService } from './modules/search/search-page.service.js';
 import { SearchService } from './modules/search/search.service.js';
 import { SourcesController } from './modules/sources/sources.controller.js';
 import { SourcesService } from './modules/sources/sources.service.js';
+import { OriginalsService } from './modules/sources/originals.service.js'; // ADR-0023 §8
+import { RevisionFromOriginalService } from './modules/sources/revision-from-original.service.js'; // ADR-0023 §8
+import { FilesController } from './modules/sources/files.controller.js'; // ADR-0025 files that are not text
+import { FilesService } from './modules/sources/files.service.js';
+import { ReadAgainService } from './modules/sources/read-again.service.js'; // ADR-0025 §5 read again
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 import { RecognitionService } from './modules/sources/recognition.service.js';
 import { LinksController } from './modules/sources/links.controller.js'; // ADR-0015 §6 level 7
@@ -87,6 +92,8 @@ import { UploadsService } from './modules/uploads/uploads.service.js';
 // ADR-0015 §4 import library
 import { ImportLibraryController } from './modules/import-library/import-library.controller.js';
 import { ImportLibraryService } from './modules/import-library/import-library.service.js';
+import { RawExportBackfillController } from './modules/import-library/raw-export-backfill.controller.js'; // ADR-0023 §8
+import { RawExportBackfillService } from './modules/import-library/raw-export-backfill.service.js';
 // ADR-0015 §5 files and folders
 import { FilingController, FoldersController, ProjectsController } from './modules/organise/organise.controller.js';
 import { OrganiseService } from './modules/organise/organise.service.js';
@@ -109,6 +116,11 @@ import { ShareLinksService } from './modules/sharing/share-links.service.js';
 // ADR-0015 §13 connector: only while POII_CONNECTOR_ENABLED=true; otherwise none of its routes exists (404).
 import { ConnectorController, ConnectorMcpController, ConnectorWellKnownController } from './modules/connector/connector.controller.js';
 import { ConnectorService } from './modules/connector/connector.service.js';
+// ADR-0026 saving chats from connected tools: only while POII_CAPTURE_ENABLED=true; otherwise none of its routes exists (404).
+import { CAPTURE_MESSAGES_PATH, captureBodyLimit } from './modules/connector/capture-body.js';
+import { CaptureController } from './modules/connector/capture.controller.js';
+import { CaptureService } from './modules/connector/capture.service.js';
+import { CaptureSettler } from './modules/connector/capture-settler.js';
 import { ChatsController } from './modules/chats/chats.controller.js'; // ADR-0020 Ask POII
 import { ChatsService } from './modules/chats/chats.service.js';
 
@@ -135,6 +147,7 @@ export function createPorts(settings: Settings, db: Db): Ports {
 
 export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl), ports: Ports = createPorts(settings, db)) {
   const connector = settings.connector !== null; // ADR-0015 §13
+  const capture = settings.capture !== null; // ADR-0026
   @Module({
     controllers: [
       HealthController, IdentityController, SourcesController, RecordsController, ViewsController, QuestionsController, ChangesController, SearchController,
@@ -146,10 +159,12 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ImportsController, // #20
       JobsController, UploadsController, // ADR-0017
       ImportLibraryController, // ADR-0015 §4
+      RawExportBackfillController, // ADR-0023 §8
       ProjectsController, FoldersController, FilingController, // ADR-0015 §5
       LabelsController, AssignmentsController, RulesController, // ADR-0015 §6
       SuggestionsController, // ADR-0021 organising suggestions
       LinksController, // ADR-0015 §6 level 7
+      FilesController, // ADR-0025 files that are not text
       MetricsController, // ADR-0015 §8 monitoring
       PageTimingController, // ADR-0015 Targets: page speed from people's browsers, into /metrics only
       WebErrorsController, // ADR-0015 Targets: the web app's own errors and its browsers', into /metrics only
@@ -158,6 +173,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ChatsController, // ADR-0020 Ask POII
       FrameController, HomeController, FilesPageController, ReaderController, LabelPageController, ProjectPageController, RecordPageController, PicturePageController, // the frame, Home, Files and folders, the Reader, a label's, a project's and a record's page and the picture in one call each
       ...(connector ? [ConnectorController, ConnectorMcpController, ConnectorWellKnownController] : []), // ADR-0015 §13
+      ...(capture ? [CaptureController] : []), // ADR-0026
     ],
     providers: [
       { provide: SETTINGS, useValue: settings },
@@ -169,9 +185,11 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       // ADR-0015 §8: first, so the route template is known even when the context interceptor refuses the request.
       { provide: APP_INTERCEPTOR, useClass: RouteTemplateInterceptor },
       { provide: APP_INTERCEPTOR, useClass: ContextInterceptor },
-      IdentityService, SourcesService, RecordsService, ViewsService, SearchService, SearchPageService, ExportsService, BackupService,
+      IdentityService, SourcesService, OriginalsService, RecordsService, ViewsService, SearchService, SearchPageService, ExportsService, BackupService,
       RecognitionService, PassageIndexer, // ADR-0015 §6 and §8
       LinksService, // ADR-0015 §6 level 7
+      FilesService, // ADR-0025 files that are not text
+      ReadAgainService, // ADR-0025 §5 read again
       AiService, AiCapsService, AiConsentService, // #13 AI; ADR-0015 §11 caps; ADR-0019 consents
       OrganiseRunService, // ADR-0021 §9 organising runs
       AiResultExpiry, // ADR-0018 §6 stored results expire
@@ -181,6 +199,8 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ImportsService, // #20
       JobRunner, JobsService, UploadsService, // ADR-0017
       ImportLibraryService, // ADR-0015 §4
+      RawExportBackfillService, // ADR-0023 §8
+      RevisionFromOriginalService, // ADR-0023 §8: a new readable copy when a person asks
       OrganiseService, // ADR-0015 §5
       LabelsService, RulesService, // ADR-0015 §6
       SuggestionsService, // ADR-0021 organising suggestions
@@ -191,6 +211,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ShareLinksService, // ADR-0016 slice 2
       ChatsService, // ADR-0020 Ask POII
       ...(connector ? [ConnectorService] : []), // ADR-0015 §13
+      ...(capture ? [CaptureService, CaptureSettler] : []), // ADR-0026
       // ADR-0015 §8 error tracking: off (sends nothing) while POII_ERROR_TRACKING_DSN is unset.
       { provide: ErrorReporter, useFactory: (s: Settings) => new ErrorReporter(s.errorTracking, s.version), inject: [SETTINGS] },
     ],
@@ -216,6 +237,8 @@ export function configureHttpApp(app: INestApplication, ports: Ports): void {
   // #14 auth and tokens
   const signin = signInAdapter(ports);
   if (signin) http.use(AUTH_BASE_PATH, ...signin.httpHandlers());
+  // ADR-0026 §9: the capture route reads at most 2 MB, refused before parsing (413 capture_request_too_large).
+  http.use(CAPTURE_MESSAGES_PATH, captureBodyLimit());
   http.useBodyParser('json', { limit: JSON_BODY_LIMIT });
   // ADR-0017: upload parts arrive as raw bytes (at most POII_UPLOAD_CHUNK_BYTES, 32 MiB at the very most).
   http.useBodyParser('raw', { type: 'application/octet-stream', limit: UPLOAD_PART_BODY_LIMIT });

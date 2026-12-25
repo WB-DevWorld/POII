@@ -10,11 +10,16 @@
 //   this module), so pages that need an id (a source, a record) have one. CI runs one worker for every spec file, so
 //   specs that run earlier add sources after the seed: never assume the seed's source is on the first page of a
 //   paged list such as Files and folders (50 a page); page to it, as keyboard.spec.ts does.
+// - SCREENS_ONLY: set it to a regular expression, and only the pages whose name it matches are walked, by every spec
+//   that walks SCREEN_PAGES (to check new screens at every size without walking all of them). Unset, as in CI: all.
+// - Two pages of "Work with a model" (`mockModel`) need AI on and a model's answer, so they open on a clean install with
+//   the MOCKED model instead (work-screens.ts, its `workSeed` in `seed.work`); the rest on the suite's own servers (AI off).
 import AxeBuilder from '@axe-core/playwright';
 import { request, type Page, type TestInfo } from '@playwright/test';
 import { DEVICE_WIDTHS } from '../src/lib/navigation';
 import { fontsReady } from './fonts-ready';
 import { expect } from './security-guard';
+import { bringInFile, tenPagePdf } from './files-api';
 import { untracedAgent } from './untraced-agent';
 
 const apiUrl = `http://127.0.0.1:${Number(process.env.SMOKE_API_PORT ?? 3001)}`;
@@ -58,13 +63,36 @@ export type ScreenSeed = {
   decisionSelect: string;
   /** An Ask POII chat about the source (ADR-0020 §9), its first question answered without AI. */
   chatId: string;
+  /** ADR-0025: a ten-page PDF brought in, read in part (pages 3 and 7 are pictures), filed in the project's folder. */
+  fileSourceId: string;
+  /** A passage on its page 5 ("start-end"), picked: the Reader names its place. */
+  fileSelect: string;
+  /** The job that refused a recording brought in as a file: the page that waits on it says so. */
+  refusedJobId: string;
+  /** The clean install with the MOCKED model and its chat of "Work with a model", where a spec took it (work-screens.ts). */
+  work?: WorkScreenSeed | null;
 };
 
-/** `menu: false`: a page shown without the app's menu (sign-in), checked for that instead. */
-export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => string); menu?: false };
+/**
+ * ADR-0024 §13: a chat of "Work with a model" on a clean install with the MOCKED model (work-screens.ts): its web
+ * address, and its question waiting under "Ask every time" for the check of step `roundNo`.
+ */
+export type WorkScreenSeed = { webUrl: string; chatId: string; turnNo: number; roundNo: number };
+
+/**
+ * `menu: false`: a page shown without the app's menu (sign-in), checked for that instead. `mockModel`: a page that needs AI
+ * on and a model's answer, opened on the install with the MOCKED model (work-screens.ts): its path is a whole address.
+ */
+export type ScreenPage = { name: string; path: string | ((seed: ScreenSeed) => string); menu?: false; mockModel?: true };
+
+/** A page of the install with the MOCKED model, by its chat; a spec that walks it takes `workSeed` from work-screens.ts. */
+function onWorkInstall(seed: ScreenSeed, path: (work: WorkScreenSeed) => string): string {
+  if (!seed.work) throw new Error('This page needs the install with the mocked model: give the seed `work` from work-screens.ts (workSeed).');
+  return `${seed.work.webUrl}${path(seed.work)}`;
+}
 
 /** Every page the suite can reach. Add a page in one line: `{ name, path }`, the path a string or built from the seed. */
-export const SCREEN_PAGES: ScreenPage[] = [
+const ALL_SCREEN_PAGES: ScreenPage[] = [
   { name: 'Home', path: '/' },
   { name: 'Home from the menu', path: '/home' },
   { name: 'Files and folders', path: '/files' },
@@ -98,6 +126,19 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Reading a long source at a passage on a later page', path: s => `/sources/${s.longSourceId}/read?start=30000&end=30200` },
   { name: 'Reading a long source, a page in the middle', path: s => `/sources/${s.longSourceId}/read?page=2` },
   { name: 'Reading a source, a decision awaiting review open', path: s => `/sources/${s.longSourceId}/read?mark=${s.longDecisionEvidenceId}` },
+  // ADR-0023 §8: the page that asks first, for a source with no raw export (nothing to offer); readable-copy.spec.ts
+  // opens it with an offer, at a phone's width.
+  { name: 'A new readable copy, nothing to make', path: s => `/sources/${s.sourceId}/readable-copy` },
+  // ADR-0025: a file that is not text. Its Reader by page (two pages with no text among them), at a passage picked on
+  // a page, with the Details panel open; its source page, with the file's new version as the revision form; and the
+  // page that waits on a bring-in, here for a job that refused the file and for no job at all. "Add a source" with
+  // its file field is "Add a source" above.
+  { name: 'A file read in part, in the Reader', path: s => `/sources/${s.fileSourceId}/read` },
+  { name: 'A file in the Reader, a passage on a page picked', path: s => `/sources/${s.fileSourceId}/read?select=${s.fileSelect}` },
+  { name: 'A file in the Reader, the details panel open', path: s => `/sources/${s.fileSourceId}/read?details=1` },
+  { name: 'A file, its source page', path: s => `/sources/${s.fileSourceId}` },
+  { name: 'A file brought in, refused by its job', path: s => `/sources/new/file/${s.refusedJobId}` },
+  { name: 'A file brought in, no such job', path: `/sources/new/file/${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
   { name: 'Check before it is sent', path: s => `/ai/check/${s.sourceId}` },
   // Ask POII (ADR-0020 §9). With AI off (as here) the preview says why nothing can be sent, and nothing was sent for the
   // chat's question; ask.spec.ts opens them with answers, with AI on through the mocked provider.
@@ -110,6 +151,12 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // ADR-0021 §10: with AI off (as here) the page says so; organise-page.spec.ts opens every state with AI on (mocked).
   { name: 'Organising with AI', path: s => `/ai/organise?source=${s.sourceId}` },
   { name: 'An organising run', path: s => `/ai/organise?source=${s.sourceId}&run=${'0'.repeat(8)}-0000-7000-8000-${'0'.repeat(12)}` },
+  // ADR-0024 §13, "Work with a model": the page that changes what a chat may read, and the round check of "Ask every
+  // time" (its question waits after a step whose reply asked to read). This mode is offered only with AI on, and the
+  // check needs a model's answer, so both open on the install with the MOCKED model (work-screens.ts), as
+  // ask-work.spec.ts reaches them.
+  { name: 'What the model may read in a chat', path: s => onWorkInstall(s, w => `/ask/${w.chatId}/scope`), mockModel: true },
+  { name: 'What the model asks to read', path: s => onWorkInstall(s, w => `/ask/${w.chatId}/turns/${w.turnNo}/rounds/${w.roundNo}`), mockModel: true },
   { name: 'Waiting for review', path: '/records?reviewState=candidate' },
   { name: 'All records', path: '/records' },
   { name: 'A confirmed record', path: s => `/records/${s.decisionId}` },
@@ -122,6 +169,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // The search page before a search, and after one that finds nothing: each says what to do next (ADR-0023 §6).
   { name: 'Search, nothing typed', path: '/search' },
   { name: 'Search, nothing found', path: s => `/search?q=nothingholds${s.runId}` },
+  // The front door for bringing things in: it leads to the three ways below, which keep their addresses.
+  { name: 'Bring in', path: '/bring-in' },
   { name: 'Import', path: '/imports' },
   { name: 'Import library', path: '/imports/library' },
   { name: 'Bring in an export or files', path: '/imports/library/new' },
@@ -163,6 +212,16 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'A shared page', path: `/s/poii_shr_${'S'.repeat(43)}`, menu: false },
   { name: 'Page not found', path: '/no-such-page' },
 ];
+
+const only = process.env.SCREENS_ONLY ? new RegExp(process.env.SCREENS_ONLY) : null;
+export const SCREEN_PAGES: ScreenPage[] = only ? ALL_SCREEN_PAGES.filter(page => only.test(page.name)) : ALL_SCREEN_PAGES;
+
+/**
+ * SCREEN_PAGES that open on the suite's own servers (AI off), and those that open on the install with the MOCKED model
+ * (`mockModel`, work-screens.ts). A walk of every page walks both: the second with `workSeed` in its seed.
+ */
+export const SCREEN_PAGES_AI_OFF: ScreenPage[] = SCREEN_PAGES.filter(p => !p.mockModel);
+export const SCREEN_PAGES_MOCK_MODEL: ScreenPage[] = SCREEN_PAGES.filter(p => p.mockModel);
 
 export const pathOf = (page: ScreenPage, seed: ScreenSeed) => (typeof page.path === 'string' ? page.path : page.path(seed));
 
@@ -360,12 +419,26 @@ async function makeSeed(): Promise<ScreenSeed> {
     const { chatId } = (await chatResponse.json()) as { chatId: string };
     const answered = await api.post(`/v1/chats/${chatId}/turns/1/send`, { data: { withoutAi: true } });
     expect(answered.ok(), `send without AI: ${answered.status()} ${await answered.text()}`).toBeTruthy();
+    // ADR-0025: a PDF of this run's own, brought in and read (its pages 3 and 7 hold no text), filed in the folder; and
+    // a recording brought in as a file, which its job refuses.
+    const fileJob = await bringInFile(api, apiUrl, { bytes: tenPagePdf(runId), fileName: 'depot-plan.pdf', title: `Depot plan, a PDF ${runId}` });
+    expect(fileJob.status, `bringing in a PDF: ${JSON.stringify(fileJob.error)}`).toBe('succeeded');
+    const fileSourceId = (fileJob.result as { sourceId: string }).sourceId;
+    await post('/v1/filing', { sourceIds: [fileSourceId], folderId: folder.id });
+    const fileText = ((await (await api.get(`/v1/sources/${fileSourceId}/reading`)).json()) as { revision: { contentText: string } }).revision.contentText;
+    const onPage5 = 'The depot opens at 04:00 on page 5.';
+    const fileAt = fileText.indexOf(onPage5);
+    expect(fileAt, 'the PDF was read').toBeGreaterThan(0);
+    const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]), Buffer.from(` ${runId}\n`)]);
+    const refused = await bringInFile(api, apiUrl, { bytes: webm, fileName: 'meeting.webm', mediaType: 'video/webm', title: `A recording ${runId}` });
+    expect(refused.status, 'a recording is refused').toBe('failed');
     return {
       runId, word, sourceId: source.id, sourceTitle, decisionId: decision.id, decisionEvidenceId: decision.evidence![0]!.id,
       candidateId: candidate.id, linkedSourceId: summary.id,
       labelId: topic.id, narrowerLabelId: narrower.id, ruleId: rule.rule.id, longSourceId: long.id,
       longDecisionId: longRecord.id, longDecisionEvidenceId: longRecord.evidence![0]!.id, archivedProjectId: archivedProject.id, projectId: project.id,
       revisionId: currentRevision.id, decisionSelect: `${passage.startChar}-${passage.endChar}`, chatId,
+      fileSourceId, fileSelect: `${fileAt}-${fileAt + onPage5.length}`, refusedJobId: refused.id,
     };
   } finally {
     await api.dispose();
