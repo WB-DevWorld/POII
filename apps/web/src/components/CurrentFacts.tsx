@@ -1,6 +1,6 @@
 import type { RecordCurrentFacts } from '@poii/contracts';
 import { AnchorBadge } from '@/components/Badges';
-import { formatTime, lineRange } from '@/lib/format';
+import { formatDay, formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
 import { readerPassageHref } from '@/lib/offsets';
 import { shortQuote } from '@/lib/short-quote';
@@ -12,17 +12,18 @@ import s from './CurrentFacts.module.css';
 // same code as GET /v1/decisions/current. Each row also quotes the words its record rests on, short (lib/short-quote.ts)
 // (ADR-0023 §6: a record is shown with the quote it came from); the record's page and the source show all of it.
 
-export function Staleness({ label, last }: { label: RecordCurrentFacts['staleness']['label']; last: string | null }) {
+/** Whether it was seen in practice lately, as a tag; when that was is among the facts under the row. */
+export function Staleness({ label }: { label: RecordCurrentFacts['staleness']['label'] }) {
   const tone = label === 'observed' ? 'ok' : label === 'stale' ? 'warn' : '';
   return (
-    <span>
-      <span className={`tag ${tone}`.trim()} data-testid="staleness" data-code={label} title={codeTitle(stalenessTerms, label)}>
-        {labelOf(stalenessTerms, label)}
-      </span>
-      <span className="hint">{last ? ` last seen in practice ${formatTime(last)}` : ' never recorded as seen in practice'}</span>
+    <span className={`tag ${tone}`.trim()} data-testid="staleness" data-code={label} title={codeTitle(stalenessTerms, label)}>
+      {labelOf(stalenessTerms, label)}
     </span>
   );
 }
+
+/** "25 Dec 2026, 02:34 UTC": the day as the rows write it, with the minute of formatTime. */
+const dayAndTime = (iso: string) => `${formatDay(iso)}, ${formatTime(iso).slice(11)}`;
 
 /**
  * `quoted`: the row above already quotes the words (RecordRow's `quote`, right under the sentence, ADR-0023 §6), so
@@ -30,12 +31,15 @@ export function Staleness({ label, last }: { label: RecordCurrentFacts['stalenes
  */
 export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFacts; quoted?: boolean }) {
   const evidence = facts.primaryEvidence;
+  const seen = facts.staleness.lastObservedAt;
   return (
-    <>
+    <div className={s.facts}>
       <p>
         Confirmed by <strong>{facts.approval.approvedByDisplayName}</strong> (
-        <span data-code={facts.approval.authority}>{labelOf(authorityTerms, facts.approval.authority)}</span> authority) at{' '}
-        <time dateTime={facts.approval.approvedAt}>{formatTime(facts.approval.approvedAt)}</time>
+        <span data-code={facts.approval.authority}>{labelOf(authorityTerms, facts.approval.authority)}</span> authority) on{' '}
+        <time dateTime={facts.approval.approvedAt}>{dayAndTime(facts.approval.approvedAt)}</time>
+        {' · '}
+        {seen ? <>last seen in practice <time dateTime={seen}>{dayAndTime(seen)}</time></> : 'never recorded as seen in practice'}
       </p>
       {facts.replaced.length ? (
         <div>
@@ -44,7 +48,7 @@ export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFa
             {facts.replaced.map(r => (
               <li key={r.id}>
                 <a href={`/records/${r.id}`}>{r.title}</a>
-                {r.approvedAt ? <span className="hint"> (confirmed {formatTime(r.approvedAt)})</span> : null}
+                {r.approvedAt ? <span className="hint"> (confirmed {formatDay(r.approvedAt)})</span> : null}
               </li>
             ))}
           </ol>
@@ -77,6 +81,6 @@ export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFa
       ) : (
         <p className="hint">No main evidence.</p>
       )}
-    </>
+    </div>
   );
 }

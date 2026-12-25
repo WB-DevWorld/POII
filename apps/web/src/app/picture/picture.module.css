@@ -6,12 +6,6 @@
   max-width: var(--page-broad);
 }
 
-.lede {
-  color: var(--muted);
-  font-size: var(--text-lg);
-  max-width: 70ch;
-}
-
 /* The head: the title and its sentence, with the one main action beside them ("Review the N waiting"). */
 .head {
   display: flex;
@@ -25,8 +19,8 @@
   min-width: 0;
 }
 
-.headWords .lede {
-  margin-bottom: 0;
+.headWords :global(.lede) {
+  margin: 0;
 }
 
 /* The view (sketch): "Area: <project>" and "as of today / as it was on <day>", then what it shows; "Share by link" is
@@ -35,13 +29,15 @@
    part of the "when" (the switch, the day) has a basis in rem, wider than its words in either font, so a line breaks
    at the same place whether the page is painted in a fallback font or in Geist. When the breaks followed the words, a
    font that came a second late moved the day to the next line, and the cards under it with it (fonts.spec.ts: a layout
-   shift of 0.13 on a phone, over the budget of 0.1). */
+   shift of 0.13 on a phone, over the budget of 0.1). Beside the side menu the three parts are one row (13.5 + 27.25 + 18
+   rem and their gaps); in a narrower window the buttons take the next row; on a phone each part, and each part of the
+   "when", has a row of its own. */
 .view {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  margin: 1.25rem 0 0.25rem;
+  gap: 0.5rem 0.75rem;
+  margin: var(--space-5) 0 0;
 }
 
 /* "Area" and its list. Sized by its own basis, not by the longest project name, so a long name never makes the page
@@ -50,7 +46,8 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  flex: 0 1 20rem;
+  flex: 3 1 13.5rem;
+  max-width: 17rem;
   min-width: 0;
 }
 
@@ -75,11 +72,11 @@
 }
 
 .when {
-  flex: 1 1 24rem;
+  flex: 0 1 27.25rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.75rem;
+  gap: 0.5rem 0.75rem;
   border: 0;
   margin: 0;
   padding: 0;
@@ -91,7 +88,7 @@
    The radio button itself lies over its label, unseen, so the keyboard, a click and a screen reader all work it as
    a radio button; its focus ring is drawn on the label. */
 .seg {
-  flex: 0 1 15.5rem;
+  flex: 0 1 16rem;
   max-width: 100%;
   display: inline-flex;
   flex-wrap: wrap;
@@ -143,7 +140,7 @@
 }
 
 .when input[type='date'] {
-  flex: 1 1 11rem;
+  flex: 0 1 10.5rem;
   min-width: 0;
   min-height: var(--target);
   width: auto;
@@ -163,6 +160,7 @@
 .quiet:global(.button) {
   border-color: transparent;
   background: transparent;
+  box-shadow: none;
   color: var(--fg-2);
 }
 
@@ -170,9 +168,21 @@
   background: var(--surface-2);
 }
 
+/* A phone: every part as wide as the line. */
+@media (width < 43.75em) {
+  .field,
+  .when,
+  .seg,
+  .when input[type='date'] {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}
+
 .showing {
   color: var(--muted);
-  margin: 0.25rem 0 0;
+  font-size: var(--text-sm);
+  margin: 0.75rem 0 0;
   overflow-wrap: anywhere;
 }
 
@@ -191,7 +201,7 @@
   font-size: var(--text-md);
   font-weight: 600;
   color: var(--muted);
-  margin: 0.75rem 0 0.25rem;
+  margin: 0 0 0.25rem;
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
@@ -234,7 +244,7 @@
 
 @media (min-width: 64em) {
   .columns {
-    grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+    grid-template-columns: minmax(0, 1.65fr) minmax(17rem, 1fr);
   }
 }
 
@@ -250,7 +260,13 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
-  padding: 1.25rem 1.375rem;
+  padding: 1.375rem 1.5rem 0.75rem;
+}
+
+@media (width < 43.75em) {
+  .part {
+    padding: 1.125rem var(--space-4) 0.5rem;
+  }
 }
 
 /* A card's heading takes the section heading's size (28 px, 24 on a phone; globals.css), with its count beside it. */
@@ -262,6 +278,11 @@
   margin: 0 0 0.75rem;
   color: var(--muted);
   font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.review {
+  margin: 0 0 0.25rem;
 }
 
 /* Waiting for review is a plain card like the others (the New look): what is to do is said by its heading, its count
@@ -279,10 +300,16 @@
 .items li {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
-  padding: 0.5rem 0;
+  gap: 0.25rem;
+  padding: 0.75rem 0;
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
+}
+
+/* The line is between rows: a list's first row starts under its heading without one. */
+.items li:first-child {
+  border-top: 0;
+  padding-top: 0.5rem;
 }
 
 .meta {
@@ -292,6 +319,7 @@
 }
 
 .empty {
+  margin: 0 0 0.75rem;
   color: var(--muted);
 }
 
@@ -300,11 +328,14 @@
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
-  margin-bottom: 0.75rem;
+  margin: 0.25rem 0 0.5rem;
 }
 
 .since label {
   margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 /* Never wider than the form: a date field's own width grows with the text, past a phone's at a large text size. */

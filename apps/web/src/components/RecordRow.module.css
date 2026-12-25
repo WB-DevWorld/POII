@@ -19,19 +19,43 @@
 .row {
   display: flex;
   flex-direction: column;
-  gap: 0.125rem;
+  gap: 0.25rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-/* The sentence: the largest thing in the row, and a comfortable target. */
+/* A row's links are 44 px targets that take no room: the target is laid over the line by ::after, so the lines keep an
+   even rhythm whether a sentence takes one line or two. The way back to where it was said takes its extra room from
+   above and the project's link from below, so that the two never share a spot. */
+.title,
+.from a,
+.where a {
+  position: relative;
+  display: inline-block;
+}
+
+.title::after,
+.from a::after,
+.where a::after {
+  content: "";
+  position: absolute;
+  inset: -0.6875rem 0;
+}
+
+.from a::after {
+  inset: -1.375rem 0 -0.125rem;
+}
+
+.where a::after {
+  inset: -0.125rem 0 -1.375rem;
+}
+
+/* The sentence: the largest thing in the row. */
 .title {
   align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
   font-weight: 600;
   font-size: var(--text-md);
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
@@ -65,29 +89,35 @@
   margin: 0;
   color: var(--row-muted, var(--muted));
   font-size: var(--text-sm);
+  line-height: 1.5;
 }
 
-.from a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
+/* The line holds the room its link's target takes below it (.where a::after), and gives it back to what follows. */
+.where {
+  padding-bottom: 1.375rem;
+  margin-bottom: -1.375rem;
 }
 
-.where a {
-  display: inline-block;
-  padding: 0.25rem 0;
+/* A date keeps to one line: "on 25 Dec" never leaves its year behind. */
+.where time {
+  white-space: nowrap;
 }
 
-.tags {
-  margin: 0.125rem 0 0;
+/* Where it was said and who said it are two lines of one small print, close together. */
+.said + .where {
+  margin-top: -0.125rem;
+}
+
+.tags.tags {
+  margin: 0.25rem 0;
 }
 
 .tags:empty {
   display: none;
 }
 
-/* The Records page's look (variant "card"): each record a card of its own (padding 22/24, 18 px radius, 14 px between
-   its parts), its sentence a serif heading of 26 px, 22 px in a narrow card. The card is a size container, so the
+/* The Records page's look (variant "card"): each record a card of its own (padding 22/24, 18 px radius, 10 to 14 px
+   between its parts), its sentence a serif heading of 26 px, 22 px in a narrow card. The card is a size container, so the
    heading follows the card's own width, not the window's. */
 .cards {
   list-style: none;
@@ -99,7 +129,10 @@
 
 .card {
   container-type: inline-size;
-  gap: 0.875rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-4);
+  row-gap: 0;
   padding: 1.375rem 1.5rem;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -111,6 +144,7 @@
   margin: 0;
   font-size: clamp(1.375rem, 1rem + 2.5cqi, 1.625rem);
   line-height: 1.15;
+  text-wrap: balance;
 }
 
 /* The sentence is the heading's link: the heading's face, size and colour, still a 44 px target; underlined when
@@ -126,10 +160,71 @@
   text-decoration: underline;
 }
 
-/* The card's gap spaces its parts: what a list puts under the sentence (notes, the facts of a record that counts now,
-   the actions) brings no margin of its own. */
-.card > :is(p, div, details, form),
-.card .words,
+/* The card spaces its parts itself: the words close under the sentence, the small print close under the words, and
+   what a list puts after them (the facts of a record that counts now, the actions) a little further down. */
+.card > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.card > :is(p, div, details, form) {
+  margin: 0.875rem 0 0;
+}
+
+.card > .said {
+  margin-top: 0.625rem;
+}
+
 .card .from {
-  margin: 0;
+  margin-top: 0.375rem;
+}
+
+/* Over a card's project link there is less room below, so this target reaches further up. */
+.card .from a::after {
+  inset: -1.75rem 0 -0.125rem;
+}
+
+.card > .where {
+  margin: 0.375rem 0 -1.375rem;
+}
+
+/* What follows, the buttons above all, lies over that room. */
+.where ~ * {
+  position: relative;
+}
+
+.card > .said + .where {
+  margin-top: 0;
+}
+
+.card > .tags {
+  margin-top: 0.625rem;
+}
+
+/* In a wide card the tags stand at the top right, level with the sentence. They are still read after the words: their
+   place in the page is after them (ADR-0023 §6). */
+@container (width >= 38rem) {
+  .card > .sentence {
+    grid-column: 1;
+  }
+
+  .card > .tags {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    justify-content: flex-end;
+    max-width: 23rem;
+    margin: 0.25rem 0 0;
+  }
+
+  .card > .tags > :global(.tag) {
+    margin-right: 0;
+  }
+}
+
+/* A narrow card: a phone's padding. */
+@media (width < 43.75em) {
+  .card {
+    padding: 1.125rem var(--space-4);
+  }
 }
