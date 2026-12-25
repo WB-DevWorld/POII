@@ -56,16 +56,6 @@
   content: "";
 }
 
-/* The ring goes round the card, which is what a press lands on. */
-.title:focus-visible {
-  outline: none;
-}
-
-.title:focus-visible::after {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .text {
   color: var(--muted);
   font-size: var(--text-sm);
