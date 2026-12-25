@@ -24,7 +24,7 @@ import { recordsListReturn } from '@/lib/notices';
 import { readingReturn } from '@/lib/reading';
 import { retryKey } from '@/lib/retry-key';
 import { SESSION_COOKIE } from '@/lib/session';
-import { SAMPLE_CONVERSATION, SAMPLE_DECISION, SAMPLE_TITLE, sampleSpan } from '@/lib/sample';
+import { BACKUP_SAMPLE, BACKUP_SAMPLE_VALUE, PLANT_SALE_SAMPLE, sampleSpan } from '@/lib/sample';
 
 class InputProblem extends Error {
   constructor(message: string, readonly code = 'invalid_input') {
@@ -220,33 +220,40 @@ export async function createSourceAction(_state: ActionState, fd: FormData): Pro
 }
 
 /**
- * ADR-0015 §3, the Start screen of an empty workspace: bring in the made-up sample conversation (lib/sample.ts)
- * with one suggestion already marked, and open it for reading. Bringing it in again changes nothing.
+ * Home (ADR-0015 §3, ADR-0023 §4): bring in a made-up sample conversation (lib/sample.ts), the plant sale or, from its
+ * own button, the backup time, with one suggestion already marked, and open it for reading. Bringing it in again
+ * changes nothing.
  */
-export async function createSampleAction(_state: ActionState, _fd: FormData): Promise<ActionState> {
+export async function createSampleAction(_state: ActionState, fd: FormData): Promise<ActionState> {
+  const backup = fd.get('sample') === BACKUP_SAMPLE_VALUE;
+  const sample = backup ? BACKUP_SAMPLE : PLANT_SALE_SAMPLE;
   let sourceId: string;
+  let again: boolean;
   try {
     const source = await apiJson<SourceView>('/v1/sources', {
       method: 'POST',
-      body: { title: SAMPLE_TITLE, kind: 'paste', content: SAMPLE_CONVERSATION, mediaType: 'text/markdown', origin: { sample: true } },
+      body: { title: sample.title, kind: 'paste', content: sample.content, mediaType: 'text/markdown', origin: { sample: true } },
     });
     sourceId = source.id;
-    if (!source.deduplicated) {
+    again = source.deduplicated ?? false;
+    if (!again) {
       await apiJson<RecordDetail>('/v1/records', {
         method: 'POST',
         body: {
           kind: 'decision',
-          title: 'Run the nightly backup at 02:30 UTC',
+          title: sample.decisionTitle,
           statementMode: 'quoted',
           statedRole: 'unknown',
-          evidence: [{ sourceId: source.id, ...sampleSpan(SAMPLE_DECISION) }],
+          evidence: [{ sourceId: source.id, ...sampleSpan(sample) }],
         },
       });
     }
   } catch (error) {
     return failure(error);
   }
-  redirect(`/sources/${sourceId}/read?notice=sample`);
+  // The notice "sample" speaks of the open question at the end, which only the backup's chat has there. The plant sale's
+  // says what is true of it: one suggestion is marked in the text and nobody has confirmed it, or it was here already.
+  redirect(`/sources/${sourceId}/read?notice=${backup ? 'sample' : again ? 'deduplicated' : 'marked'}`);
 }
 
 export async function addRevisionAction(_state: ActionState, fd: FormData): Promise<ActionState> {
