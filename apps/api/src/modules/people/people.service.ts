@@ -14,7 +14,8 @@ import type { z } from 'zod';
 import { BetterAuthIdentity } from '../../adapters/better-auth.identity.js';
 import { sha256 } from '../../adapters/identity-secrets.js';
 import { OwnerTokenIdentity } from '../../adapters/owner-token.identity.js';
-import { requireCapability } from '../../authorization/authorization.js';
+import { resettablePeople } from '../../auth/password-reset.js';
+import { requireCapability, roleHolds } from '../../authorization/authorization.js';
 import { audit } from '../../common/audit.js';
 import { AppError, notFound } from '../../common/errors.js';
 import type { PoiiRequest, RequestContext } from '../../common/request-context.js';
@@ -68,6 +69,10 @@ export class PeopleService {
     @Inject(IDENTITY_PORT) private readonly identity: IdentityPort,
   ) {}
 
+  private hasSignIn(): boolean {
+    return (this.identity instanceof OwnerTokenIdentity ? this.identity.inner : this.identity) instanceof BetterAuthIdentity;
+  }
+
   /** Better Auth behind the identity port, or 409 invitations_need_local_signin. */
   private signIn(): BetterAuthIdentity {
     const inner = this.identity instanceof OwnerTokenIdentity ? this.identity.inner : this.identity;
@@ -89,6 +94,8 @@ export class PeopleService {
       .where(and(eq(invitation.workspaceId, ctx.workspace.id), isNull(invitation.usedAt), isNull(invitation.revokedAt), gt(invitation.expiresAt, new Date())))
       .orderBy(desc(invitation.createdAt), desc(invitation.id));
     const approvers = members.filter(({ member }) => member.role === 'approver' && !member.removedAt).map(({ member }) => member.actorId);
+    const others = members.filter(({ member }) => !member.removedAt && !roleHolds(member.role, 'manage_people')).map(({ member }) => member.actorId);
+    const resettable = this.hasSignIn() ? await resettablePeople(this.db.orm, ctx.workspace.id, others) : new Set<string>();
     const allowances = await allowanceViews(this.db.orm, ctx.workspace.id, approvers, new Date());
     return {
       members: members.map(({ member, displayName }): MemberView => ({
@@ -99,6 +106,7 @@ export class PeopleService {
         joinedAt: iso(member.joinedAt),
         removedAt: iso(member.removedAt),
         aiAllowance: allowances.get(member.actorId) ?? null,
+        canResetPassword: resettable.has(member.actorId),
       })),
       invitations: open.map(toInvitationView),
     };

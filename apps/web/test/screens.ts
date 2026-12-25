@@ -139,6 +139,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Undoing a rule', path: s => `/rules?undo=${s.ruleId}#confirm-${s.ruleId}` },
   { name: 'Glossary', path: '/glossary' },
   { name: 'Account', path: '/account' },
+  // Under local-owner (as here) there is no password: the page that says so. With one: password.signin.spec.ts.
+  { name: 'Change password', path: '/account/password' },
   { name: 'Settings', path: '/settings' },
   { name: 'People', path: '/settings/people' },
   // ADR-0015 §11: the limits and what was spent. Under local-owner (as here) the owner gets the "needs sign-in" note.
@@ -158,6 +160,9 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'An offline copy of a record', path: s => `/offline/record/${s.decisionId}`, menu: false },
   // Under local-owner every invitation is refused (invitations need local-signin): the refusal page, without a menu.
   { name: 'An invitation link', path: `/invitations/poii_inv_${'S'.repeat(43)}`, menu: false },
+  // A reset link that does not work, and the page after one that did. The form itself: password.signin.spec.ts.
+  { name: 'A password reset link', path: `/reset-password/poii_rst_${'S'.repeat(43)}`, menu: false },
+  { name: 'Password set', path: '/reset-password/done', menu: false },
   // Shared links (ADR-0016 slice 2): the owner's list, and a guest's page for a link that does not exist (no menu).
   { name: 'Shared links', path: '/sharing' },
   { name: 'A shared page', path: `/s/poii_shr_${'S'.repeat(43)}`, menu: false },

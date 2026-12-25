@@ -104,6 +104,8 @@ import { ErrorReporter } from './error-tracking/reporter.js'; // ADR-0015 §8 er
 import { InvitationsController, PeopleController } from './modules/people/people.controller.js'; // ADR-0016 slice 1
 import { PeopleService } from './modules/people/people.service.js';
 import { AiAllowanceService } from './modules/people/ai-allowance.service.js'; // ADR-0022
+import { PasswordController, PasswordResetsController } from './modules/people/password-reset.controller.js'; // ADR-0009 Amendment 1
+import { PasswordResetService } from './modules/people/password-reset.service.js';
 import { SharedController, ShareLinksController } from './modules/sharing/share-links.controller.js'; // ADR-0016 slice 2
 import { ShareLinksService } from './modules/sharing/share-links.service.js';
 // ADR-0015 §13 connector: only while POII_CONNECTOR_ENABLED=true; otherwise none of its routes exists (404).
@@ -154,6 +156,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       PageTimingController, // ADR-0015 Targets: page speed from people's browsers, into /metrics only
       WebErrorsController, // ADR-0015 Targets: the web app's own errors and its browsers', into /metrics only
       PeopleController, InvitationsController, // ADR-0016 slice 1
+      PasswordController, PasswordResetsController, // ADR-0009 Amendment 1
       ShareLinksController, SharedController, // ADR-0016 slice 2
       ChatsController, // ADR-0020 Ask POII
       FrameController, HomeController, FilesPageController, ReaderController, LabelPageController, ProjectPageController, RecordPageController, PicturePageController, // the frame, Home, Files and folders, the Reader, a label's, a project's and a record's page and the picture in one call each
@@ -187,6 +190,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       BackupJobs, // ADR-0015 §8 backups at any size
       ApiMetrics, // ADR-0015 §8 monitoring
       PeopleService, // ADR-0016 slice 1
+      PasswordResetService, // ADR-0009 Amendment 1
       AiAllowanceService, // ADR-0022 the approver's own AI allowance
       ShareLinksService, // ADR-0016 slice 2
       ChatsService, // ADR-0020 Ask POII

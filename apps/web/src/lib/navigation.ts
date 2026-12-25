@@ -198,12 +198,13 @@ export const accountNav: NavItem = {
 /**
  * Whether a page shows the app's menu. The sign-in pages do not: before signing in, every way in would lead straight
  * back to signing in (staging walk-through, 1 Dec 2026). Nor does an invitation (ADR-0016): the person opening it is
- * not a member yet. Nor does a shared page (ADR-0016 slice 2): its reader is a guest. The header with the POII mark
+ * not a member yet. Nor does a shared page (ADR-0016 slice 2): its reader is a guest. Nor does a password reset link: its person cannot sign in. The header with the POII mark
  * stays.
  */
 export function showsMenu(pathname: string): boolean {
   if (pathname === '/offline') return false; // ADR-0015 §10: the device keeps a copy of it, so it names no one.
-  return !(pathname === '/signin' || pathname.startsWith('/signin/') || pathname.startsWith('/invitations/') || pathname.startsWith('/s/'));
+  return !(pathname === '/signin' || pathname.startsWith('/signin/') || pathname.startsWith('/invitations/') || pathname.startsWith('/reset-password/')
+    || pathname.startsWith('/s/'));
 }
 
 /**

@@ -56,3 +56,27 @@ The agent sets: squash-only merges, delete branch on merge, auto-merge allowed, 
 The agent prepares the exact client request (callback, logout and backchannel URLs, PKCE, audience). You approve it in AccessLobby; the agent never changes AccessLobby.
 
 The request is `accesslobby-client-registration.md` in this folder (ADR-0012): client ids, exact redirect, post-logout and back-channel URLs on the web origin, PKCE S256, audience mapper, scope, expected claims, and paste-ready inputs for AccessLobby's own tooling. After it is applied, set `POII_ACCESSLOBBY_ISSUER`, `POII_ACCESSLOBBY_CLIENT_ID` and `POII_ACCESSLOBBY_API_URL` (see `.env.example`).
+
+## 9. A forgotten password
+
+**Someone else in your workspace** forgot theirs: make them a password reset link and pass it on yourself (docs/api.md, "Changing and resetting a password"). It works once, for one hour, and signs them out everywhere.
+
+**You, the owner**, forgot yours: use the server. POII sends no email, and `POII_OWNER_BOOTSTRAP_PASSWORD` does nothing once your sign-in exists. Whoever can do this already controls the server. Work in the server's own shell, not in a Dokploy schedule: a schedule keeps the output, and the output holds the link.
+
+1. Find the API container: `docker ps --format '{{.Names}}'`.
+2. Make a one-time link:
+
+   ```bash
+   docker exec <api container> node dist/password-reset-cli.js
+   ```
+
+   It prints a link on POII's own address. Open it in your browser within an hour and choose the new password. A new link ends the one before it.
+3. Or set the password at once, without a link. It is read from standard input; never write it in the command itself, where the shell history and the process list keep it:
+
+   ```bash
+   read -rs NEW_PASSWORD && printf '%s' "$NEW_PASSWORD" | docker exec -i <api container> node dist/password-reset-cli.js --password-stdin; unset NEW_PASSWORD
+   ```
+
+4. Sign in with your login (`POII_OWNER_LOGIN`, `owner` unless it was set otherwise) and the new password.
+
+Both end every session of yours and are in the audit log as made on the server. Owner tokens and connected assistants keep working: if someone else may have known the old password, revoke them on Tokens and Assistants too. On your own computer the command is `pnpm --filter @poii/api password:reset`, with the API's environment. "This POII has no owner with a password yet" means the API never started with `POII_OWNER_BOOTSTRAP_PASSWORD`.

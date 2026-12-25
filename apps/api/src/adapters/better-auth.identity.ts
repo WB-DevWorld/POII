@@ -20,14 +20,15 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api';
 import { toNodeHandler } from 'better-auth/node';
 import { username } from 'better-auth/plugins/username';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, type SQL } from 'drizzle-orm';
 import type { Settings } from '../config.js';
+import { dropResetLinks } from '../auth/password-reset.js';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '../auth/settings.js';
 import { AppError } from '../common/errors.js';
 import { notAMember } from '../common/membership.js';
 import { newId } from '../common/util.js';
 import type { Db } from '../db/client.js';
-import { actor, auditEvent, authAccount, authUser, betterAuthSchema, oauthAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
+import { actor, auditEvent, authAccount, authSession, authUser, betterAuthSchema, oauthAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
 import type { ActorRow, WorkspaceRow } from '../db/types.js';
 import type { IdentityPort, IdentityRequest, ResolvedIdentity } from '../ports/identity.js';
 import { assertNotCrossSite, clientAddress, header, originOf } from './identity-secrets.js';
@@ -85,6 +86,8 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
   isOwnerUser: (userId: string) => Promise<boolean>;
   sessionVerdict: (userId: string) => Promise<SessionVerdict>;
   audit: (userId: string, action: string, details?: Record<string, unknown>) => Promise<void>;
+  /** ADR-0009 Amendment 1: the person set a password themselves, so a reset link still open ends. */
+  passwordChanged: (userId: string) => Promise<void>;
   /** #17: audit in the owner's workspace, attributed to the user's actor when given. */
   auditOwner: (action: string, details: Record<string, unknown>, userId?: string) => Promise<void>;
   log: Log;
@@ -104,6 +107,15 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
   const httpPaths: ReadonlySet<string> = new Set([
     ...HTTP_AUTH_PATHS, ...(accessLobby ? ACCESSLOBBY_AUTH_PATHS : []), ...(settings.connector ? connectorAuthPaths(settings.connector) : []),
   ]);
+  /**
+   * A password sign-in reads the password before it makes the session. When the password was changed or reset in between,
+   * the session would outlive that change, so it is ended: the stored hash (salted afresh at every change) must be the
+   * same after the session was made as it was before the sign-in began.
+   */
+  const hashAtStart = new WeakMap<Request, string | null>();
+  const passwordHash = async (where: SQL | undefined) =>
+    (await db.orm.select({ hash: authAccount.password }).from(authAccount).innerJoin(authUser, eq(authUser.id, authAccount.userId))
+      .where(and(eq(authAccount.providerId, 'credential'), where)).limit(1))[0]?.hash ?? null;
   return betterAuth({
     appName: 'POII',
     baseURL: settings.auth.apiBaseUrl,
@@ -176,13 +188,28 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
             code: 'SIGNIN_NOT_CONFIGURED', message: 'No password is set up yet: set POII_OWNER_BOOTSTRAP_PASSWORD and restart the API',
           });
         }
+        if (ctx.path === '/sign-in/username' && typeof ctx.body?.username === 'string') {
+          hashAtStart.set(ctx.request, await passwordHash(eq(authUser.username, ctx.body.username.toLowerCase())));
+        }
+        // ADR-0009 Amendment 1: changing the password ends the other sessions unless the person says otherwise.
+        if (ctx.path === '/change-password' && ctx.body && typeof ctx.body === 'object' && ctx.body.revokeOtherSessions === undefined) {
+          return { context: { body: { ...ctx.body, revokeOtherSessions: true } } };
+        }
       }),
       after: createAuthMiddleware(async ctx => {
         if (!ctx.request || isAPIError(ctx.context.returned)) return;
+        const made = ctx.path === '/sign-in/username' ? ctx.context.newSession : null;
+        if (made && await passwordHash(eq(authUser.id, made.user.id)) !== hashAtStart.get(ctx.request)) {
+          await db.orm.delete(authSession).where(eq(authSession.id, made.session.id));
+          ctx.context.setNewSession(null);
+          throw APIError.from('UNAUTHORIZED', { code: 'PASSWORD_JUST_CHANGED', message: 'The password was just changed. Sign in with the new one' });
+        }
         const action = AUDITED[ctx.path];
         const userId = ctx.context.newSession?.user.id ?? ctx.context.session?.user.id;
         if (!action || !userId) return;
-        await hooks.audit(userId, action).catch(error => hooks.log({ event: 'identity.audit_failed', action, message: String(error) }));
+        const changed = ctx.path === '/change-password';
+        if (changed) await hooks.passwordChanged(userId).catch(error => hooks.log({ event: 'identity.reset_links_not_ended', message: String(error) }));
+        await hooks.audit(userId, action, changed ? { otherSessionsEnded: ctx.body?.revokeOtherSessions === true } : {}).catch(error => hooks.log({ event: 'identity.audit_failed', action, message: String(error) }));
       }),
     },
     databaseHooks: {
@@ -252,7 +279,8 @@ export class BetterAuthIdentity implements IdentityPort {
       hasOwnerUser: () => this.hasOwnerUser(),
       isOwnerUser: userId => this.isOwnerUser(userId),
       sessionVerdict: userId => this.sessionVerdict(userId),
-      audit: (userId, action) => this.auditUser(userId, action),
+      audit: (userId, action, details) => this.auditUser(userId, action, details),
+      passwordChanged: userId => dropResetLinks(this.db.orm, userId),
       auditOwner: (action, details, userId) => this.auditOwner(action, details, userId), // #17
       log: this.log,
       accessLobbySessions: this.accessLobbySessions,
@@ -385,6 +413,14 @@ export class BetterAuthIdentity implements IdentityPort {
     return context.password.verify({ hash: row.hash, password });
   }
 
+  /** ADR-0009 Amendment 1: Better Auth's own hash (its scrypt) of a new password of an allowed length. */
+  async hashPassword(password: string): Promise<string> {
+    if (password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+      throw new AppError(400, 'invalid_password', `The password must be ${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters`);
+    }
+    return (await this.auth.$context).password.hash(password);
+  }
+
   /**
    * ADR-0016: accepting an invitation sets a session cookie, so it gets the same CSRF check as every cookie-authenticated
    * change (a forged cross-site accept could otherwise sign a browser in as someone else).
@@ -508,12 +544,12 @@ export class BetterAuthIdentity implements IdentityPort {
     }
   }
 
-  private async auditUser(userId: string, action: string): Promise<void> {
+  private async auditUser(userId: string, action: string, details: Record<string, unknown> = {}): Promise<void> {
     const row = (await this.db.orm.select({ actor }).from(authUser)
       .innerJoin(actor, eq(actor.id, authUser.actorId)).where(eq(authUser.id, userId)).limit(1))[0];
     if (!row) return;
     await this.db.orm.insert(auditEvent).values({
-      id: newId(), workspaceId: row.actor.workspaceId, actorId: row.actor.id, action, targetType: 'actor', targetId: row.actor.id, details: {},
+      id: newId(), workspaceId: row.actor.workspaceId, actorId: row.actor.id, action, targetType: 'actor', targetId: row.actor.id, details,
     });
   }
 }

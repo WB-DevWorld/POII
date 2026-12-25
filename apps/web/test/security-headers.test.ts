@@ -250,6 +250,22 @@ test('an invitation opens without a session, but joining keeps the cross-site re
   assert.match(other.headers.get('location') ?? '', /\/signin\?next=%2Fsettings%2Fpeople$/);
 });
 
+test('a password reset link opens without a session and keeps its address, but setting the password keeps the cross-site refusal (ADR-0009)', async () => {
+  const base = 'http://127.0.0.1:3000';
+  const link = `${base}/reset-password/poii_rst_${'a'.repeat(43)}`;
+  const opened = await proxied(link, {}, base, 401);
+  assert.equal(opened.headers.get('x-middleware-next'), '1');
+  assert.equal(opened.headers.get('location'), null);
+  assert.equal(opened.headers.get('referrer-policy'), 'strict-origin');
+  const elsewhere = await proxied(link, { method: 'POST', headers: { origin: 'https://elsewhere.example', 'sec-fetch-site': 'cross-site' } }, base, 401);
+  assert.equal(elsewhere.status, 403);
+  const own = await proxied(link, { method: 'POST', headers: { origin: base, host: '127.0.0.1:3000', 'sec-fetch-site': 'same-origin' } }, base, 401);
+  assert.equal(own.headers.get('x-middleware-next'), '1');
+  assert.equal(own.headers.get('referrer-policy'), 'strict-origin');
+  // Changing one's own password needs a session, like every page about the person.
+  assert.equal((await proxied(`${base}/account/password`, {}, base, 401)).status, 307);
+});
+
 test('a shared page opens without a session, is never indexed and sends no referrer (ADR-0016 slice 2)', async () => {
   const base = 'http://127.0.0.1:3000';
   const link = `${base}/s/poii_shr_${'b'.repeat(43)}`;

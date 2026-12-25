@@ -16,7 +16,7 @@ import {
 } from '@poii/contracts';
 import { eq, inArray } from 'drizzle-orm';
 import { JSON_BODY_LIMIT } from '../src/app.module.js';
-import { PUBLIC_INVITATION_PREFIX } from '../src/common/context.interceptor.js';
+import { PUBLIC_INVITATION_PREFIX, PUBLIC_PASSWORD_RESET_PREFIX } from '../src/common/context.interceptor.js';
 import { newId } from '../src/common/util.js';
 import { approval, auditEvent, sourceRevision } from '../src/db/schema/index.js';
 import { JobRunner } from '../src/jobs/job-runner.js';
@@ -160,6 +160,7 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       ['POST', '/v1/chats/:id/turns/:n/preview', `/v1/chats/${newId()}/turns/1/preview`, {}],
       ['PUT', '/v1/people/:actorId/ai-allowance', `/v1/people/${approverId}/ai-allowance`, { dailyCapUsd: { anthropic: 1, openai: 1 }, topTierAllowed: false, currentPassword: MEMBER_PASSWORD }],
       ['DELETE', '/v1/people/:actorId/ai-allowance', `/v1/people/${approverId}/ai-allowance`],
+      ['POST', '/v1/people/:actorId/password-reset', `/v1/people/${approverId}/password-reset`, { currentPassword: MEMBER_PASSWORD }],
     ];
     const notRefused: string[] = [];
     for (const [method, template, path, body] of refused) {
@@ -206,7 +207,8 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       'POST /v1/connector/authorization': 'anyone signed in may deny; allowing is refused (connector.api.test.ts)',
     };
     const refusedTemplates = new Set(refused.map(([method, template]) => `${method} ${template}`));
-    const writes = declaredRoutes(api).filter(r => r.method !== 'GET' && !r.template.startsWith(PUBLIC_INVITATION_PREFIX));
+    const writes = declaredRoutes(api).filter(r => r.method !== 'GET' && !r.template.startsWith(PUBLIC_INVITATION_PREFIX)
+      && !r.template.startsWith(PUBLIC_PASSWORD_RESET_PREFIX));
     assert.ok(writes.length > 60, `found ${writes.length} write routes`);
     const unplaced = writes.map(r => `${r.method} ${r.template}`).filter(k => !refusedTemplates.has(k) && !(k in openToApprover));
     assert.deepEqual(unplaced, [], 'every write route is either refused to an approver or named as open to one');
