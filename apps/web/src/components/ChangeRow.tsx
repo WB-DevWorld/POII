@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ChangeView } from '@poii/contracts';
-import { actorName, formatDayTime } from '@/lib/format';
+import { actorName, formatTime } from '@/lib/format';
 import { changeKindTerms, codeTitle, labelOf } from '@/lib/labels';
 import type { Replacement } from '@/lib/picture';
 import { changeWords, personNote, type RowProject } from '@/lib/rows';
@@ -57,7 +57,7 @@ export function ChangeRow({ change: c, replacement, project, as: Row = 'li', tes
             </>
           ) : null}
           {' · '}
-          <time dateTime={c.changedAt}>{formatDayTime(c.changedAt)}</time>
+          <time dateTime={c.changedAt}>{formatTime(c.changedAt)}</time>
         </span>
         <span className="tag" data-code={c.changeKind} data-testid="change-kind" title={codeTitle(changeKindTerms, c.changeKind)}>
           {labelOf(changeKindTerms, c.changeKind)}

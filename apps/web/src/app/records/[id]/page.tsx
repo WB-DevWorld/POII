@@ -21,7 +21,7 @@ import { RecordFields, TimeInputs } from '@/components/RecordFields';
 import { meTry } from '@/lib/me';
 import { apiTry, query, type Result } from '@/lib/api';
 import { sharingHref } from '@/lib/share-links';
-import { actorName, conflictSourceList, conflictsFor, formatDay, formatDayTime, formatTime, inputFromIso, lineRange } from '@/lib/format';
+import { actorName, conflictSourceList, conflictsFor, formatDay, formatTime, inputFromIso, lineRange } from '@/lib/format';
 import {
   authorityTerms,
   changeKindTerms,
@@ -177,7 +177,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
       ) : null}
       {record.reviewState === 'rejected' ? (
         <p className="notice danger" role="status">
-          Rejected {formatDayTime(record.rejectedAt)}
+          Rejected {formatTime(record.rejectedAt)}
           {record.rejectionReason ? `: ${record.rejectionReason}` : ''}
         </p>
       ) : null}
@@ -335,7 +335,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                     <li key={a.id} data-testid="approval-summary">
                       Confirmed by <strong>{a.approvedByDisplayName}</strong> with{' '}
                       <strong data-code={a.authority} title={codeTitle(authorityTerms, a.authority)}>{labelOf(authorityTerms, a.authority)}</strong> authority on{' '}
-                      <time dateTime={a.approvedAt}>{formatDayTime(a.approvedAt)}</time>
+                      <time dateTime={a.approvedAt}>{formatTime(a.approvedAt)}</time>
                       {a.antecedentRecordId ? (
                         <>
                           , replacing{' '}
@@ -360,7 +360,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         <dl className={`meta ${s.times}`}>
           <div>
             <dt>Saved in POII</dt>
-            <dd>{formatDayTime(record.recordedAt)}</dd>
+            <dd>{formatTime(record.recordedAt)}</dd>
           </div>
           <div>
             <dt>True from (effective)</dt>
@@ -676,7 +676,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
 
 /** A record's time as the page dates things; one that is not known, or that sources disagree on, as TimeValue says it. */
 function RecordTime(props: Parameters<typeof TimeValue>[0]) {
-  return props.status === 'known' && props.value ? <time dateTime={props.value}>{formatDayTime(props.value)}</time> : <TimeValue {...props} />;
+  return props.status === 'known' && props.value ? <time dateTime={props.value}>{formatTime(props.value)}</time> : <TimeValue {...props} />;
 }
 
 /** Kinds of record the files for coding agents hold (the API's AGENT_INSTRUCTION_KINDS, #19). */

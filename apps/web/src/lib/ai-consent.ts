@@ -77,7 +77,7 @@ export function consentUseWords(consent: Pick<AiConsentView, 'spentUsd' | 'estim
   return `${formatUsd(consent.spentUsd)} spent over ${calls}${estimate}; ${left}`;
 }
 
-/** "until 2026-12-05 10:00 UTC", or when it ended or expired. */
+/** "until 5 Dec 2026, 10:00 UTC", or when it ended or expired. */
 export function consentTimeWords(consent: Pick<AiConsentView, 'state' | 'expiresAt' | 'endedAt'>): string {
   if (consent.state === 'ended' && consent.endedAt) return `ended ${formatTime(consent.endedAt)}`;
   if (consent.state === 'expired') return `expired ${formatTime(consent.expiresAt)}`;

@@ -115,6 +115,6 @@ test('colours: the shared parts take every colour from a token, and hold no rule
 test('icons: a 1.6 px stroke, set once in the stylesheet and the same in the Icon component', () => {
   assert.match(css, /--icon-stroke: 1\.6;/);
   assert.match(rule('.icon'), /width/, 'the icon has its size rule');
-  assert.match(plain, /\.icon \{ stroke-width: var\(--icon-stroke\); \}/);
+  assert.match(plain, /\.icon \{ stroke-width: var\(--icon-stroke\); stroke-linecap: round; stroke-linejoin: round; \}/);
   assert.equal(/className="icon"[\s\S]*?strokeWidth="([\d.]+)"/.exec(icon)?.[1], '1.6');
 });

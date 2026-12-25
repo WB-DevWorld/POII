@@ -1187,7 +1187,7 @@ pre.source ::selection { background: color-mix(in srgb, var(--accent) 35%, trans
 .revisions a[aria-current="page"] { font-weight: 600; text-decoration: none; color: var(--fg); }
 
 /* icons: line icons with a 1.6 px stroke, set here once for every icon the Icon component draws */
-.icon { stroke-width: var(--icon-stroke); }
+.icon { stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
 
 /* Inside a card, content adapts to the card's own width (container query), wherever the card sits. */
 @container (width < 30rem) {

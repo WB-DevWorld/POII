@@ -4,7 +4,8 @@
 // Every icon is decorative (aria-hidden): the word next to it, or a visually hidden one, names the control.
 // Strokes use currentColor, so an icon follows the text colour, the dark theme and forced colours.
 // Line icons with a 1.6 px stroke (ADR-0023 §3): the stylesheet sets it once for every icon (.icon takes --icon-stroke in
-// globals.css); the attribute below is the same value, for a page drawn before its stylesheet arrives.
+// globals.css); the attribute below is the same value, for a page drawn before its stylesheet arrives. The round ends
+// and corners are the stylesheet's alone: a page holds some thirty icons, and each attribute is sent with every one.
 //
 // A client component, so the server's component stream (Flight) never carries an icon's <path> elements. When a long
 // page's stream is split, a split inside an <svg> streams the rest in a hidden <svg style="display:none"> holder,
@@ -234,8 +235,6 @@ export function Icon({ name }: { name: IconName }) {
       fill="none"
       stroke="currentColor"
       strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"
     >

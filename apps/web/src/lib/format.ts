@@ -3,13 +3,13 @@
 export type TimeStatusValue = 'known' | 'unknown' | 'not_applicable' | 'conflicting';
 export type TimeConflictValue = { value: string | null; sourceId?: string; note?: string };
 
-/** "2026-03-04 16:02 UTC", or an empty string for null. */
+/** "4 Mar 2026, 16:02 UTC", or an empty string for null. */
 export function formatTime(iso: string | null | undefined): string {
   if (!iso) return '';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
+  return `${formatDay(iso)}, ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -20,13 +20,6 @@ export function formatDay(iso: string | null | undefined): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
-}
-
-/** "25 Dec 2026, 02:34 UTC": the day as `formatDay` writes it, with the minute; an empty string for null. */
-export function formatDayTime(iso: string | null | undefined): string {
-  if (!iso) return '';
-  if (Number.isNaN(new Date(iso).getTime())) return iso;
-  return `${formatDay(iso)}, ${formatTime(iso).slice(11)}`;
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

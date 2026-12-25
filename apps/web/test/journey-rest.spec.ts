@@ -525,7 +525,7 @@ test('conflicting dates: a value without a date, and the source each value comes
   // Competing times are said in words on the neutral pair: red is for Delete only.
   await expect(effective.getByTestId('time-status')).toHaveAttribute('data-code', 'conflicting');
   await expect(effective.getByTestId('time-status')).not.toHaveClass(/\bdanger\b/);
-  await expect(effective.locator('li')).toHaveText([`2026-07-08 00:00 UTC (supplier e-mail) · source: ${sourceTitle}`, 'no date (catalogue page)']);
+  await expect(effective.locator('li')).toHaveText([`8 Jul 2026, 00:00 UTC (supplier e-mail) · source: ${sourceTitle}`, 'no date (catalogue page)']);
   await expect(effective.getByTestId('conflict-source')).toHaveAttribute('href', `/sources/${sourceId}/read`);
   expect((await storedRecord()).timeConflicts).toEqual([
     { value: '2026-07-08T00:00:00.000Z', sourceId, note: 'effective: supplier e-mail' },
@@ -559,9 +559,9 @@ test('conflicting dates: a value without a date, and the source each value comes
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await page.waitForURL(/notice=edited/, { timeout: SUBMIT_TIMEOUT_MS });
   await expect(effective.locator('li')).toHaveText([
-    '2026-07-08 00:00 UTC (supplier e-mail)',
+    '8 Jul 2026, 00:00 UTC (supplier e-mail)',
     `no date (catalogue page) · source: ${sourceTitle}`,
-    '2026-07-15 00:00 UTC (purchasing memo)',
+    '15 Jul 2026, 00:00 UTC (purchasing memo)',
   ]);
   const afterEdit = await storedRecord();
   expect(afterEdit.effectiveAtStatus).toBe('conflicting');
