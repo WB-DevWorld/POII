@@ -7,12 +7,6 @@
   max-width: 100%;
 }
 
-/* A form's card opens with its heading. A server action's form begins with hidden fields, so its heading is not the
-   card's first child and kept a section heading's room above it. */
-.form > h2 {
-  margin-top: 0;
-}
-
 /* The form's groups: each a plain question with its choices, divided by room and a soft line, not a box in a box. The
    legend floats, so the line is drawn above it rather than through it; it stays the group's name. */
 .form fieldset {

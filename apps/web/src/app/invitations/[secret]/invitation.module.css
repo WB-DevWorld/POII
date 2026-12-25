@@ -19,11 +19,6 @@
   margin-bottom: var(--space-5);
 }
 
-/* A form begins with hidden fields, so its first label is not its first child: no extra room above it. */
-.column form > label:first-of-type {
-  margin-top: 0;
-}
-
 /* An invitation that cannot be used: a card a little below the mark. */
 .short {
   margin-top: var(--space-6);

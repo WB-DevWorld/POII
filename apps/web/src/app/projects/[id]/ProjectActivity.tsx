@@ -31,8 +31,8 @@ export function ProjectActivity({ activity }: { activity: ProjectActivityDay[] }
               {chart.days.map(d => (
                 <span key={d.day} className={s.day} data-day={d.day}>
                   {d.decisions ? <i className={s.ring} /> : null}
-                  {d.filesPx ? <svg className={s.filesBar} width="10" height={d.filesPx} /> : null}
-                  {d.chatsPx ? <svg className={s.chatsBar} width="10" height={d.chatsPx} /> : null}
+                  {d.filesPx ? <svg aria-hidden="true" className={s.filesBar} width="10" height={d.filesPx} /> : null}
+                  {d.chatsPx ? <svg aria-hidden="true" className={s.chatsBar} width="10" height={d.chatsPx} /> : null}
                   {d.filesPx || d.chatsPx ? null : <i className={s.noBar} />}
                 </span>
               ))}
