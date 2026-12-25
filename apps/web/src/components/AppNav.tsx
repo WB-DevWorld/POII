@@ -52,6 +52,22 @@ function NavLink({ item, current, testId, short = false, describedBy, icon }: { 
 }
 
 /**
+ * The name of a project or a recent item, kept to about one line of the menu as the New look draws it. A longer one
+ * ends at a word with "…": the rest is still in the link's text, so its name is whole for assistive technology, and
+ * the title shows it. The cut is by characters, never by the width of the box, so a name in view stays whole when the
+ * reader spaces the text out (WCAG 1.4.12): it wraps.
+ */
+function LineName({ link: { label, shown } }: { link: MenuLink }) {
+  if (!shown) return <span className="nav-label">{label}</span>;
+  return (
+    <span className="nav-label nav-cut" title={label}>
+      {shown}
+      <span className="visually-hidden">{label.slice(shown.length)}</span>
+    </span>
+  );
+}
+
+/**
  * A list of plain links: the projects (each after a small square in one of four colours, as the New look draws them,
  * only to tell them apart at a glance; the name says which project it is) and what the person opened last.
  */
@@ -62,7 +78,7 @@ function PlainLinks({ links, labelledBy, testId, last, dots = false }: { links: 
         <li key={link.href}>
           <a href={link.href} className="nav-item">
             {dots ? <span className={`nav-dot nav-dot-${index % 4}`} aria-hidden="true" /> : null}
-            <span className="nav-label">{link.label}</span>
+            <LineName link={link} />
           </a>
         </li>
       ))}
@@ -78,17 +94,12 @@ function PlainLinks({ links, labelledBy, testId, last, dots = false }: { links: 
   );
 }
 
-/** Initials for the person's round badge at the foot of the menu: "Sam Lee" gives "SL". */
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const letters = (words.length > 1 ? [words[0], words[words.length - 1]] : words).map(word => (word ? [...word][0] : '') ?? '');
-  return letters.join('').toLocaleUpperCase();
-}
-
 export function AppNav({
   signedIn,
   allowed,
   person,
+  initials,
+  personHolds,
   waiting,
   projects,
   recent,
@@ -102,6 +113,10 @@ export function AppNav({
   allowed: readonly Capability[];
   /** The person's name, over the lists and setup pages at the foot; null when POII has none to show. */
   person: string | null;
+  /** Their initials, for the round badge; undefined without a name. */
+  initials: string | undefined;
+  /** What their row holds, said under the name: "Settings, people, backup". */
+  personHolds: string;
   /** Records awaiting review, up to the most the API counts; null when not known. */
   waiting: number | null;
   projects: MenuLink[];
@@ -252,8 +267,12 @@ export function AppNav({
                 (a <details>, so it works without script; open on a page it holds). The round badge with the initials is
                 drawn by the stylesheet from data-initials, so the name reads once. */}
             <details className="menu-person-fold" open={more.some(isCurrent)} data-testid="menu-person">
-              <summary className="nav-item menu-person" data-initials={person ? initials(person) : undefined}>
-                <span id={PERSON_ID} className="nav-label">{person ?? menuWords.noName}</span>
+              <summary className="nav-item menu-person" data-initials={initials}>
+                <span className="nav-label menu-person-words">
+                  <span id={PERSON_ID}>{person ?? menuWords.noName}</span>
+                  {/* What the row holds, as the New look says it; only the parts this person has. */}
+                  <span className="menu-person-hint">{personHolds}</span>
+                </span>
               </summary>
               <ul className="nav-list nav-secondary" aria-labelledby={PERSON_ID}>
                 {more.map(item => (
@@ -269,7 +288,7 @@ export function AppNav({
         </div>
         {/* After the menu, so that on the rail it comes after the ways in, where the stylesheet draws it, in the same order
             for the eye and for Tab (WCAG 2.4.3). On a phone it is the top bar's only part of the menu. */}
-        <button ref={opener} type="button" className="nav-item menu-open" popoverTarget={MENU_ID} data-testid="menu-open">
+        <button ref={opener} type="button" className="nav-item menu-open" popoverTarget={MENU_ID} data-testid="menu-open" data-initials={initials}>
           <Icon name="menu" />
           <span className="nav-label">{menuButtonName(waiting)}</span>
           <span className="nav-short" aria-hidden="true">{menuWords.title}</span>

@@ -86,7 +86,7 @@ export const primaryNav: NavItem[] = [
   waitingNav,
   // What is decided now, what is open, what waits and what changed (ADR-0015 §3).
   { href: '/picture', label: 'The current picture', short: 'Picture', icon: 'picture', current: section('/picture') },
-  { href: '/files', label: 'All files and folders', short: 'Files', icon: 'files', current: section('/files') },
+  { href: '/files', label: 'All files and folders', short: 'Files', icon: 'files', current: pathname => section('/files')(pathname) || section('/sources')(pathname) },
 ];
 
 /**
@@ -101,9 +101,10 @@ export const spendingTodayNav: NavItem = { href: '/settings/ai', label: 'AI spen
  * points" 2). Sources and Current decisions stay here until their pages fold (ADR-0023 §5).
  */
 export const moreNav: NavItem[] = [
-  // The flat list folded into All files and folders (ADR-0023 §5); the item leads to its active sources there until
-  // the menu of step 2 gives it its new place.
-  { href: '/files?archived=active', label: 'Sources', short: 'Sources', icon: 'sources', current: section('/sources') },
+  // The flat list folded into All files and folders (ADR-0023 §5); the item leads to its active sources there. It is
+  // never marked as the page shown: a file being read is part of All files and folders, which carries that mark, so
+  // reading one does not fold this list open.
+  { href: '/files?archived=active', label: 'Sources', short: 'Sources', icon: 'sources', current: () => false },
   { href: '/records?kind=decision&current=true', label: 'Current decisions', short: 'Decisions', icon: 'decisions', current: decided },
   {
     href: '/records',
@@ -213,7 +214,12 @@ export const MENU_ID = 'menu';
 export const MENU_SEARCH_ID = 'menu-search';
 
 /** A line of the menu that leads somewhere and has no icon: a project, or a recent item. */
-export type MenuLink = { href: string; label: string };
+export type MenuLink = {
+  href: string;
+  label: string;
+  /** The start of a long label, all the menu's one line shows of it (lib/menu-line); left out when it shows all of it. */
+  shown?: string;
+};
 
 /** How many projects and how many recent items the menu lists before "All projects" and "All files and folders". */
 export const MENU_PROJECTS = 5;
