@@ -49,7 +49,7 @@ test('sign-in journey: redirect → wrong password → sign in → write → sig
     await expectFocus(page, '#signin-password', 'Password');
     await page.keyboard.type(`not-the-password-${runId}`);
     await page.keyboard.press('Enter');
-    await expect(page.getByTestId('problem')).toContainText('Login or password is wrong.');
+    await expect(page.getByTestId('problem')).toContainText('That login and password do not match. Check both, and Caps Lock, then try again.');
     await expect(page).toHaveURL(SIGNIN_WITH_NEXT);
     expect(await sessionCookie(context)).toBeNull();
     // Focus stays in the password field, ready for another try.

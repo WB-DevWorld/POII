@@ -14,3 +14,7 @@
 .column > details {
   margin-top: var(--space-4);
 }
+
+.column > details + details {
+  margin-top: var(--space-1);
+}
