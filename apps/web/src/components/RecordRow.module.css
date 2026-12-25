@@ -155,6 +155,12 @@
   text-decoration: none;
 }
 
+/* A heading's line is taller than a row's: its target reaches past the line only by what 44 px still needs, which is
+   nothing once the reader's text is large. */
+.sentence .title::after {
+  inset: min(0px, (1lh - 45px) / 2) 0;
+}
+
 .sentence .title:hover,
 .sentence .title:focus-visible {
   text-decoration: underline;
