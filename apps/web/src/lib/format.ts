@@ -22,6 +22,18 @@ export function formatDay(iso: string | null | undefined): string {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
+/**
+ * When a message was written, on the line with who wrote it: "6 Dec, 13:51", with the year when it is not this one
+ * ("6 Dec 2025, 13:51"). UTC; the full time (formatTime) goes in the element's title.
+ */
+export function messageTime(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const year = date.getUTCFullYear() === now.getUTCFullYear() ? '' : ` ${date.getUTCFullYear()}`;
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}${year}, ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /**
