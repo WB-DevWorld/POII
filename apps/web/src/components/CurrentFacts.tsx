@@ -1,10 +1,10 @@
 import type { RecordCurrentFacts } from '@poii/contracts';
 import { AnchorBadge } from '@/components/Badges';
-import { lineRange } from '@/lib/format';
+import { formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
 import { readerPassageHref } from '@/lib/offsets';
 import { shortQuote } from '@/lib/short-quote';
-import { formatDay, formatTime } from '@/lib/format';
+import { formatDay } from '@/lib/format';
 import s from './CurrentFacts.module.css';
 
 // What a record that counts now carries on the Records list filtered to "Decided now" (ADR-0023 §5): whether it was

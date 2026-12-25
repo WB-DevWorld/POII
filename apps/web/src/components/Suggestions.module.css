@@ -159,11 +159,11 @@
 .quote::after {
   content: '';
   position: absolute;
-  inset: -0.5625rem 0 -1.125rem;
+  inset: -9px 0 -18px;
 }
 
 .quote::after {
-  bottom: -1rem;
+  bottom: -16px;
 }
 
 /* The run a suggestion came from links to that run's suggestions: a 44 px target by its own box, which may wrap; its
