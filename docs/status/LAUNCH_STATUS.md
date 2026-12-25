@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-25 07:04 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-25 07:19 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 25 December 07:04 UTC |
+| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 25 December 07:19 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -60,7 +60,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 25 December 07:04 UTC |
+| Pull request | State at 25 December 07:19 UTC |
 | --- | --- |
 | #433 a refused AccessLobby sign-in says why and offers a different account | Its tests passed; it waits only for the owner's approval on GitHub, because it changes sign-in |
 | #438 the approved additions for after the launch, in the plan and marked as not built | Documents only, but it changes the build plan, so it needs the owner's approval; not urgent. Its tests passed |
@@ -148,7 +148,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-25 04:19 UTC: ten general improvements are built and tested together, and the New look's pages are all built and joined, by their threads' reports. Both wait for the laptop that opens and merges pull requests, which still cannot be reached (since about 00:13 UTC). #444 waits for it too, and the local copy of this file is behind (last: 00:04 UTC). Seven pull requests wait for the owner's approval. POII staging is healthy on 5f56648.
 - 2026-12-25 04:34 UTC: the New look's first branch passed all its tests and gets one last run; the second is handed over for its full tests. New for the owner: a small question about the tag "Stage not known", which nothing waits for. Other teams: ERPNext's staging update starts about 30 minutes after sign-in to the shared staging server works again, not at 06:00. No other team asks anything new of POII. The laptop that opens and merges pull requests still cannot be reached (since about 00:13 UTC), and the local copy of this file is behind (last: 00:04 UTC). Seven pull requests wait for the owner's approval. POII staging is healthy on 5f56648.
 - 2026-12-25 04:49 UTC: the first half of the New look is finished and tested, by its thread's report; it becomes a pull request for the owner's approval as soon as the laptop that opens and merges them can be reached (not since about 00:13 UTC). The second half is in its full tests. The local copy of this file is behind (last: 00:04 UTC). Seven pull requests wait for the owner's approval. POII staging is healthy on 5f56648.
 - 2026-12-25 05:05 UTC: the second half of the New look passed 629 browser tests, with one unsteady test left. Other teams: AccessLobby plans a short staging install between about 05:20 and 05:50 UTC, when sign-in with AccessLobby on POII staging stops for about 90 seconds. No other team asks anything new of POII. The laptop that opens and merges pull requests still cannot be reached (since about 00:13 UTC), and the local copy of this file is behind (last: 00:04 UTC). Seven pull requests wait for the owner's approval. POII staging is healthy on 5f56648.
@@ -160,3 +159,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-25 06:34 UTC: AccessLobby's install that signs everyone out on staging once moves to about 07:30 UTC or later. No other team asks anything new of POII. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 06:49 UTC: No change for POII. The new CETECH shop merged two changes of its own (bbc58f8); its requests still ask nothing of POII. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 07:04 UTC: AccessLobby's install that signs everyone out on staging once is now their next one, at about 07:35 UTC at the earliest; POII needs no change. No other team asks anything new of POII. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
+- 2026-12-25 07:19 UTC: No change for POII. The CETECH shop is installing its own release on the shared staging server, which POII does not use. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
