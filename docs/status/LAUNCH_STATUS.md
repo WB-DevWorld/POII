@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-25 15:34 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-25 15:49 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 25 December 15:34 UTC |
+| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 25 December 15:49 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -60,13 +60,13 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 25 December 15:34 UTC |
+| Pull request | State at 25 December 15:49 UTC |
 | --- | --- |
 | #433 a refused AccessLobby sign-in says why and offers a different account | Its tests passed; it waits only for the owner's approval on GitHub, because it changes sign-in |
 | #438 the approved additions for after the launch, in the plan and marked as not built | Documents only, but it changes the build plan, so it needs the owner's approval; not urgent. Its tests passed |
 | #443 POII's base images come from another public registry, with the same fixed digests | Avoids the download limit below. Changes how images are built, so it needs the owner's approval; its tests passed (25 December, 00:04 UTC) |
 | #444 a mark sent again after a lost answer makes no second record, also at the edge of a ten-minute window | Needs no approval by the automatic risk check. Its tests passed (25 December, 00:19 UTC); it is merged when the machine that does the merging is reachable again |
-| #445 weekly small library updates (NestJS 12.7.6 and the backup encryption library), opened by Dependabot on 25 December | Needs no approval by the automatic risk check. Its full tests were still running at 15:34 UTC; it is not merged and waits for the machine that does the merging |
+| #445 weekly small library updates (NestJS 12.7.6 and the backup encryption library), opened by Dependabot on 25 December | Needs no approval by the automatic risk check. Its full tests passed (seen 25 December, 15:49 UTC); it is not merged and waits for the machine that does the merging |
 | #439 quotes record text safely in Markdown packs | Planned to go in before the launch; its tests passed (25 December, 00:04 UTC), and it waits for the owner's approval |
 | #441 refuses a backup, and marks it failed, when the database is newer than the running version | It must be on staging before the release-one set is merged; its tests passed (25 December, 00:04 UTC), and it waits for the owner's approval |
 | #440 at most 100 MB of logs per container, and POII comes back by itself after a Docker crash | Needs the owner's approval; its tests passed (23:49 UTC). It goes in on its own, after the others |
@@ -80,7 +80,7 @@ New features the owner asked for on 23 December, each switched off by default an
 | 1. Approval on GitHub and in the chat of six tested pull requests: #426, saving chats part 1 (head `6a54bef`); #433, the clearer sign-in refusal (`7c368ac`); #439, quoting record text in packs (`b9af4a9`); #441, the backup guard (`c7a41c7`); #443, the new source of the base images (`f17cd93`); #438, the plan for after the launch (`c0c17c7`, not urgent). They can go in together | They change protected parts, and the release policy asks for the owner's review | The rest of the release-one set is tested on top of them as a draft; its final version can only be made after #426, #439 and #441 are merged |
 | 2. The AccessLobby sign-in checks on staging: a new sign-in, a renewal 15 to 30 minutes later, a sign-out, and Disconnect | They need the owner's own account | Can start now: AccessLobby's install that signed everyone out on staging once is done (25 December 07:29 UTC). Everything else goes on; the result then goes to AccessLobby on their issue 343 |
 | 3. Approval of #440 (head `0d36bd5`), the restart setting and log limits, whose tests passed. It may go in before production if the owner approves | It changes how the servers run; tonight's crash on another server is the reason | It is planned to go in on its own, after the others |
-| 4. Waking the laptop that does the merging, with the Claude app running on it | It cannot be reached since about 00:13 UTC on 25 December, and only the owner can wake it. #444, the ten new pieces and the New look branches wait for it | Building and testing go on elsewhere; nothing is merged meanwhile |
+| 4. Waking the laptop that does the merging, with the Claude app running on it | It cannot be reached since about 00:13 UTC on 25 December, and only the owner can wake it. #444, #445, the ten new pieces and the New look branches wait for it | Building and testing go on elsewhere; nothing is merged meanwhile |
 | 5. POII's launch date | It is a business decision. 28 December is an estimate | All work goes on as fast as it can |
 | 6. The production set-up and the activation approval (`docs/runbooks/production-deploy.md`) | It needs the owner's access, secrets and approval. The Dokploy maintenance it waited for finished on 24 December at 18:49 UTC | The written steps are ready; staging gets every merged change |
 | 7. Whether lists hide the tag "Stage not known" when a record has no stage | It changes a design rule the owner approved (ADR-0014) | The tag stays, and the New look doesn't wait for the answer |
@@ -149,7 +149,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-25 12:49 UTC: No change. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 13:04 UTC: No other team asks anything new of POII, and no team's production changed. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 13:19 UTC: No change. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 13:34 UTC: No other team asks anything new of POII, and no team's production changed. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
@@ -161,3 +160,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-25 15:04 UTC: Other teams' work reviewed (106th): nothing new asked of POII. Dependabot opened #445 (small library updates), tests running. Dependabot's check for a newer base image failed because the public image registry refused it (too many requests, error 429); staging is not affected, and #443, which waits for the owner's approval, moves the tests' images off that registry. The laptop is still not reachable and the local copy is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 15:19 UTC: No change; the tests of #445 are still running. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 15:34 UTC: Other teams' work reviewed (107th): nothing new asked of POII. The tests of #445 are still running. The laptop that opens and merges pull requests is still not reachable, and the local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
+- 2026-12-25 15:49 UTC: The full tests of #445 (small library updates) passed; it needs no approval by the automatic risk check and waits, like #444, for the laptop that merges pull requests (not reachable since about 00:13 UTC). The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
