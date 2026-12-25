@@ -1,6 +1,3 @@
-'use client';
-
-import { createContext, useContext, type ReactNode } from 'react';
 import { SubmitButton } from './ActionForm';
 
 // "Save and confirm", beside "Save for review" where a new record is written: one press for someone who has read the
@@ -9,18 +6,13 @@ import { SubmitButton } from './ActionForm';
 //
 // Nothing is confirmed later or on its own: a form that could not be sent keeps only its typed text on the device
 // (app/offline/DraftForm.tsx), never which button was pressed, so the person chooses again when it is sent.
-const MayConfirm = createContext(false);
-
-/** Says whether the person may confirm to the forms inside (components/CandidateForm.tsx). */
-export function MayConfirmHere({ allowed, children }: { allowed: boolean; children: ReactNode }) {
-  return <MayConfirm.Provider value={allowed}>{children}</MayConfirm.Provider>;
-}
-
-/** The button; nothing for someone who may not confirm. */
+//
+// It is made on the server and handed to the form, so it adds nothing to the Reader's script. The page shows it only to
+// someone who may confirm.
 export function SaveAndConfirm() {
-  return useContext(MayConfirm) ? (
+  return (
     <SubmitButton className="secondary" name="then" value="confirm">
       Save and confirm
     </SubmitButton>
-  ) : null;
+  );
 }

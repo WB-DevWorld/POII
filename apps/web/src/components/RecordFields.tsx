@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ActorView, LifecycleStatus, RecordKind, StatedRole, StatementMode, TimeStatus } from '@poii/contracts';
 import { conflictLines, conflictsFor, inputFromIso, type ConflictSource, type TimeConflictValue } from '@/lib/format';
 import {
@@ -133,7 +134,13 @@ function KindAndStage({ idPrefix, defaults, folded = false }: { idPrefix: string
   );
 }
 
-type DetailProps = { idPrefix: string; actors: ActorView[]; defaults: RecordDefaults; conflictSources?: ConflictSource[] };
+type DetailProps = {
+  idPrefix: string;
+  actors: ActorView[];
+  defaults: RecordDefaults;
+  /** Sources a competing time value can be said to come from. */
+  conflictSources?: ConflictSource[];
+};
 
 function SaidAndTimes({ idPrefix, actors, defaults, conflictSources }: DetailProps) {
   return (
@@ -161,7 +168,7 @@ function SaidAndTimes({ idPrefix, actors, defaults, conflictSources }: DetailPro
 
 /**
  * Every field of a record but its title and text, for a form that starts from an earlier record and folds them away
- * with that record's values (with `wordsOnly` below for the rest). They are sent as they stand, open or closed, so
+ * with that record's values (`RecordWords` gives those two). They are sent as they stand, open or closed, so
  * none of them is required here: a closed fold could not show what it asks for.
  */
 export function OtherRecordFields({ idPrefix, actors, defaults, conflictSources }: DetailProps) {
@@ -236,37 +243,35 @@ export function AttributionFields({ idPrefix, actors, defaults }: { idPrefix: st
   );
 }
 
-/** Every editable field of a record. Title can be controlled (the span selector prefills it). */
-export function RecordFields({
-  idPrefix,
-  actors,
-  defaults,
-  title,
-  onTitleChange,
-  conflictSources,
-  wordsOnly = false,
-}: {
+type WordsProps = {
   idPrefix: string;
-  actors: ActorView[];
   defaults: RecordDefaults;
-  title?: string;
-  onTitleChange?: (value: string) => void;
-  /** Sources a competing time value can be said to come from. */
-  conflictSources?: ConflictSource[];
-  /** Only the title and the text; `OtherRecordFields` gives the others. */
-  wordsOnly?: boolean;
-}) {
-  const titleProps = onTitleChange
-    ? { value: title ?? '', onChange: (e: { target: { value: string } }) => onTitleChange(e.target.value) }
-    : { defaultValue: defaults.title ?? '' };
+  /** The input named `title`, with the id `<idPrefix>-title`. */
+  titleField?: ReactNode;
+};
+
+/** A record's title and text: what a replacement changes, apart from the fields it keeps (`OtherRecordFields`). */
+export function RecordWords({ idPrefix, defaults, titleField }: WordsProps) {
   return (
     <>
-      {wordsOnly ? null : <KindAndStage idPrefix={idPrefix} defaults={defaults} />}
       <label htmlFor={`${idPrefix}-title`}>Title</label>
-      <input id={`${idPrefix}-title`} name="title" required maxLength={500} {...titleProps} />
+      {titleField ?? <input id={`${idPrefix}-title`} name="title" required maxLength={500} defaultValue={defaults.title ?? ''} />}
       <label htmlFor={`${idPrefix}-body`}>Text (optional)</label>
       <textarea id={`${idPrefix}-body`} name="body" className="short" maxLength={100000} defaultValue={defaults.body ?? ''} />
-      {wordsOnly ? null : <SaidAndTimes idPrefix={idPrefix} actors={actors} defaults={defaults} conflictSources={conflictSources} />}
+    </>
+  );
+}
+
+/**
+ * Every editable field of a record, rendered on the server: its labels and lists stay out of the browser's script. The
+ * title can be a field of the form's own (`titleField`: the span selector prefills it, components/CandidateForm.tsx).
+ */
+export function RecordFields({ idPrefix, actors, defaults, titleField, conflictSources }: DetailProps & WordsProps) {
+  return (
+    <>
+      <KindAndStage idPrefix={idPrefix} defaults={defaults} />
+      <RecordWords idPrefix={idPrefix} defaults={defaults} titleField={titleField} />
+      <SaidAndTimes idPrefix={idPrefix} actors={actors} defaults={defaults} conflictSources={conflictSources} />
     </>
   );
 }

@@ -13,7 +13,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { aiPageHref } from '@/app/ai/logic';
 import { AddEvidenceForm } from '@/components/AddEvidenceForm';
 import { CodeTag } from '@/components/Badges';
-import { CandidateForm } from '@/components/CandidateForm';
+import { CandidateForm, CandidateTitle } from '@/components/CandidateForm';
 import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ReaderDetails } from '@/components/ReaderDetails';
@@ -21,7 +21,8 @@ import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { ReviewBar } from '@/components/ReviewBar';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
-import { MayConfirmHere, SaveAndConfirm } from '@/components/SaveAndConfirm';
+import { RecordFields } from '@/components/RecordFields';
+import { SaveAndConfirm } from '@/components/SaveAndConfirm';
 import { SelectToMark } from '@/components/SelectToMark';
 import { LinksSummary } from '@/components/SourceLinks';
 import { linkingOf, linkingQuery } from '@/lib/links';
@@ -476,15 +477,36 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       <CandidateForm
         action={createRecordAction}
         sourceId={view.source.id}
-        sourceTitle={view.source.title}
         revisionId={view.revision.id}
         content={text}
-        actors={detailsActors}
-        supersedable={replaceable}
         initialSpan={placed && !placed.near ? placed.span : null}
         preId="reading-text"
         draft={draftSpec(person, 'source-record', [view.source.id], `source:${view.source.id}`, neverSendSource)}
-      />
+        saveAndConfirm={canConfirm ? <SaveAndConfirm /> : null}
+      >
+        <RecordFields
+          idPrefix="cand"
+          actors={detailsActors}
+          defaults={{ kind: '' }}
+          titleField={<CandidateTitle id="cand-title" />}
+          // A new candidate cites this source, so this is the one source a competing time value can name here.
+          conflictSources={[{ id: view.source.id, title: view.source.title }]}
+        />
+        {replaceable.length ? (
+          <>
+            <label htmlFor="cand-supersedes">Replaces an earlier record (optional)</label>
+            <select id="cand-supersedes" name="supersedesRecordId" defaultValue="">
+              <option value="">No, this is new</option>
+              {replaceable.map(r => (
+                <option key={r.id} value={r.id}>
+                  {labelOf(recordKindTerms, r.kind)}: {r.title.length > 90 ? `${r.title.slice(0, 89)}…` : r.title}
+                </option>
+              ))}
+            </select>
+            <p className="hint">The earlier record stays current until this one is confirmed.</p>
+          </>
+        ) : null}
+      </CandidateForm>
     </>
   ) : null;
   // The versions the panel lists (with the source's details, asked for above when the details are open).
@@ -966,7 +988,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               detail={sourceDetail?.ok ? sourceDetail.data : null}
               actors={detailsOpen ? detailsActors : undefined}
               searchParams={sp}
-              writeRecord={writeRecord ? <MayConfirmHere allowed={canConfirm}>{writeRecord}</MayConfirmHere> : null}
+              writeRecord={writeRecord}
               revisionDraft={draftSpec(person, 'source-revision', [view.source.id], `source:${view.source.id}`, neverSendSource)}
               citing={quotingRecords}
               loaded={{
@@ -1196,7 +1218,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   <input type="hidden" name="statementMode" value="quoted" />
                   <div className={s.labelButtons}>
                     <SubmitButton>Save for review</SubmitButton>
-                    <MayConfirmHere allowed={canConfirm}><SaveAndConfirm /></MayConfirmHere>
+                    {canConfirm ? <SaveAndConfirm /> : null}
                   </div>
                 </DraftForm>
               ) : (

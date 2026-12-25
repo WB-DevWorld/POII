@@ -4,7 +4,7 @@ import { supersedeRecordAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
-import { OtherRecordFields, RecordFields } from '@/components/RecordFields';
+import { OtherRecordFields, RecordWords } from '@/components/RecordFields';
 import { apiTry } from '@/lib/api';
 import { conflictSourceList, lineRange } from '@/lib/format';
 import { codeTitle, evidenceRoleTerms, labelOf } from '@/lib/labels';
@@ -68,7 +68,7 @@ export default async function SupersedePage({ params }: { params: Params }) {
       >
         <input type="hidden" name="recordId" value={record.id} />
         {/* What changes comes first: the new words, then the passages they rest on. */}
-        <RecordFields idPrefix="sup" actors={[]} defaults={record} wordsOnly />
+        <RecordWords idPrefix="sup" defaults={record} />
         <fieldset>
           <legend>Evidence to keep</legend>
           {available.length === 0 ? <p className="hint">The old record has no passage that can still be shown; add one below.</p> : null}
@@ -121,7 +121,7 @@ export default async function SupersedePage({ params }: { params: Params }) {
                 <input id="sup-end" name="endChar" inputMode="numeric" pattern="[0-9]*" />
               </div>
               <div>
-                {/* Not "sup-role": RecordFields below uses that id for the stated role (WCAG 4.1.2, one id each). */}
+                {/* Not "sup-role": OtherRecordFields below uses that id for the stated role (WCAG 4.1.2, one id each). */}
                 <label htmlFor="sup-evidence-role">Kind of evidence</label>
                 <select id="sup-evidence-role" name="evidenceRole" defaultValue="primary">
                   <option value="primary">Main evidence</option>
