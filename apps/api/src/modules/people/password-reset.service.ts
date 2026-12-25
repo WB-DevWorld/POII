@@ -2,7 +2,7 @@
 // for a member, and the public use of such a link. The rules are in auth/password-reset.ts; changing one's own password is
 // Better Auth's POST /v1/auth/change-password. Attempts are limited in this process, like sign-in.
 import { Inject, Injectable } from '@nestjs/common';
-import type { CreatedPasswordResetResponse, MyPasswordResponse, PasswordResetCheck } from '@poii/contracts';
+import type { CreatedPasswordResetResponse, CreatePasswordResetRequest, MyPasswordResponse, PasswordResetCheck } from '@poii/contracts';
 import { BetterAuthIdentity } from '../../adapters/better-auth.identity.js';
 import { clientAddress } from '../../adapters/identity-secrets.js';
 import { OwnerTokenIdentity } from '../../adapters/owner-token.identity.js';
@@ -10,13 +10,14 @@ import {
   checkResetLink, hasLocalPassword, makeResetLink, passwordResetNotValid, passwordResetPath, useResetLink,
 } from '../../auth/password-reset.js';
 import { requireCapability } from '../../authorization/authorization.js';
+import { audit } from '../../common/audit.js';
 import { AppError } from '../../common/errors.js';
 import type { PoiiRequest, RequestContext } from '../../common/request-context.js';
 import { DB, IDENTITY_PORT, SETTINGS } from '../../common/tokens.js';
 import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import type { IdentityPort } from '../../ports/identity.js';
-import { PasswordAttempts } from '../ai/ai-caps.service.js';
+import { AiCapsService, PasswordAttempts } from '../ai/ai-caps.service.js';
 
 /** Setting a password with a link: as many tries per address as sign-in and change-password have. */
 export const RESET_USES = { limit: 3, windowMs: 10_000 };
@@ -45,6 +46,7 @@ export class PasswordResetService {
     @Inject(DB) private readonly db: Db,
     @Inject(SETTINGS) private readonly settings: Settings,
     @Inject(IDENTITY_PORT) private readonly identity: IdentityPort,
+    @Inject(AiCapsService) private readonly caps: AiCapsService,
   ) {}
 
   /** Better Auth behind the identity port, or null under local-owner. */
@@ -69,11 +71,18 @@ export class PasswordResetService {
     return { hasPassword: ctx.actor.kind === 'person' && this.signIn() !== null && await hasLocalPassword(this.db.orm, ctx.actor.id) };
   }
 
-  /** A one-time link for a member of the caller's workspace. The response is the only place its secret ever appears. */
-  async make(ctx: RequestContext, actorId: string): Promise<CreatedPasswordResetResponse> {
+  /**
+   * A one-time link for a member of the caller's workspace, made only with the caller's own password entered again (the
+   * same check and attempt limit as a cap change: 403 wrong_password, audited as password_reset.link_refused). The
+   * response is the only place the link's secret ever appears.
+   */
+  async make(ctx: RequestContext, actorId: string, input: CreatePasswordResetRequest, request: PoiiRequest): Promise<CreatedPasswordResetResponse> {
     requireCapability(ctx.actor, 'manage_people');
     if (!this.signIn()) throw needLocalSignin();
     this.limit(this.made, ctx.actor.id);
+    await this.caps.confirmPassword(ctx, request, input.currentPassword, () => audit(this.db.orm, ctx, 'password_reset.link_refused', 'actor', actorId, {
+      reason: 'wrong_password',
+    }), 'The password is not right; no link was made');
     const link = await this.db.orm.transaction(tx => makeResetLink(tx, {
       workspaceId: ctx.workspace.id, actorId, madeByActorId: ctx.actor.id, requestId: ctx.requestId,
     }));

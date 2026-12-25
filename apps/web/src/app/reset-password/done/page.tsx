@@ -12,6 +12,10 @@ export default function PasswordSetPage() {
         Your new password is set, and you are signed out everywhere. Sign in with your login and the new password.
       </p>
       <p>
+        Access tokens and assistants you connected still work. If someone else may have used your account, sign in and
+        end them under <a className="link" href="/tokens">Tokens</a> and <a className="link" href="/settings/connector">Assistants</a>.
+      </p>
+      <p>
         <a className="button" href="/signin">Sign in</a>
       </p>
     </section>

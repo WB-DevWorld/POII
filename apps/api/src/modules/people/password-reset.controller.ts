@@ -1,16 +1,17 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
-import { UsePasswordResetRequest, type CreatedPasswordResetResponse, type MyPasswordResponse, type PasswordResetCheck } from '@poii/contracts';
+import { CreatePasswordResetRequest, UsePasswordResetRequest, type CreatedPasswordResetResponse, type MyPasswordResponse, type PasswordResetCheck } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
 import { Ctx, type PoiiRequest, type PoiiResponse, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
+import { CapPasswordRateLimited } from '../ai/ai-caps.service.js';
 import { PasswordResetRateLimited, PasswordResetService } from './password-reset.service.js';
 
 async function withRetryAfter<T>(res: PoiiResponse, run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    if (error instanceof PasswordResetRateLimited) res.setHeader('retry-after', String(error.retryAfterSeconds));
+    if (error instanceof PasswordResetRateLimited || error instanceof CapPasswordRateLimited) res.setHeader('retry-after', String(error.retryAfterSeconds));
     throw error;
   }
 }
@@ -29,10 +30,11 @@ export class PasswordController {
   /** Never stored for Idempotency-Key replay (the response holds the link's secret). */
   @Post('people/:actorId/password-reset')
   async make(
-    @Ctx() ctx: RequestContext, @Param('actorId') actorId: string, @Res({ passthrough: true }) res: PoiiResponse,
+    @Ctx() ctx: RequestContext, @Param('actorId') actorId: string, @Body() body: unknown, @Req() req: PoiiRequest,
+    @Res({ passthrough: true }) res: PoiiResponse,
   ): Promise<CreatedPasswordResetResponse> {
     requireCapability(ctx.actor, 'manage_people');
-    const created = await withRetryAfter(res, () => this.passwords.make(ctx, parseId(actorId)));
+    const created = await withRetryAfter(res, () => this.passwords.make(ctx, parseId(actorId), parse(CreatePasswordResetRequest, body), req));
     res.status(201);
     return created;
   }

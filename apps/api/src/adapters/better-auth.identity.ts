@@ -20,7 +20,7 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api';
 import { toNodeHandler } from 'better-auth/node';
 import { username } from 'better-auth/plugins/username';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, type SQL } from 'drizzle-orm';
 import type { Settings } from '../config.js';
 import { dropResetLinks } from '../auth/password-reset.js';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '../auth/settings.js';
@@ -28,7 +28,7 @@ import { AppError } from '../common/errors.js';
 import { notAMember } from '../common/membership.js';
 import { newId } from '../common/util.js';
 import type { Db } from '../db/client.js';
-import { actor, auditEvent, authAccount, authUser, betterAuthSchema, oauthAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
+import { actor, auditEvent, authAccount, authSession, authUser, betterAuthSchema, oauthAuthSchema, workspace, workspaceMember } from '../db/schema/index.js';
 import type { ActorRow, WorkspaceRow } from '../db/types.js';
 import type { IdentityPort, IdentityRequest, ResolvedIdentity } from '../ports/identity.js';
 import { assertNotCrossSite, clientAddress, header, originOf } from './identity-secrets.js';
@@ -107,6 +107,15 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
   const httpPaths: ReadonlySet<string> = new Set([
     ...HTTP_AUTH_PATHS, ...(accessLobby ? ACCESSLOBBY_AUTH_PATHS : []), ...(settings.connector ? connectorAuthPaths(settings.connector) : []),
   ]);
+  /**
+   * A password sign-in reads the password before it makes the session. When the password was changed or reset in between,
+   * the session would outlive that change, so it is ended: the stored hash (salted afresh at every change) must be the
+   * same after the session was made as it was before the sign-in began.
+   */
+  const hashAtStart = new WeakMap<Request, string | null>();
+  const passwordHash = async (where: SQL | undefined) =>
+    (await db.orm.select({ hash: authAccount.password }).from(authAccount).innerJoin(authUser, eq(authUser.id, authAccount.userId))
+      .where(and(eq(authAccount.providerId, 'credential'), where)).limit(1))[0]?.hash ?? null;
   return betterAuth({
     appName: 'POII',
     baseURL: settings.auth.apiBaseUrl,
@@ -179,6 +188,9 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
             code: 'SIGNIN_NOT_CONFIGURED', message: 'No password is set up yet: set POII_OWNER_BOOTSTRAP_PASSWORD and restart the API',
           });
         }
+        if (ctx.path === '/sign-in/username' && typeof ctx.body?.username === 'string') {
+          hashAtStart.set(ctx.request, await passwordHash(eq(authUser.username, ctx.body.username.toLowerCase())));
+        }
         // ADR-0009 Amendment 1: changing the password ends the other sessions unless the person says otherwise.
         if (ctx.path === '/change-password' && ctx.body && typeof ctx.body === 'object' && ctx.body.revokeOtherSessions === undefined) {
           return { context: { body: { ...ctx.body, revokeOtherSessions: true } } };
@@ -186,6 +198,12 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
       }),
       after: createAuthMiddleware(async ctx => {
         if (!ctx.request || isAPIError(ctx.context.returned)) return;
+        const made = ctx.path === '/sign-in/username' ? ctx.context.newSession : null;
+        if (made && await passwordHash(eq(authUser.id, made.user.id)) !== hashAtStart.get(ctx.request)) {
+          await db.orm.delete(authSession).where(eq(authSession.id, made.session.id));
+          ctx.context.setNewSession(null);
+          throw APIError.from('UNAUTHORIZED', { code: 'PASSWORD_JUST_CHANGED', message: 'The password was just changed. Sign in with the new one' });
+        }
         const action = AUDITED[ctx.path];
         const userId = ctx.context.newSession?.user.id ?? ctx.context.session?.user.id;
         if (!action || !userId) return;

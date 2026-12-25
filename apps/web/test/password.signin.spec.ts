@@ -80,7 +80,7 @@ test('a member changes their password, then sets a new one with an owner’s lin
       const { members } = await api<{ members: { actorId: string; displayName: string; canResetPassword?: boolean }[] }>(context, origin, 'GET', '/v1/people');
       const row = members.find(m => m.displayName === member.name);
       expect(row?.canResetPassword).toBe(true);
-      link = (await api<{ path: string }>(context, origin, 'POST', `/v1/people/${row!.actorId}/password-reset`, {})).path;
+      link = (await api<{ path: string }>(context, origin, 'POST', `/v1/people/${row!.actorId}/password-reset`, { currentPassword: password })).path;
       const response = await page.goto(link);
       expect(response?.headers()['referrer-policy']).toBe('strict-origin');
       await expect(page.getByTestId('reset-password-form')).toBeVisible();

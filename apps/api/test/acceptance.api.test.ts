@@ -160,7 +160,7 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       ['POST', '/v1/chats/:id/turns/:n/preview', `/v1/chats/${newId()}/turns/1/preview`, {}],
       ['PUT', '/v1/people/:actorId/ai-allowance', `/v1/people/${approverId}/ai-allowance`, { dailyCapUsd: { anthropic: 1, openai: 1 }, topTierAllowed: false, currentPassword: MEMBER_PASSWORD }],
       ['DELETE', '/v1/people/:actorId/ai-allowance', `/v1/people/${approverId}/ai-allowance`],
-      ['POST', '/v1/people/:actorId/password-reset', `/v1/people/${approverId}/password-reset`],
+      ['POST', '/v1/people/:actorId/password-reset', `/v1/people/${approverId}/password-reset`, { currentPassword: MEMBER_PASSWORD }],
     ];
     const notRefused: string[] = [];
     for (const [method, template, path, body] of refused) {

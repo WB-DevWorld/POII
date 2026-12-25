@@ -7,7 +7,9 @@ import { PassThrough } from 'node:stream';
 import { after, before, describe, mock, test } from 'node:test';
 import { ChangePasswordRequest, CreatedPasswordResetResponse, MeResponse, MyPasswordResponse, PasswordResetCheck, PeopleResponse } from '@poii/contracts';
 import { and, desc, eq, sql } from 'drizzle-orm';
+import type { BetterAuthIdentity } from '../src/adapters/better-auth.identity.js';
 import { loggedPath } from '../src/common/exception.filter.js';
+import { IDENTITY_PORT } from '../src/common/tokens.js';
 import { newId } from '../src/common/util.js';
 import { auditEvent, authAccount, authSession, authUser, authVerification, idempotencyKey, workspace, workspaceMember } from '../src/db/schema/index.js';
 import { main as resetCli } from '../src/password-reset-cli.js';
@@ -56,7 +58,7 @@ describe('changing and resetting a password under local-signin (integration)', {
   }
 
   async function makeLink(actorId: string, headers: Record<string, string> = {}): Promise<string> {
-    const reply = await owner.post(`/v1/people/${actorId}/password-reset`, {}, headers);
+    const reply = await owner.post(`/v1/people/${actorId}/password-reset`, { currentPassword: OWNER_PASSWORD }, headers);
     assert.equal(reply.status, 201, JSON.stringify(reply.body));
     const secret = secretOf(CreatedPasswordResetResponse.parse(reply.body).path);
     secrets.push(secret);
@@ -105,6 +107,42 @@ describe('changing and resetting a password under local-signin (integration)', {
     assert.equal((await session(api.base).signIn(login, FIRST)).status, 200, 'nothing changed');
   });
 
+  test('a link needs the password of the person who makes it, entered again', async () => {
+    const { actorId, userId } = await join();
+    assert.equal((await owner.post(`/v1/people/${actorId}/password-reset`, {})).status, 400);
+    const wrong = await owner.post(`/v1/people/${actorId}/password-reset`, { currentPassword: 'not the password' });
+    assert.deepEqual([wrong.status, wrong.body.error], [403, 'wrong_password']);
+    assert.equal((await api.db.orm.select().from(authVerification).where(eq(authVerification.identifier, `poii-password-reset:${userId}`))).length, 0);
+    assert.deepEqual((await events('password_reset.link_refused', actorId)).map(e => [e.actorId, e.details]), [[ownerActorId, { reason: 'wrong_password' }]]);
+    await makeLink(actorId);
+  });
+
+  test('a sign-in with the old password that was under way at a reset leaves no session', async () => {
+    const { login, actorId, userId } = await join();
+    const secret = await makeLink(actorId);
+    const identity = api.app.get(IDENTITY_PORT);
+    const { password } = await ((identity.inner ?? identity) as BetterAuthIdentity).auth.$context;
+    const verify = password.verify;
+    let resets = 0;
+    // The reset lands after the old password was found right and before the session is made.
+    password.verify = async input => {
+      const right = await verify(input);
+      if (right && resets++ === 0) assert.equal((await use(secret)).status, 204);
+      return right;
+    };
+    const late = session(api.base);
+    try {
+      const reply = await late.signIn(login, FIRST);
+      assert.deepEqual([reply.status, reply.body.code], [401, 'PASSWORD_JUST_CHANGED'], JSON.stringify(reply.body));
+    } finally {
+      password.verify = verify;
+    }
+    assert.equal(resets, 1);
+    assert.equal((await late.get('/v1/me')).status, 401);
+    assert.equal((await api.db.orm.select().from(authSession).where(eq(authSession.userId, userId))).length, 0);
+    assert.equal((await session(api.base).signIn(login, NEXT)).status, 200);
+  });
+
   test('an account without a POII password is offered neither a change nor a reset', async () => {
     const { browser, actorId, userId } = await join();
     const link = await makeLink(actorId);
@@ -112,7 +150,7 @@ describe('changing and resetting a password under local-signin (integration)', {
     assert.deepEqual((await browser.get('/v1/me/password')).body, { hasPassword: false });
     const change = await browser.post('/v1/auth/change-password', { currentPassword: FIRST, newPassword: NEXT });
     assert.deepEqual([change.status, change.body.code], [400, 'CREDENTIAL_ACCOUNT_NOT_FOUND']);
-    const reset = await owner.post(`/v1/people/${actorId}/password-reset`, {});
+    const reset = await owner.post(`/v1/people/${actorId}/password-reset`, { currentPassword: OWNER_PASSWORD });
     assert.deepEqual([reset.status, reset.body.error], [409, 'no_local_password']);
     refused(await use(link));
     assert.equal((await api.db.orm.select().from(authAccount).where(eq(authAccount.userId, userId))).length, 0, 'none was created');
@@ -187,15 +225,15 @@ describe('changing and resetting a password under local-signin (integration)', {
   test('only who manages people makes a link, and never for an owner, someone removed or someone unknown', async () => {
     const { browser: approver, actorId } = await join('approver');
     const target = await join();
-    const role = await approver.post(`/v1/people/${target.actorId}/password-reset`, {});
+    const role = await approver.post(`/v1/people/${target.actorId}/password-reset`, { currentPassword: OWNER_PASSWORD });
     assert.deepEqual([role.status, role.body.error], [403, 'role_not_allowed']);
-    assert.equal((await session(api.base).post(`/v1/people/${target.actorId}/password-reset`, {})).status, 401);
-    const own = await owner.post(`/v1/people/${ownerActorId}/password-reset`, {});
+    assert.equal((await session(api.base).post(`/v1/people/${target.actorId}/password-reset`, { currentPassword: OWNER_PASSWORD })).status, 401);
+    const own = await owner.post(`/v1/people/${ownerActorId}/password-reset`, { currentPassword: OWNER_PASSWORD });
     assert.deepEqual([own.status, own.body.error], [409, 'password_reset_not_for_owner']);
-    assert.equal((await owner.post(`/v1/people/${newId()}/password-reset`, {})).status, 404);
+    assert.equal((await owner.post(`/v1/people/${newId()}/password-reset`, { currentPassword: OWNER_PASSWORD })).status, 404);
     const open = await makeLink(actorId);
     assert.equal((await owner.del(`/v1/people/${actorId}`)).status, 204);
-    assert.equal((await owner.post(`/v1/people/${actorId}/password-reset`, {})).status, 404);
+    assert.equal((await owner.post(`/v1/people/${actorId}/password-reset`, { currentPassword: OWNER_PASSWORD })).status, 404);
     refused(await use(open));
   });
 
@@ -206,14 +244,14 @@ describe('changing and resetting a password under local-signin (integration)', {
     await api.db.orm.insert(workspace).values({ id: other, name: 'Other workspace' });
     try {
       await api.db.orm.insert(workspaceMember).values({ id: newId(), workspaceId: other, actorId, role: 'viewer', createdByActorId: actorId });
-      const reply = await owner.post(`/v1/people/${actorId}/password-reset`, {});
+      const reply = await owner.post(`/v1/people/${actorId}/password-reset`, { currentPassword: OWNER_PASSWORD });
       assert.deepEqual([reply.status, reply.body.error], [409, 'password_reset_other_workspace']);
       refused(await use(before));
       assert.equal(PeopleResponse.parse((await owner.get('/v1/people')).body).members.find(m => m.actorId === actorId)?.canResetPassword, false);
       assert.equal((await session(api.base).signIn(login, FIRST)).status, 200);
       // A member of the other workspace only is unknown here.
       await api.db.orm.delete(workspaceMember).where(and(eq(workspaceMember.actorId, actorId), sql`${workspaceMember.workspaceId} <> ${other}`));
-      assert.equal((await owner.post(`/v1/people/${actorId}/password-reset`, {})).status, 404);
+      assert.equal((await owner.post(`/v1/people/${actorId}/password-reset`, { currentPassword: OWNER_PASSWORD })).status, 404);
     } finally {
       await api.db.orm.delete(workspace).where(eq(workspace.id, other));
     }
@@ -282,7 +320,7 @@ describe('changing and resetting a password under local-signin (integration)', {
   test('making links is limited per person', async () => {
     const { actorId } = await join();
     let last = 201;
-    for (let i = 0; i < 31 && last === 201; i++) last = (await owner.post(`/v1/people/${actorId}/password-reset`, {})).status;
+    for (let i = 0; i < 31 && last === 201; i++) last = (await owner.post(`/v1/people/${actorId}/password-reset`, { currentPassword: OWNER_PASSWORD })).status;
     assert.equal(last, 429);
   });
 });
@@ -294,7 +332,7 @@ describe('passwords under local-owner (integration)', { skip: skipIntegration },
     try {
       const browser = session(api.base);
       assert.deepEqual((await browser.get('/v1/me/password')).body, { hasPassword: false });
-      const made = await browser.post(`/v1/people/${newId()}/password-reset`, {});
+      const made = await browser.post(`/v1/people/${newId()}/password-reset`, { currentPassword: OWNER_PASSWORD });
       assert.deepEqual([made.status, made.body.error], [409, 'password_reset_needs_local_signin']);
       for (const reply of [await browser.get(`/v1/password-resets/poii_rst_${'C'.repeat(43)}`), await browser.post(`/v1/password-resets/poii_rst_${'C'.repeat(43)}`, { newPassword: NEXT })]) {
         assert.deepEqual([reply.status, reply.body.error], [404, 'password_reset_not_valid']);

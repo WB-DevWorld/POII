@@ -3163,7 +3163,11 @@ export type AcceptInvitationResponse = z.infer<typeof AcceptInvitationResponse>;
 export const MyPasswordResponse = z.object({ hasPassword: z.boolean() });
 export type MyPasswordResponse = z.infer<typeof MyPasswordResponse>;
 
-/** `POST /v1/people/:actorId/password-reset`: the only response that ever holds the link's secret, inside `path`. */
+/** `POST /v1/people/:actorId/password-reset`: the password of the person who makes the link, entered again. */
+export const CreatePasswordResetRequest = z.strictObject({ currentPassword: z.string().min(1).max(128) });
+export type CreatePasswordResetRequest = z.infer<typeof CreatePasswordResetRequest>;
+
+/** The answer: the only response that ever holds the link's secret, inside `path`. */
 export const CreatedPasswordResetResponse = z.object({ actorId: Id, path: z.string(), expiresAt: IsoTime });
 export type CreatedPasswordResetResponse = z.infer<typeof CreatedPasswordResetResponse>;
 
