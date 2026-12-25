@@ -7,9 +7,11 @@
 //    and Strict-Transport-Security when WEB_BASE_URL is https (ADR-0015 §8; see lib/security-headers.ts).
 //    Jobs 1 and 2 skip the sign-in pages, as they always have. Job 2 also skips opening an invitation (ADR-0016)
 //    and a shared page (ADR-0016 slice 2). Both hold their secret in the address, so both get Referrer-Policy:
-//    strict-origin, on every answer to their address; a shared page also gets X-Robots-Tag.
+//    strict-origin, on every answer to their address; a shared page also gets X-Robots-Tag. Job 2 skips the public page
+//    (lib/public-page.ts) and the sitemap too: they say the same to everyone.
 import { NextResponse, type NextRequest } from 'next/server';
 import { OFFLINE_PATH } from '@/lib/offline';
+import { ABOUT_PATH, INDEXED_PAGE_HEADERS, isPublicPath, publicPageIndexed } from '@/lib/public-page';
 import { isHttpsBaseUrl, newNonce, pagePolicy, STRICT_TRANSPORT_SECURITY } from '@/lib/security-headers';
 import { PATH_HEADER, SESSION_COOKIE, sessionHeaders } from '@/lib/session';
 import { SHARED_PAGE_HEADERS } from '@/lib/share-links';
@@ -53,8 +55,8 @@ function pass(request: NextRequest, policy: string) {
  */
 const INVITATION_PAGE_HEADERS = { 'referrer-policy': 'strict-origin' } as const;
 
-/** A page whose address holds a secret gets its own headers on top of the shared ones (next.config.ts). */
-function secretPage(response: NextResponse, headers: Readonly<Record<string, string>>): NextResponse {
+/** A page with headers of its own (its address holds a secret, or it may be indexed) gets them over the shared ones (next.config.ts). */
+function withHeaders(response: NextResponse, headers: Readonly<Record<string, string>>): NextResponse {
   for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
   return response;
 }
@@ -82,16 +84,22 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
   if (request.nextUrl.pathname.startsWith('/signin')) return pass(request, policy);
   // The offline page names no one and is fetched by the service worker without a session (ADR-0015 §10, lib/offline).
   if ((request.method === 'GET' || request.method === 'HEAD') && request.nextUrl.pathname === OFFLINE_PATH) return pass(request, policy);
+  // The public page and the sitemap name no one and ask the API nothing. The page may be in a search engine only where the
+  // setting says so; otherwise it keeps the "noindex" every answer has (next.config.ts).
+  if ((request.method === 'GET' || request.method === 'HEAD') && isPublicPath(request.nextUrl.pathname)) {
+    const open = pass(request, policy);
+    return request.nextUrl.pathname === ABOUT_PATH && publicPageIndexed() ? withHeaders(open, INDEXED_PAGE_HEADERS) : open;
+  }
   // An invitation (ADR-0016) is opened by someone who has no session yet, so showing it needs none: the page checks
   // the link itself. Joining posts like any other change, so the cross-site refusal below still applies to it.
   if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/invitations/')) {
-    return secretPage(pass(request, policy), INVITATION_PAGE_HEADERS);
+    return withHeaders(pass(request, policy), INVITATION_PAGE_HEADERS);
   }
   // A shared page (ADR-0016 slice 2) is read by a guest who has no account: the link's secret in the address is the
   // only credential, and the page checks it with the API. It needs no session, is never indexed, and never passes its
   // address (the secret) on as a referrer. It takes no changes, so anything but reading it is handled as below.
   if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/s/')) {
-    return secretPage(pass(request, policy), SHARED_PAGE_HEADERS);
+    return withHeaders(pass(request, policy), SHARED_PAGE_HEADERS);
   }
   if (!SAFE.has(request.method)) {
     if (crossSite(request)) {
@@ -103,7 +111,7 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
     // A post to an invitation or a shared page (joining, a choice at the page's foot) may answer with the page
     // again: the same headers, so that answer passes its address on no more than the page does.
     const own = secretPageHeaders(request.nextUrl.pathname);
-    return own ? secretPage(pass(request, policy), own) : pass(request, policy);
+    return own ? withHeaders(pass(request, policy), own) : pass(request, policy);
   }
   // Prefetches and RSC requests follow the same rule as full navigations: the page itself checks again.
   const session = request.cookies.get(SESSION_COOKIE)?.value;

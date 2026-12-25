@@ -150,6 +150,8 @@ export const SCREEN_PAGES: ScreenPage[] = [
   // page that says so; connector-settings.signin.spec.ts checks it with the connector on, its lists filled, at sizes too.
   { name: 'Assistants', path: '/settings/connector' },
   { name: 'Sign in', path: '/signin', menu: false },
+  // What POII is, for someone who is not signed in (lib/public-page.ts; about.spec.ts checks the rest of it).
+  { name: 'What POII is', path: '/about', menu: false },
   // What the service worker shows when POII cannot be reached (ADR-0015 §10): kept on the device, so no menu.
   { name: 'The offline page', path: '/offline', menu: false },
   // The copies a device keeps for reading offline, as the service worker fetches them (offline.spec.ts): no menu either.

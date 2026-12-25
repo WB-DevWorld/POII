@@ -16,10 +16,11 @@ export function serviceWorkerUrl(gitSha: string | undefined): string {
 
 /**
  * Whether a page registers the worker. A share link's page (/s/…, ADR-0016) does not: its reader is a guest, not a
- * member, so POII leaves nothing on their device. A worker already there (the owner opening their own link) stays.
+ * member, so POII leaves nothing on their device. A worker already there (the owner opening their own link) stays. The
+ * public page (/about, lib/public-page.ts) does not either, for the same reason.
  */
 export function registersWorker(pathname: string): boolean {
-  return !/^\/s(?:\/|$)/.test(pathname);
+  return pathname !== '/about' && !/^\/s(?:\/|$)/.test(pathname);
 }
 
 /** Notices after which the worker checks what it keeps at once: something was deleted, or a source changed. */

@@ -35,6 +35,8 @@ Changing an AI cap also asks for the password again.
 
 Withdrawing any of them works on the next request.
 
+One page needs no way in: `/about` says what POII is. It asks the API nothing and shows nothing of this POII. Search engines are told to leave out every page; [a setting](../engineering/CONFIGURATION.md#the-public-page) can let them list `/about`, and only that. What `/about` says about who can see data follows this document.
+
 ## Never send to AI
 
 A source or a chat can be marked. A project can mark everything filed in it. The mark:

@@ -74,6 +74,14 @@ Off by default. Needs password sign-in and a public https `POII_API_BASE_URL`.
 | `POII_CONNECTOR_REFRESH_TOKEN_DAYS` | 30 | Yes |
 | `POII_CONNECTOR_RATE_LIMIT_PER_MINUTE` | 60 | Yes |
 
+## The public page
+
+`/about` says what POII is, to anyone, signed in or not. It shows nothing of this POII. Every answer of the web app tells search engines `noindex`; this setting lifts that for `/about` alone. It then also appears in `/sitemap.xml`, which otherwise answers 404. `/robots.txt` forbids nothing, because a robot that may not open a page never sees its `noindex`.
+
+| Setting | Default | On the server | Meaning |
+| --- | --- | --- | --- |
+| `POII_PUBLIC_PAGE_INDEXED` | `false` | No | `true`: search engines may list `/about`. Read by the web app. Needs `WEB_BASE_URL` for the sitemap |
+
 ## Storage, uploads and search
 
 | Setting | Default | On the server | Meaning |
