@@ -924,6 +924,8 @@ textarea.raw { font-family: var(--font-mono); }
   input, textarea, select { font-size: max(1rem, 16px); }
 }
 label { display: block; font-weight: 500; margin: var(--space-3) 0 var(--space-1); }
+/* A form's button straight under its last field keeps a field's room from it, and never touches its edge. */
+label:not(.visually-hidden) + :is(input, textarea, select) + :is(button, .button) { margin-top: var(--space-3); }
 .hint { color: var(--muted); font-size: var(--text-sm); }
 
 /* tables */
@@ -1022,6 +1024,9 @@ th { font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 .card + .card, .card.edit, .danger-zone { margin-top: var(--space-4); }
 .grid-2 > .card { margin-top: 0; } /* the grid's gap spaces them; side by side, they start level */
 .card > h2:first-child, .card > h3:first-child, .card > summary:first-child { margin-top: 0; }
+/* The same where a form is the card or opens it: its first words start at the card's own padding, also after the
+   hidden fields React puts first in a form (nothing but hidden fields stands before them). */
+:is(.card, .card > :is(form, section, div):first-child) > :is(h2, h3, label):not(:not(input[type="hidden"]) ~ *) { margin-top: 0; }
 /* The message box (the composer of Home and of a chat): a surface with a 26 px radius and the deeper shadow, on a
    phone too. Put it on the field itself, or on the form around a field. Its 3:1 edge is the box's own; a field
    inside it still needs an edge of its own that reaches 3:1 (wcag.ts reads each field), and keeps its focus ring. */
@@ -1081,6 +1086,8 @@ label.check { overflow-wrap: anywhere; }
 details > summary {
   cursor: pointer; margin: 0; padding-block: 0.7rem; padding-block: max(var(--space-1), calc((var(--target) - 1lh) / 2));
 }
+/* The browser's own arrow, where a summary keeps it, is the small muted one the other folds draw. */
+summary::marker { color: var(--muted); font-size: var(--text-xs); }
 /* A summary laid out with flex is no longer a list item and loses the browser's own arrow, so it read as plain text
    ("Reject", "An export project that is not listed"; staging walk-through, 2 Dec 2026). `.fold` draws the arrow back,
    turned when open; the words stay the summary's name for assistive tech (the arrow has empty alt text). */

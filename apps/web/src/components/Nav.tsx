@@ -11,6 +11,7 @@ import { signOutAction } from '@/app/signin/actions';
 import { greetingName } from '@/lib/greeting';
 import { currentMe } from '@/lib/me';
 import { menuData } from '@/lib/menu';
+import { initials, underPerson } from '@/lib/menu-line';
 import { offered, spendingFigure, spendingTodayNav } from '@/lib/navigation';
 import { SESSION_COOKIE } from '@/lib/session';
 import { AppNav } from './AppNav';
@@ -24,11 +25,14 @@ export async function Nav({ status }: { status?: ReactNode } = {}) {
   const allowed = me?.allowed ?? [];
   const data = await menuData(offered(spendingTodayNav, allowed));
   const spent = data.spentTodayUsd;
+  const person = greetingName(me?.actor.displayName);
   return (
     <AppNav
       signedIn={signedIn}
       allowed={allowed}
-      person={greetingName(me?.actor.displayName)}
+      person={person}
+      initials={person ? initials(person) : undefined}
+      personHolds={underPerson(allowed)}
       waiting={data.waiting}
       projects={data.projects}
       recent={data.recent}
