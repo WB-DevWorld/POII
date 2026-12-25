@@ -59,6 +59,7 @@ export const PAGE_ROUTES = [
   '/ask/[id]/turns/[n]/rounds/[r]',
   '/ask/[id]/turns/[n]/sent',
   '/backup',
+  '/bring-in',
   '/connector/authorize',
   '/decisions',
   '/export',
