@@ -43,7 +43,7 @@ export class ProjectPageController {
     const connections = section === 'connections';
     // The project first: 404 before anything else is read.
     const project = await this.organise.getProject(ctx, id);
-    const [decisions, questions, browsed, folders, waiting, batches, actors, timeline] = await Promise.all([
+    const [decisions, questions, browsed, folders, waiting, figures, batches, actors, timeline] = await Promise.all([
       records ? this.views.currentDecisions(ctx, false, { projectId: id }) as Promise<CurrentDecision[]> : null,
       records ? this.views.openQuestions(ctx, false, { projectId: id }) as Promise<RecordSummary[]> : null,
       this.organise.browse(ctx, parse(BrowseQuery, {
@@ -51,6 +51,7 @@ export class ProjectPageController {
       }), false),
       section === 'files' ? this.organise.listFolders(ctx, id) : null,
       section === 'overview' ? this.suggestions.list(ctx, parse(ListSuggestionsQuery, { projectId: id, limit: 1 }), false).then(r => r.total) : null,
+      this.organise.projectPageFigures(ctx, project, section === 'overview'),
       connections && can(ctx.actor, 'propose') ? this.library.listBatches(ctx) : null,
       connections ? this.identity.listActors(ctx) : null,
       section === 'timeline' ? this.organise.timeline(ctx, id, { limit: Math.min(q.sourcesLimit, PROJECT_TIMELINE_MAX), offset: q.offset }) : null,
@@ -66,6 +67,7 @@ export class ProjectPageController {
       browse,
       folders,
       waiting,
+      ...figures,
       connections: connections
         ? { batches, connectors: (actors ?? []).filter(a => a.details.via === 'connector'), links }
         : null,

@@ -1,0 +1,16 @@
+/* The sign-in page has no menu, and the mark stands centred over it: so the page is one centred column, with its title
+   and opening words centred over the cards, which keep their own words at the start of the line. */
+.column h1,
+.column > :global(.lede) {
+  margin-inline: auto;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.column > :global(.lede) {
+  margin-bottom: var(--space-5);
+}
+
+.column > details {
+  margin-top: var(--space-4);
+}

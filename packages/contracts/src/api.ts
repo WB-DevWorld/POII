@@ -4102,6 +4102,19 @@ export const ProjectPageQuery = z.strictObject({
   linksRead: z.coerce.number().int().min(1).max(200).default(50),
 });
 export type ProjectPageQuery = z.infer<typeof ProjectPageQuery>;
+/** How many days a project's Overview draws, the last of them today: five weeks (ADR-0023 §4, the approved drawing). */
+export const PROJECT_ACTIVITY_DAYS = 35;
+/**
+ * One day (UTC) of a project's activity: the chats and other files filed in it that reached POII that day, and the
+ * decisions quoting its sources that were confirmed that day.
+ */
+export const ProjectActivityDay = z.object({
+  day: z.iso.date(),
+  chats: z.number().int().nonnegative(),
+  files: z.number().int().nonnegative(),
+  decisions: z.number().int().nonnegative(),
+});
+export type ProjectActivityDay = z.infer<typeof ProjectActivityDay>;
 /**
  * `GET /v1/projects/:id/page`: what a project's page shows in its section, read at once. `project` as in
  * `GET /v1/projects?archived=true` (404 when it is not there). Overview: the first PROJECT_OVERVIEW_ROWS current
@@ -4109,6 +4122,9 @@ export type ProjectPageQuery = z.infer<typeof ProjectPageQuery>;
  * the project's sources (`GET /v1/browse?projectId=&scope=all`). Files and folders: its folders. Connections: the import
  * batches (null for someone who may not bring things in), the connected assistants (actors that came through the
  * connector) and the links of the first `linksRead` sources (`GET /v1/links?sourceIds=`). Timeline: its page of entries.
+ * `counts`, in every section, for
+ * its tabs: the project's chats (`import` and `chat` sources), and its decisions in force with its open questions.
+ * `activity`, in Overview only: the last PROJECT_ACTIVITY_DAYS days, oldest first, every day present.
  */
 export const ProjectPageResponse = z.object({
   project: ProjectView,
@@ -4117,6 +4133,8 @@ export const ProjectPageResponse = z.object({
   browse: BrowseResponse,
   folders: z.array(FolderView).nullable(),
   waiting: z.number().int().nonnegative().nullable(),
+  counts: z.object({ chats: z.number().int().nonnegative(), records: z.number().int().nonnegative() }),
+  activity: z.array(ProjectActivityDay).nullable(),
   connections: z.object({
     batches: z.array(ImportBatchView).nullable(),
     connectors: z.array(ActorView),

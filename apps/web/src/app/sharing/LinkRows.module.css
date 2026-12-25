@@ -1,14 +1,45 @@
 /* Share links as the owner sees them. Under the words: "Opened … times" (a 44 px link to when it was opened, with when
-   it was last opened) and "Turn off", on one line while they fit. */
+   it was last opened) and "Turn off", on one line while they fit. The line starts where the words above it start,
+   after the 40 px tile and its gap. */
+.row {
+  --words-start: 3.375rem;
+}
+
 .more {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1) var(--space-4);
+  padding-left: var(--words-start);
 }
 
 /* "Turn off" stays on one line in its pill. */
 .more :global(button) {
   white-space: nowrap;
+}
+
+.row .tags {
+  margin-block: 0;
+}
+
+/* In a narrow card (a phone) the state goes under the words instead of beside them, where it left the title and the
+   dates half the row. */
+@container (width < 30rem) {
+  .row .head {
+    align-items: flex-start;
+  }
+
+  .row .tags {
+    flex: 1 0 100%;
+    margin-left: 0;
+    padding-left: var(--words-start);
+  }
+}
+
+/* Very little room (a 320 px phone, or large text): the line under the words uses the whole row. */
+@container (width < 17rem) {
+  .row {
+    --words-start: 0rem;
+  }
 }

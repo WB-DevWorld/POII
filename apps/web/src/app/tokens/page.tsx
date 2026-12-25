@@ -9,6 +9,7 @@ import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { apiTry } from '@/lib/api';
 import { codeTitle, labelOf, tokenStatusTerms } from '@/lib/labels';
 import { SESSION_COOKIE } from '@/lib/session';
+import f from '../settings/family.module.css';
 import { signOutEverywhereAction } from '../signin/actions';
 import { revokeTokenAction } from './actions';
 import { CreateTokenForm } from './CreateTokenForm';
@@ -55,13 +56,13 @@ export default async function TokensPage() {
                         {' · '}last used <span data-testid="token-last-used">{when(token.lastUsedAt, 'not yet')}</span>
                       </p>
                     </div>
-                    <p className={r.tags}>
+                    <p className={`${r.tags} ${f.tags}`}>
                       <span className={`tag ${token.status === 'active' ? 'ok' : token.status === 'revoked' ? 'danger' : 'warn'}`} data-code={token.status} title={codeTitle(tokenStatusTerms, token.status)}>
                         {labelOf(tokenStatusTerms, token.status)}
                       </span>
                     </p>
                   </div>
-                  <div className={r.more}>
+                  <div className={`${f.folds} ${f.pastTile}`}>
                     {token.status === 'active' ? (
                       // A quiet fold first, like "Remove…" on People: the red button is for the confirming step only.
                       <details data-testid="token-revoke">

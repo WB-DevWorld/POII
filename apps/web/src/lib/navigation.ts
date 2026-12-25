@@ -21,6 +21,8 @@ export type NavItem = {
    * Without it, everyone who can read sees the item. The API refuses what a role may not do whatever the menu shows.
    */
   needs?: Capability;
+  /** Rarely needed: listed last under the person, below "Advanced". */
+  advanced?: true;
 };
 
 /**
@@ -40,6 +42,8 @@ export const menuWords = {
   projects: 'Projects',
   allProjects: 'All projects',
   recent: 'Recent',
+  /** Over the rarely needed pages, last under the person. */
+  advanced: 'Advanced',
   /** Over the lists and setup pages at the foot when POII has no name to show. */
   noName: 'You',
 } as const;
@@ -115,18 +119,18 @@ export const moreNav: NavItem[] = [
   },
   // Labels and rules (ADR-0015 §6): topics, tags and mentions, and the rules that file and label new sources.
   { href: '/labels', label: 'Topics and tags', short: 'Topics', icon: 'labels', current: section('/labels') },
-  { href: '/rules', label: 'Rules', short: 'Rules', icon: 'rules', current: section('/rules') },
+  { href: '/rules', label: 'Rules', short: 'Rules', icon: 'rules', current: section('/rules'), advanced: true },
   // Importing adds sources: an approver may, a viewer may not.
   { href: '/imports', label: 'Import', short: 'Import', icon: 'import', current: section('/imports'), needs: 'propose' },
   { href: '/export', label: 'Export', short: 'Export', icon: 'export', current: section('/export') },
   // The owner's alone: making and restoring backups, and the tokens AI tools use.
   { href: '/backup', label: 'Backup', short: 'Backup', icon: 'backup', current: section('/backup'), needs: 'backup' },
-  { href: '/tokens', label: 'Tokens', short: 'Tokens', icon: 'tokens', current: section('/tokens'), needs: 'manage_tokens' },
+  { href: '/tokens', label: 'Tokens', short: 'Tokens', icon: 'tokens', current: section('/tokens'), needs: 'manage_tokens', advanced: true },
   // AI spending (ADR-0015 §11): the limits and what was spent. Offered to whoever may spend (`ai_execute`, ADR-0022): the
   // owner, and an approver the owner allows AI, who finds their own daily limits there. Anyone who can read may still
   // open the page and read the figures.
   { href: '/settings/ai', label: 'AI spending', short: 'Spending', icon: 'spending', current: section('/settings/ai'), needs: 'ai_execute' },
-  { href: '/glossary', label: 'Glossary', short: 'Glossary', icon: 'glossary', current: section('/glossary') },
+  { href: '/glossary', label: 'Glossary', short: 'Glossary', icon: 'glossary', current: section('/glossary'), advanced: true },
 ];
 
 /**
@@ -155,6 +159,7 @@ export const sharingNav: NavItem = {
   icon: 'share',
   current: section('/sharing'),
   needs: 'share',
+  advanced: true,
 };
 
 /**
@@ -169,6 +174,7 @@ export const connectorNav: NavItem = {
   icon: 'connector',
   current: section('/settings/connector'),
   needs: 'manage_connectors',
+  advanced: true,
 };
 
 /**

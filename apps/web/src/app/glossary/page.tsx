@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { glossary } from '@/lib/labels';
+import s from './glossary.module.css';
 
 export const metadata: Metadata = { title: 'Glossary' };
 
@@ -15,8 +16,9 @@ export default function GlossaryPage() {
         the same thing.
       </p>
       <p className="hint">People see the words. The API, exports and AI agents use the codes, which never change.</p>
+      <div className={`card ${s.group}`}>
       <h2>Words used everywhere</h2>
-      <dl className="pairs">
+      <dl className={`pairs ${s.words}`}>
         <dt>Source</dt>
         <dd>A chat, document or note added to POII. Its original text is kept unchanged.</dd>
         <dt>Revision</dt>
@@ -44,27 +46,30 @@ export default function GlossaryPage() {
           several, with one home project. Filing it or taking it out never changes the source or its records.
         </dd>
       </dl>
+      </div>
       {glossary.map(group => (
-        <div key={group.heading}>
+        <div key={group.heading} className={`card ${s.group}`}>
           <h2>{group.heading}</h2>
           <p className="hint">
             Field in the API: <span className="mono">{group.field}</span>
           </p>
           <div className="table-wrap">
-            <table data-testid="glossary-table">
-              <thead>
-                <tr>
-                  <th scope="col">Shown as</th>
-                  <th scope="col">Meaning</th>
-                  <th scope="col">Code</th>
+            {/* The roles are written out: on a phone the rows are drawn as blocks, and some browsers then no longer tell
+                assistive tech that this is a table. */}
+            <table role="table" className={s.table} data-testid="glossary-table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">Shown as</th>
+                  <th role="columnheader" scope="col">Meaning</th>
+                  <th role="columnheader" scope="col">Code</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {Object.entries(group.terms).map(([code, term]) => (
-                  <tr key={code}>
-                    <td>{term.label}</td>
-                    <td>{term.meaning}</td>
-                    <td className="mono">{code}</td>
+                  <tr role="row" key={code}>
+                    <td role="cell">{term.label}</td>
+                    <td role="cell">{term.meaning}</td>
+                    <td role="cell" className="mono">{code}</td>
                   </tr>
                 ))}
               </tbody>
