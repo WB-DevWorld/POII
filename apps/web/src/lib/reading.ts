@@ -54,6 +54,37 @@ export function blockHasMark(block: Pick<ReadingBlock, 'ranges'>, marks: readonl
   return block.ranges.some(([a, b]) => marks.some(m => m.endChar > m.startChar && m.startChar < b && m.endChar > a));
 }
 
+/**
+ * The marks whose last words a block shows: the block their tag ends in, so each is counted once, and only where its
+ * words are on this page.
+ */
+export function waitingIn<M extends MarkLike>(block: Pick<ReadingBlock, 'ranges'>, marks: readonly M[]): M[] {
+  const from = block.ranges[0]?.[0];
+  const to = block.ranges[block.ranges.length - 1]?.[1];
+  if (from === undefined || to === undefined) return [];
+  return marks.filter(m => m.endChar > from && m.endChar <= to && blockHasMark(block, [m]));
+}
+
+/** The line POII's importer writes under the title of a conversation (apps/api conversation-import/render.ts). */
+const IMPORT_LINE = /^Imported conversation\. Provider: [^\n]+\. Origin key: \S+\. Messages: \d+\. Order: [^\n]+$/;
+
+/**
+ * How many of a page's first blocks POII's importer wrote above an imported conversation: its title again, and the
+ * line naming the provider, the origin key and the order. 0 unless it is exactly those two, whole, before the first
+ * message, in a source the importer made: anything else is the source's own words and stays in the text.
+ */
+export function importPreamble(
+  view: { source: { kind: string }; format: string },
+  shown: ReadonlyArray<{ at: number; block: ReadingBlock; continued: boolean; continues: boolean }>,
+  slice: (start: number, end: number) => string,
+): number {
+  if (view.source.kind !== 'import' || view.format !== 'conversation_import') return 0;
+  const [title, line, first] = shown;
+  if (title?.at !== 0 || title.block.type !== 'heading' || line?.block.type !== 'note' || (first && first.block.type !== 'message')) return 0;
+  if (title.continues || line.continued || line.continues) return 0;
+  return IMPORT_LINE.test(line.block.ranges.map(([a, b]) => slice(a, b)).join('\n')) ? 2 : 0;
+}
+
 /** Fewest messages folded together; a single message without marks stays as it is. */
 export const MIN_FOLD = 2;
 

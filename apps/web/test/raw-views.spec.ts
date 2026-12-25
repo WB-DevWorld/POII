@@ -102,6 +102,12 @@ test('a held raw export reads four ways: Read as before, Raw byte for byte as te
   await expect(page.getByTestId('raw-export-state')).toHaveAttribute('data-code', 'held');
   await expect(page.getByTestId('raw-export-state')).toContainText('Raw export held');
   await expect(page.getByTestId('raw-view')).toHaveCount(0);
+  // What the importer wrote above the messages is folded, its text still in the page; nothing shows it opened.
+  const preamble = page.getByTestId('import-preamble');
+  await expect(preamble).not.toHaveAttribute('open');
+  await expect(preamble).toContainText('Imported conversation. Provider: ChatGPT.');
+  await preamble.locator('summary').click();
+  await expect(preamble.getByText('Imported conversation. Provider: ChatGPT.')).toBeVisible();
 
   // Raw: exactly the bytes, as text. Nothing in them is rendered or run.
   await viewLink(page, 'Raw').click();

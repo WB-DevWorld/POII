@@ -5,24 +5,28 @@ import { codeTitle, jsonKindTerms, labelOf, rawExportStateTerms, readerViewTerms
 import {
   STRUCTURE_MAX_BYTES, STRUCTURE_PAGE, decodeRaw, isPart, rawPageAt, rawPageOf, rawPageWindow, readerViews, type AskedView, type RawViews, type ViewPlace,
 } from '@/lib/raw-views';
+import { rawLines } from '@/lib/raw-lines';
 import { ProblemNotice } from './ProblemNotice';
+import { RawLines } from './RawLines';
 import v from './RawExportViews.module.css';
 
 // The four views of an imported conversation's raw export in the Reader (ADR-0023 §8, lib/raw-views.ts).
 //
-// RawViewsBar, in the Reader's header: the four views as links (`?view=`), the one open marked aria-current, and
-// whether POII holds the raw export. RawExportView, in the Reader's layout: Raw or Structure in place of the readable
-// text, or Raw beside it (Side by side). Read is the Reader as it always was. All of it is plain HTML rendered on the
-// server: the views, the pages of Raw and the parts of Structure are links, and Structure's parts are native
-// disclosures, so everything works without JavaScript.
+// RawViewsBar, beside the Reader's title: the four views as links (`?view=`), the one open marked aria-current.
+// RawExportState, under the text: whether POII holds the raw export. RawExportView, in the Reader's layout: Raw or
+// Structure in place of the readable text, or Raw beside it (Side by side). Read is the Reader as it always was. All of
+// it is plain HTML rendered on the server: the views, the pages of Raw and the parts of Structure are links, and
+// Structure's parts are native disclosures, so everything works without JavaScript. Raw is drawn a line at a time
+// (components/RawLines.tsx): the stylesheet numbers the lines, so the text stays exactly the bytes, the name of a field
+// is in the accent, and a line holding words the reading view marks is a <mark>.
 //
 // The raw export is never run or rendered as HTML: Raw puts its bytes, decoded as UTF-8, in a <pre> as text (React
 // escapes it), and Structure shows names and values as text. Only a person reads it: the API refuses a token, the
 // connector and AI context (`GET /v1/sources/:id/original`), and the web app reads it with the person's own session.
 //
-// When the readable copy was made by an older version of the importer than the one POII runs now, the bar also offers
+// When the readable copy was made by an older version of the importer than the one POII runs now, the state also offers
 // to make it again (lib/readable-copy.ts): a plain GET form whose button opens the page that says what happens first
-// (app/sources/[id]/readable-copy). Nothing is made from the bar itself.
+// (app/sources/[id]/readable-copy). Nothing is made by the offer itself.
 
 const count = (n: number) => n.toLocaleString('en-GB');
 
@@ -34,18 +38,12 @@ export function rawLayoutClass(views: RawViews): string {
 /** The offer of a new readable copy: the page it opens, and the importer versions that made the copy and run now. */
 export type ReadableAgainOffer = { href: string; from: number; to: number };
 
-export function RawViewsBar({ views, again }: { views: RawViews; again?: ReadableAgainOffer | null }) {
-  if (views.state === 'not_applicable') return null;
-  if (views.state === 'not_held') {
-    return (
-      <p className={v.state} data-testid="raw-export-state" data-code="not_held" title={codeTitle(rawExportStateTerms, 'not_held')}>
-        {labelOf(rawExportStateTerms, 'not_held')}: POII holds only the readable copy of this conversation.
-      </p>
-    );
-  }
+/** The four views as one segmented control, beside the Reader's title; nothing where no raw export is held. */
+export function RawViewsBar({ views }: { views: RawViews }) {
+  if (views.state !== 'held') return null;
   const place = (view: ViewPlace['view']): ViewPlace =>
     view === 'raw' || view === 'side_by_side' ? { view, rawPage: views.rawPage } : view === 'structure' && views.view === 'structure' ? { view, at: views.at } : { view };
-  const bar = (
+  return (
     <nav className={v.views} aria-label="Ways to read this conversation" data-testid="reader-views" data-view={views.view}>
       <ul className={v.viewList}>
         {readerViews.map(code => (
@@ -62,15 +60,29 @@ export function RawViewsBar({ views, again }: { views: RawViews; again?: Readabl
           </li>
         ))}
       </ul>
-      <p className={v.state} data-testid="raw-export-state" data-code="held" title={codeTitle(rawExportStateTerms, 'held')}>
-        {labelOf(rawExportStateTerms, 'held')} · {formatBytes(views.byteLength)}, as it sat in the export
-      </p>
     </nav>
   );
-  if (!again) return bar;
+}
+
+/** Under the text: whether POII holds the raw export, and the offer to make the readable copy from it again. */
+export function RawExportState({ views, again }: { views: RawViews; again?: ReadableAgainOffer | null }) {
+  if (views.state === 'not_applicable') return null;
+  if (views.state === 'not_held') {
+    return (
+      <p className={v.state} data-testid="raw-export-state" data-code="not_held" title={codeTitle(rawExportStateTerms, 'not_held')}>
+        {labelOf(rawExportStateTerms, 'not_held')}: POII holds only the readable copy of this conversation.
+      </p>
+    );
+  }
+  const held = (
+    <p className={v.state} data-testid="raw-export-state" data-code="held" title={codeTitle(rawExportStateTerms, 'held')}>
+      {labelOf(rawExportStateTerms, 'held')} · {formatBytes(views.byteLength)}, as it sat in the export
+    </p>
+  );
+  if (!again) return held;
   return (
     <>
-      {bar}
+      {held}
       <form method="get" action={again.href} className={v.again} data-testid="readable-again-offer" aria-label="A new readable copy">
         {views.view === 'read' ? null : <input type="hidden" name="view" value={views.view} />}
         <p className={v.state}>
@@ -173,11 +185,19 @@ function OriginalProblem({ problem }: { problem: Problem }) {
 }
 
 /** Raw or Structure in place of the readable text, or Raw beside it (Side by side); nothing for Read. */
-export async function RawExportView({ views, revision, original }: { views: RawViews; revision: Revision; original: ReturnType<typeof openRawExport> }) {
+export async function RawExportView({
+  views, revision, original, quoted = [],
+}: {
+  views: RawViews;
+  revision: Revision;
+  original: ReturnType<typeof openRawExport>;
+  /** The words the reading view marks, as its text shows them: Raw highlights the lines that hold them. */
+  quoted?: readonly string[];
+}) {
   if (views.view === 'read' || views.state !== 'held' || !revision.original) return null;
   if (!original) return null;
   const answer = await original;
-  return views.view === 'structure' ? <StructurePanel views={views} revision={revision} answer={answer} /> : <RawPanel views={views} revision={revision} answer={answer} />;
+  return views.view === 'structure' ? <StructurePanel views={views} revision={revision} answer={answer} /> : <RawPanel views={views} revision={revision} answer={answer} quoted={quoted} />;
 }
 
 /** Side by side: the Reader's text column holds the readable text and Raw, side by side in it from 1100 px. */
@@ -185,16 +205,19 @@ export function rawTextClass(views: RawViews): string {
   return views.wide ? v.sideBySideText! : '';
 }
 
-function RawPanel({ views, revision, answer }: { views: RawViews; revision: Revision; answer: Answer }) {
+function RawPanel({ views, revision, answer, quoted }: { views: RawViews; revision: Revision; answer: Answer; quoted: readonly string[] }) {
   const original = revision.original!;
   const problem = answer.ok ? null : answer.problem;
   const bytes = answer.ok ? answer.shown.bytes : null;
   const page = bytes ? rawPageOf(bytes, rawPageWindow(views.rawPage).from, views.rawPage, original.byteLength) : null;
   const decoded = page ? decodeRaw(page.bytes) : null;
+  // Only the quoted words that are on this page go to the browser with it.
+  const found = decoded ? quoted.filter(words => rawLines(decoded.text, [words], false)?.some(line => line.quoted || line.words)) : [];
+  const lines = decoded ? rawLines(decoded.text, found, !!page && page.start > 0) : null;
   const pageHref = (n: number) => views.href({ view: views.view === 'side_by_side' ? 'side_by_side' : 'raw', rawPage: n });
   return (
     <section className={v.panel} id="raw-view" aria-labelledby="raw-view-title" data-testid="raw-view" data-view={views.view}>
-      <h2 id="raw-view-title" className={v.title}>Raw export</h2>
+      <h2 id="raw-view-title" className={v.title}>{views.wide ? 'The same conversation, raw' : 'Raw export'}</h2>
       <p className={v.lead}>
         Exactly the bytes POII holds of this conversation, as they sat in the export, every branch included. Shown as text: nothing in it
         runs.
@@ -205,11 +228,25 @@ function RawPanel({ views, revision, answer }: { views: RawViews; revision: Revi
           <p className={v.where} data-testid="raw-where">
             Bytes {count(page.start + 1)} to {count(page.end)} of {count(original.byteLength)}
             {page.pages > 1 ? ` · page ${page.page} of ${page.pages}` : ''}
+            {lines && page.page > 1 ? ' · lines counted from the top of this page' : ''}
           </p>
           {page.page > 1 ? <p className={v.continued}>Continued from the previous page</p> : null}
-          <pre className={v.bytes} data-testid="raw-text" data-start={page.start} data-end={page.end}>
-            {decoded.text}
+          <pre
+            className={`${v.bytes}${lines ? ` ${v.lines}` : ''}`}
+            // Beside the text it scrolls in a frame of its own, which a keyboard can reach.
+            {...(views.wide ? { role: 'region', 'aria-label': 'Raw export, as text', tabIndex: 0 } : {})}
+            data-testid="raw-text"
+            data-start={page.start}
+            data-end={page.end}
+          >
+            {lines ? <RawLines text={decoded.text} quoted={found} midway={page.start > 0} /> : decoded.text}
           </pre>
+          {lines?.some(line => line.quoted || line.words) ? (
+            <p className={v.state} data-testid="raw-quoted">
+              The highlighted {lines.some(line => line.words) ? 'words are' : 'line is'} a passage marked in the reading view. Nothing in the original is changed by reading
+              or marking it.
+            </p>
+          ) : null}
           {page.page < page.pages ? <p className={v.continued}>Continues on the next page</p> : null}
           {decoded.replaced ? (
             <p className="notice warn" data-testid="raw-not-utf8">
@@ -237,7 +274,7 @@ function TechnicalDetails({ revision }: { revision: Revision }) {
   const original = revision.original!;
   return (
     <details className={v.technical} data-testid="raw-technical">
-      <summary>Technical details</summary>
+      <summary className="fold">Technical details</summary>
       <dl className={v.facts}>
         <div>
           <dt>SHA-256 of the raw export</dt>
@@ -268,7 +305,8 @@ const nameOf = (name: string | number) => (typeof name === 'number' ? `Item ${na
 /**
  * The kind of a value, in words, its code beside it (ADR-0014). The tooltip only where a part is opened. In a row of
  * the tree, like the row's name and value, it is a bare element the stylesheet reaches through the tree: a page of
- * Structure sends each row twice (HTML and React's data), so a row carries no class or test id of its own.
+ * Structure sends each row twice (HTML and React's data), so a row carries no class or test id of its own, and words side
+ * by side are one string (React parts two of them with a comment).
  */
 function KindTag({ kind, tip = false }: { kind: RawStructureRow['kind']; tip?: boolean }) {
   return tip ? (
@@ -300,7 +338,9 @@ function Row({ row, depth, open, inRaw }: { row: RawStructureRow; depth: number;
     if (!row.children || !n) {
       return (
         <li>
-          {name} <KindTag kind={row.kind} /> · {count(n)} {openLink}
+          {name} <KindTag kind={row.kind} />
+          {` · ${count(n)} `}
+          {openLink}
         </li>
       );
     }
@@ -309,7 +349,8 @@ function Row({ row, depth, open, inRaw }: { row: RawStructureRow; depth: number;
       <li>
         <details className={v.fold} open={depth === 1}>
           <summary>
-            {name} <KindTag kind={row.kind} /> · {count(n)}
+            {name} <KindTag kind={row.kind} />
+            {` · ${count(n)}`}
           </summary>
           <ul className={v.tree}>
             {row.children.map((child, i) => (
@@ -331,7 +372,7 @@ function Row({ row, depth, open, inRaw }: { row: RawStructureRow; depth: number;
       {row.length ? (
         <>
           {' '}
-          {row.at === null ? tooFar : <a href={open(row.at)}>All {count(row.length)} characters</a>}
+          {row.at === null ? tooFar : <a href={open(row.at)}>{`All ${count(row.length)} characters`}</a>}
         </>
       ) : null}
     </li>
@@ -348,7 +389,7 @@ function StructurePanel({ views, revision, answer }: { views: RawViews; revision
 
   return (
     <section className={v.panel} id="raw-view" aria-labelledby="raw-view-title" data-testid="structure-view">
-      <h2 id="raw-view-title" className={v.title}>Structure</h2>
+      <h2 id="raw-view-title" className={v.title}>What this file holds</h2>
       <p className={v.lead}>
         The raw export read as JSON: its fields and lists in the order the export writes them. Open a part to see what it holds.
       </p>

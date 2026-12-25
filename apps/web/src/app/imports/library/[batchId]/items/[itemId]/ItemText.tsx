@@ -1,9 +1,11 @@
 import type { ReadingBlock, ReadingLayout, ReadingPart } from '@poii/contracts';
 import { FileText } from '@/components/FileParts';
 import { markedText } from '@/components/MarkedText';
+import { MessageHead } from '@/components/MessageHead';
 import { fileLayout, filePages } from '@/lib/file-parts';
-import { formatTime } from '@/lib/format';
+import { formatTime, messageTime } from '@/lib/format';
 import { markdownSpans } from '@/lib/markdown';
+import { initials } from '@/lib/reader-panel';
 import r from '@/app/sources/[id]/read/reading.module.css';
 
 // A library item's text read in the Reader (ADR-0023 §5): the reading view's own text renderer (components/MarkedText.tsx)
@@ -47,10 +49,11 @@ export function ItemText({
     if (block.type === 'message') {
       return (
         <section key={i} className={r.message} data-testid="preview-message" data-role={block.role}>
-          <header className={r.messageHead}>
-            <span className={r.speaker}>{block.speaker}</span>
-            <span className={r.when}>{block.at ? formatTime(block.at) : 'time not recorded'}</span>
-          </header>
+          <MessageHead
+            name={block.speaker}
+            letters={block.role === 'assistant' ? undefined : initials(block.speaker)}
+            {...(block.at ? { at: block.at, when: messageTime(block.at), full: formatTime(block.at) } : {})}
+          />
           <div className={r.flow}>{renderLines(block)}</div>
         </section>
       );

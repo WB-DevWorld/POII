@@ -6,6 +6,7 @@ import {
   RAW_PAGE_BYTES, RAW_PAGE_WEIGHT, SIDE_TEXT_WEIGHT, STRUCTURE_AT_WEIGHT, STRUCTURE_MAX_BYTES, STRUCTURE_PAGE, askedView, decodeRaw, fromParam, isJsonMediaType, pointerParam, rawExportState, rawPageAt,
   rawPageCount, rawPageOf, rawPageParam, rawPageWindow, rawViewsOf, viewParam,
 } from '../src/lib/raw-views';
+import { RAW_LINES_MAX, RAW_LINE_FILLED, rawLines } from '../src/lib/raw-lines';
 
 // The four views of a raw export (ADR-0023 §8): which view is open, the pages of Raw, and the links
 // between them. What Structure lists: apps/api/test/raw-structure.unit.test.ts. The pages themselves: test/raw-views.spec.ts.
@@ -145,4 +146,27 @@ test('the view and its place are read from the address alone, so the raw export 
 
 test('the raw page holding a byte', () => {
   assert.deepEqual([0, RAW_PAGE_BYTES - 1, RAW_PAGE_BYTES].map(rawPageAt), [1, 1, 2]);
+});
+
+test('a page of Raw line by line: the lines put together are the text, a field name only where a line opens with one', () => {
+  const text = '{\n  "title": "a \\"b\\": c",\n\n  "parts": [\n    "said: \\u00e9 and\\nmore"\n  ]\n}';
+  const lines = rawLines(text, [], false)!;
+  assert.equal(lines.map(l => l.text).join(''), text);
+  assert.deepEqual(lines.map(l => (l.key ? l.text.slice(...l.key) : null)), [null, '"title"', null, '"parts"', null, null, null]);
+  // A later page may begin inside a string: its first line's name is not taken for one.
+  assert.equal(rawLines('  "x": 1,\n  "y": 2', [], true)![0]!.key, null);
+  assert.deepEqual(rawLines('  "x": 1,\n  "y": 2', [], true)![1]!.key, [2, 5]);
+  assert.deepEqual(rawLines('', [], false), []);
+  assert.equal(rawLines('\n'.repeat(RAW_LINES_MAX + 1), [], false), null, 'too many lines: drawn as one run');
+});
+
+test('a page of Raw marks the line holding quoted words, however the export spells them, and only the words in a long line', () => {
+  const quoted = 'café and\nmore';
+  for (const spelled of [String.raw`"x café and\nmore"`, String.raw`"x caf\u00e9 and\nmore"`]) {
+    assert.deepEqual(rawLines(`[\n${spelled}\n]`, [quoted, 'not here'], false)!.map(l => l.quoted), [false, true, false], spelled);
+  }
+  const long = `"${'a'.repeat(RAW_LINE_FILLED)} here "`;
+  const [line] = rawLines(long, ['here'], false)!;
+  assert.equal(line!.quoted, false);
+  assert.equal(line!.text.slice(...line!.words!), 'here');
 });

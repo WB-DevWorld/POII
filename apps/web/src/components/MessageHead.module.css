@@ -1,0 +1,62 @@
+/* The line over a message (components/MessageHead.tsx), in a file of its own so the browser gets these names alone. The
+   queries measure the Reader's text (reading.module.css .text). */
+.head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+}
+
+/* Who wrote a message: initials on the accent for a person, a spark on a quiet tile for an assistant. Decoration: the
+   name beside it says it in words. */
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.avatar[data-assistant] {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.avatar :global(.icon) {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.speaker {
+  min-width: 0;
+  font-weight: 600;
+  font-size: var(--text-md);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.when {
+  flex: none;
+  color: var(--muted);
+}
+
+@container (width < 24rem) {
+  .head {
+    column-gap: 0.5rem;
+  }
+}
+
+@container (width < 15rem) {
+  .head {
+    flex-wrap: wrap;
+  }
+}

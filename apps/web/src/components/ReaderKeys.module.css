@@ -63,6 +63,7 @@
 
 /* The same switch beside the hint under the reading view's panel. */
 .toggle {
-  margin-left: 0.25rem;
+  display: flex;
+  margin-top: 0.5rem;
   font-size: var(--text-xs);
 }

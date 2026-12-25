@@ -203,7 +203,7 @@ test.describe('at 1920 px', () => {
   test('a source in no folder or project, with a label: the column holds the topic pane alone, still beside the text', async ({ page }) => {
     const d = await seed();
     await page.goto(`/sources/${d.looseId}/read`);
-    await expect(page.getByTestId('reader-crumbs')).toHaveText('Files and folders › Not in a folder yet');
+    await expect(page.getByTestId('reader-crumbs')).toContainText('Files and folders › Not in a folder yet › ');
     await expect(page.getByTestId('reader-place')).toHaveCount(0);
     await expect(entry(page, d.topic.id).getByTestId('reader-topic-source')).toHaveText('On this source');
     const [topicsBox, textBox] = await Promise.all([pane(page).boundingBox(), page.getByTestId('reading-text').boundingBox()]);

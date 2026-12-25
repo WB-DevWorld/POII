@@ -116,7 +116,8 @@ test.describe('A. replacing an earlier decision', () => {
     await expect(choice.locator('details')).toHaveCount(0);
     await expect(card.getByText('If it replaces nothing:')).toBeVisible();
     const top = (l: Locator) => l.evaluate(el => el.getBoundingClientRect().top);
-    expect(await top(choice)).toBeLessThan(await top(card.getByTestId('mark-confirm')));
+    // The button itself: the form around it lays its parts out beside Reject and has no box of its own.
+    expect(await top(choice)).toBeLessThan(await top(card.getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true })));
     await expectNoSeriousAxeFindings(page, 'the replace choice in the mark card', testInfo);
 
     await pickEarlier(page, 'mark-replace', pair, 'a1');

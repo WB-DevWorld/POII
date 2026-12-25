@@ -1,46 +1,53 @@
-/* The four views of a raw export in the Reader (components/RawExportViews.tsx, ADR-0023 §8). The views are pills like
-   the Reader's mark filters, the one open filled and drawn with a heavier edge (and aria-current); Raw is the bytes
-   in the mono face at 13 px; Structure is a tree of native disclosures. Every control is at least 44 px tall. */
+/* The four views of a raw export in the Reader (components/RawExportViews.tsx, ADR-0023 §8). The views are one
+   segmented control beside the title, the one open raised on the surface and in 600 (and aria-current); Raw is the bytes
+   in the mono face at 13 px on a sunken sheet, its lines numbered; Structure is a tree of native disclosures in a card.
+   Every control is at least 44 px tall. */
 
 .views {
-  margin: 0.75rem 0 0;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .viewList {
   list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.25rem;
   margin: 0;
-  padding: 0;
+  padding: 0.25rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
 }
 
 .viewList li {
   display: flex;
+  flex: 1 1 auto;
 }
 
 .viewList a {
+  flex: 1 1 auto;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 2.75rem;
-  padding: 0 0.95rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  color: inherit;
-  font-size: var(--text-sm);
+  padding: 0 0.8rem;
+  border-radius: 0.625rem;
+  color: var(--muted);
+  font-size: 0.84375rem;
   font-weight: 500;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .viewList a:hover {
-  text-decoration: underline;
+  color: var(--fg);
 }
 
 .viewList a[aria-current='true'] {
-  background: var(--accent-bg);
-  border: 2px solid var(--accent);
-  padding-inline: calc(0.95rem - 1px);
-  font-weight: 700;
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line), var(--shadow-card);
 }
 
 .state {
@@ -67,16 +74,18 @@
 .panel {
   container-type: inline-size;
   min-width: 0;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 0.75rem 1.25rem 1.25rem;
   font-family: var(--font-sans);
 }
 
 .title {
-  margin: 0.25rem 0 0.25rem;
-  font-size: var(--text-lg);
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
 .lead {
@@ -108,15 +117,53 @@
 /* The bytes as text: wrapped anywhere, so a raw export written on one long line never makes the page scroll sideways. */
 .bytes {
   margin: 0;
-  padding: 0.75rem;
+  padding: 1rem;
   background: var(--surface-2);
-  border-radius: 0.5rem;
+  border: 0;
+  border-radius: var(--radius-card);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-  line-height: 1.5;
+  line-height: 1.75;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  word-break: break-all;
+}
+
+/* Raw a line at a time: the numbers are the stylesheet's own, so they are never part of the text read, selected or
+   copied. Each child is a line; <mark> is a line (or, inside a long one, the words) the reading view quotes. */
+.lines {
+  padding-inline: 0;
+  counter-reset: line;
+}
+
+.lines > * {
+  display: block;
+  position: relative;
+  padding: 0 1rem 0 3.5rem;
+  counter-increment: line;
+}
+
+.lines > *::before {
+  content: counter(line);
+  content: counter(line) / '';
+  position: absolute;
+  left: 0;
+  width: 2.625rem;
+  color: var(--muted);
+  text-align: right;
+}
+
+.lines mark {
+  background: var(--mark);
+  color: var(--on-mark);
+}
+
+.lines > mark::before {
+  color: inherit;
+}
+
+.lines i {
+  color: var(--accent);
+  font-style: normal;
 }
 
 .pager {
@@ -200,15 +247,61 @@
 }
 
 .top {
-  padding-left: 0;
-  border-left: 0;
+  padding: 0.375rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 /* A row of the tree. Rows carry no class of their own: a page of Structure sends each row twice (HTML and React's data). */
 .tree li {
-  padding: 0.15rem 0;
+  padding: 0.5rem 0;
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
+}
+
+.tree li + li {
+  border-top: 1px solid var(--line-soft);
+}
+
+/* A field on one row: its name in the accent, its value beside it, and what kind of value it is at the end. */
+.tree li:has(> samp) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.75rem;
+}
+
+.tree li:has(> samp) > :is(code, b) {
+  flex: 0 0 min(38%, 14rem);
+}
+
+.tree li > samp {
+  flex: 1 1 8rem;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: 0.90625rem;
+}
+
+.tree li:has(> samp) > :is(small, a) {
+  order: 1;
+}
+
+.tree li:has(> details) {
+  padding: 0;
+}
+
+@container (width < 28rem) {
+  .tree li:has(> samp) > :is(code, b) {
+    flex: 1 1 auto;
+  }
+  .tree li:has(> samp) > small {
+    order: 0;
+  }
+  .tree li > samp {
+    flex: 1 0 100%;
+  }
 }
 
 .fold summary {
@@ -220,9 +313,25 @@
   cursor: pointer;
 }
 
+/* A summary laid out with flex loses the browser's own arrow: drawn here, turned when open. */
+.fold > summary::before {
+  content: '▸';
+  content: '▸' / '';
+  color: var(--muted);
+}
+
+.fold[open] > summary::before {
+  transform: rotate(90deg);
+}
+
 .tree code,
 .tree b {
-  font-weight: 600;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.tree b {
+  font-size: var(--text-sm);
 }
 
 .kind,
@@ -265,17 +374,31 @@
   .sideBySideText {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 1.5rem;
+    gap: 1.5rem 2.5rem;
     align-items: start;
   }
-  .sideBySideText > p {
+  /* Raw stays in view beside the text and scrolls in its own frame, however long a page of it is. */
+  .sideBySideText > section {
+    position: sticky;
+    top: 1rem;
+  }
+  .sideBySideText > section > .lines {
+    max-height: max(20rem, calc(100dvh - 14rem));
+    overflow-y: auto;
+  }
+  .sideBySideText > footer {
     grid-column: 1 / -1;
   }
 }
 
 @media (forced-colors: active) {
   .viewList a[aria-current='true'] {
-    border-color: Highlight;
+    outline: 2px solid Highlight;
+  }
+  .lines mark {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
   }
   .kind,
   .tree small {

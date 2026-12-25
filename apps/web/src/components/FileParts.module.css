@@ -1,16 +1,18 @@
 /* ADR-0025 §4: the Reader's parts for a file that is not text (components/FileParts.tsx). */
 
-/* The file's state in the Reader's header: its tag and the original's link on one line, then what it means. */
+/* The file's state in the Reader's header: a quiet well, its tag (which carries the tone and the word) and the
+   original's link on one line, then what it means in small words. */
 .state {
-  margin: 0.75rem 0;
+  padding: 0.25rem 1rem 0.75rem;
+  font-size: var(--text-sm);
 }
 
 .stateHead {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1rem;
-  margin: 0 0 0.25rem;
+  gap: 0 0.75rem;
+  margin: 0;
 }
 
 .sentence {
@@ -114,22 +116,32 @@
 
 /* The details panel: what it says of the original. */
 .facts {
-  margin: 0.75rem 0;
+  margin: 0;
 }
 
 .factList {
   margin: 0;
 }
 
+/* Rows like the panel's other facts (ReaderDetails.module.css). */
 .factList > div {
-  margin: 0 0 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.75rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line-soft);
 }
 
 .factList dt {
-  font-weight: 600;
+  flex: 0 0 7rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .factList dd {
+  flex: 1 1 10rem;
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }

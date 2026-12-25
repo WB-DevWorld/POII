@@ -1,6 +1,7 @@
 /* The "Details" part of the Reader's panel (components/ReaderDetails.tsx; ADR-0023 §5 and §6). It sits in the panel,
-   which is the frame (beside the text on a desktop, a sheet on a phone or a tablet), so it has none of its own. Facts
-   are stacked, name over value, so nothing is squeezed in a narrow panel or at 200% zoom. Every link and summary is a
+   which is the frame (beside the text on a desktop, a sheet on a phone or a tablet), so it has none of its own. A
+   fact is a row, its name at the left and a line between two rows; where a row is too narrow for both (a narrow panel,
+   200% zoom) the value goes under its name. Every link and summary is a
    44 px target. */
 .panel {
   font-family: var(--font-sans);
@@ -28,18 +29,31 @@
 }
 
 .facts {
-  margin: 0.5rem 0;
-  display: grid;
-  gap: 0.6rem;
+  margin: 0;
+}
+
+.facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.75rem;
+  padding: 0.6rem 0;
+}
+
+.facts > div + div {
+  border-top: 1px solid var(--line-soft);
 }
 
 .facts dt {
+  flex: 0 0 7rem;
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
 .facts dd {
-  margin: 0.1rem 0 0;
+  flex: 1 1 10rem;
+  min-width: 0;
+  margin: 0;
 }
 
 /* Ids, hashes and codes, under "Technical details" only: the code font, and broken anywhere so a hash never widens

@@ -66,7 +66,7 @@ export function FileState({ sourceId, revision, file }: { sourceId: string; revi
   const readBy = revision.isCurrent ? null : readByWords(revision.textMadeBy, reading.libraries);
   return (
     <div
-      className={`notice${reading.state === 'read' ? '' : ' warn'} ${f.state}`}
+      className={`notice ${f.state}`}
       role="status"
       data-testid="file-state"
       data-state={reading.state}
