@@ -8,7 +8,7 @@ import {
   AcceptInvitationResponse, CreatedInvitationResponse, InvitationCheck, MeResponse, PeopleResponse, RecordDetail,
 } from '@poii/contracts';
 import { and, eq, sql } from 'drizzle-orm';
-import { PUBLIC_INVITATION_PREFIX } from '../src/common/context.interceptor.js';
+import { PUBLIC_INVITATION_PREFIX, PUBLIC_PASSWORD_RESET_PREFIX } from '../src/common/context.interceptor.js';
 import { loggedPath } from '../src/common/exception.filter.js';
 import { newId } from '../src/common/util.js';
 import {
@@ -233,7 +233,8 @@ describe('people and invitations under local-signin (integration)', { skip: skip
       'PATCH /v1/me/settings', 'POST /v1/me/visit', 'POST /v1/frame', 'DELETE /v1/me/recent', 'POST /v1/exports/context-pack', 'POST /v1/exports/agent-instructions',
       'POST /v1/imports/conversations/preview', 'POST /v1/page-timing', 'POST /v1/web-errors',
     ]);
-    const writes = declaredRoutes(api).filter(r => r.method !== 'GET' && !r.template.startsWith(PUBLIC_INVITATION_PREFIX));
+    const writes = declaredRoutes(api).filter(r => r.method !== 'GET' && !r.template.startsWith(PUBLIC_INVITATION_PREFIX)
+      && !r.template.startsWith(PUBLIC_PASSWORD_RESET_PREFIX));
     assert.ok(writes.length > 40, `found ${writes.length} write routes`);
     const wrong: string[] = [];
     for (const route of writes) {

@@ -2041,11 +2041,11 @@ export const SignInResponse = z.object({
 });
 export type SignInResponse = z.infer<typeof SignInResponse>;
 
-/** `POST /v1/auth/change-password`; POII always revokes the other sessions. */
+/** `POST /v1/auth/change-password`; the other sessions end unless `revokeOtherSessions` is false (ADR-0009 Amendment 1). */
 export const ChangePasswordRequest = z.object({
   currentPassword: z.string().min(1).max(128),
   newPassword: z.string().min(12).max(128),
-  revokeOtherSessions: z.literal(true),
+  revokeOtherSessions: z.boolean().default(true),
 });
 export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequest>;
 
@@ -3769,6 +3769,8 @@ export const MemberView = z.object({
   removedAt: IsoTime.nullable(),
   /** ADR-0022: an approver's AI allowance (on or off); null for the owner, a viewer and anyone removed. */
   aiAllowance: AiAllowanceView.nullable(),
+  /** ADR-0009 Amendment 1: whether a password reset link can be made for this person here; absent from an older API. */
+  canResetPassword: z.boolean().optional(),
 });
 export type MemberView = z.infer<typeof MemberView>;
 
@@ -3807,6 +3809,24 @@ export type AcceptInvitationRequest = z.infer<typeof AcceptInvitationRequest>;
 /** The new person, signed in: the session is in `Set-Cookie`, as after a password sign-in (`signedIn: false` when it could not be). */
 export const AcceptInvitationResponse = z.object({ actorId: Id, displayName: z.string(), role: InvitableRole, signedIn: z.boolean() });
 export type AcceptInvitationResponse = z.infer<typeof AcceptInvitationResponse>;
+
+// ADR-0009 Amendment 1: changing and resetting a password. docs/api.md, "Changing and resetting a password".
+
+/** `GET /v1/me/password`: whether the caller signs in with a POII password, so changing it can be offered. */
+export const MyPasswordResponse = z.object({ hasPassword: z.boolean() });
+export type MyPasswordResponse = z.infer<typeof MyPasswordResponse>;
+
+/** `POST /v1/people/:actorId/password-reset`: the only response that ever holds the link's secret, inside `path`. */
+export const CreatedPasswordResetResponse = z.object({ actorId: Id, path: z.string(), expiresAt: IsoTime });
+export type CreatedPasswordResetResponse = z.infer<typeof CreatedPasswordResetResponse>;
+
+/** `GET /v1/password-resets/:secret`: until when a link works. Nothing about whose account it is for. */
+export const PasswordResetCheck = z.object({ expiresAt: IsoTime });
+export type PasswordResetCheck = z.infer<typeof PasswordResetCheck>;
+
+/** `POST /v1/password-resets/:secret`: the new password, by the same rule as every password. */
+export const UsePasswordResetRequest = z.strictObject({ newPassword: z.string().min(12).max(128) });
+export type UsePasswordResetRequest = z.infer<typeof UsePasswordResetRequest>;
 
 // ADR-0016 slice 2: read-only share links -----------------------------------------------------------
 // The owner shares one item by a link: a conversation with its marks, a record's story, the current picture, or a

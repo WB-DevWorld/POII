@@ -10,6 +10,7 @@
 import { Inject, Injectable, Optional, type OnApplicationShutdown } from '@nestjs/common';
 import { backgroundFailed } from '../../common/background-failure.js';
 import { ErrorReporter } from '../../error-tracking/reporter.js';
+import { longDatabaseWork } from '../../db/long-work.js';
 import { CaptureService } from './capture.service.js';
 
 /** How often the settler looks for chats whose waiting messages are due. */
@@ -38,7 +39,7 @@ export class CaptureSettler implements OnApplicationShutdown {
   /** Settles every due chat. Never rejects: a failure is logged and reported by its code, and the next sweep tries again. */
   sweep(now: Date = new Date(), log: (event: Record<string, unknown>) => void = logLine): Promise<number | null> {
     if (this.running) return this.running;
-    this.running = this.capture.settleDue(now)
+    this.running = longDatabaseWork(() => this.capture.settleDue(now))
       .then(settled => {
         if (settled) log({ event: 'capture.settled', chats: settled });
         return settled;

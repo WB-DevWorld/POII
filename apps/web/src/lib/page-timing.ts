@@ -49,6 +49,7 @@ export const MAX_REPORTS_PER_DOCUMENT = 50;
 export const PAGE_ROUTES = [
   '/',
   '/account',
+  '/account/password',
   '/ai/check/[sourceId]',
   '/ai/organise',
   '/ai/sent/[previewId]',
@@ -104,13 +105,15 @@ export type PageRoute = (typeof PAGE_ROUTES)[number];
 
 /**
  * Pages that never send timing. Either they have no menu (lib/navigation showsMenu), because the person reading them
- * is not signed in (signing in, an invitation, a guest's shared page), or they are offline pages (lib/offline
+ * is not signed in (signing in, an invitation, a password reset, a guest's shared page), or they are offline pages (lib/offline
  * isOfflinePage), which the layout shows in OfflineFrame, without the menu or the collector, as the device keeps a
  * copy of them.
  */
 export const NOT_TIMED_PAGES = [
   '/signin',
   '/invitations/[secret]',
+  '/reset-password/[token]',
+  '/reset-password/done',
   '/s/[secret]',
   '/offline',
   '/offline/record/[id]',

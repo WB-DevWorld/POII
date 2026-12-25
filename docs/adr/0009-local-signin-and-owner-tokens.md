@@ -60,7 +60,7 @@ The in-house password hashing, session table, session cookie and sign-in limiter
 
 ### Web app
 
-The browser never talks to the API. The sign-in server action posts `{ username, password }` to `/v1/auth/sign-in/username`, copies the signed token from the API's `Set-Cookie` (either cookie name) into the web app's own HttpOnly `poii_session` cookie, and forwards it on every API call under both Better Auth cookie names (the API reads the one its Secure setting uses). Every server-to-API call carries `x-poii-csrf: 1` and `Origin: <WEB_BASE_URL origin>`, so Better Auth's trusted-origin check passes for sign-out (`/v1/auth/sign-out`) and sign-out everywhere (`/v1/auth/revoke-sessions`). `proxy.ts` still refuses cross-site state-changing requests to the web app and redirects to `/signin` on a 401 under `local-signin`; server actions get Next's own Origin/Host check. There is no password-change page; the endpoint is API-only for now.
+The browser never talks to the API. The sign-in server action posts `{ username, password }` to `/v1/auth/sign-in/username`, copies the signed token from the API's `Set-Cookie` (either cookie name) into the web app's own HttpOnly `poii_session` cookie, and forwards it on every API call under both Better Auth cookie names (the API reads the one its Secure setting uses). Every server-to-API call carries `x-poii-csrf: 1` and `Origin: <WEB_BASE_URL origin>`, so Better Auth's trusted-origin check passes for sign-out (`/v1/auth/sign-out`) and sign-out everywhere (`/v1/auth/revoke-sessions`). `proxy.ts` still refuses cross-site state-changing requests to the web app and redirects to `/signin` on a 401 under `local-signin`; server actions get Next's own Origin/Host check. The password-change page came with Amendment 1.
 
 ### Owner tokens (unchanged)
 
@@ -82,3 +82,14 @@ The browser never talks to the API. The sign-in server action posts `{ username,
 - The synthetic email `owner@poii.invalid` is stored in `auth_user` and returned in Better Auth's session and sign-in replies; it identifies nobody.
 
 Revisit when a second person signs in, when the API runs as several processes (move the limiter to PostgreSQL with `rateLimit.storage: 'database'`), or when AccessLobby OIDC (M3) lands.
+
+## Amendment 1 (2026-12-25): changing and resetting a password
+
+Proposed; gated (identity). Release one sends no email, so a forgotten password needs a way back that a person passes on.
+
+- **Changing one's own** stays Better Auth's `POST /v1/auth/change-password`: the current password, the same limits, the same rate limit. `revokeOtherSessions` now counts as true when it is left out, and may be `false`. An account without a POII password is refused (`400 CREDENTIAL_ACCOUNT_NOT_FOUND`) and not offered the page's form (`GET /v1/me/password`). The page is `/account/password`.
+- **A reset link** (`/reset-password/<secret>`, `poii_rst_` and 32 random bytes) works once, for one hour. It is one row of `auth_verification`: the id is the secret's SHA-256, so no table or migration was added. A new link takes the place of the earlier one, and changing the password ends it. Using it sets the password (Better Auth's own hash), ends every session of that person and signs nobody in. Every link that does not work gets the same `404 password_reset_not_valid`; whose account a link is for is never said.
+- **Who may make one.** Someone with `manage_people`, for an active member of their workspace whose own role does not hold `manage_people`: so never for an owner's account, their own included. A person who belongs to another workspace too is refused: one workspace never decides about an account used in another. The rules are checked again when the link is used.
+- **An owner who forgot theirs** uses the server command `password-reset-cli.js` ([owner setup §9](../runbooks/owner-setup.md#9-a-forgotten-password)): whoever can run it already holds the database. It prints a link or takes the password from standard input, never as an argument.
+- **Audited:** `password_reset.link_made` (who made it, for whom) and `auth.password_reset` (who used it, who made the link, how many sessions ended). Never the secret, its hash or a password.
+- **Not ended by a reset or a change:** owner tokens and connector connections, which are revoked on their own pages. An AccessLobby link stays too.
