@@ -9,7 +9,7 @@ import { codeTitle, labelOf, questionStateTerms, stalenessTerms } from '@/lib/la
 import { first, type SearchParams } from '@/lib/notices';
 import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered, replacedByIndex, replacementIn } from '@/lib/picture';
 import { currentMe } from '@/lib/me';
-import { rowQuote } from '@/lib/rows';
+import { rowQuote, showsStaleness } from '@/lib/rows';
 import { sharingHref } from '@/lib/share-links';
 import { recordVisit } from '@/lib/visit';
 import s from './picture.module.css';
@@ -362,7 +362,7 @@ function Count({ n, words }: { n: number; words?: string }) {
 
 /**
  * One decision in the picture: its sentence, the quote it came from and the way back to where it was said; who said and
- * who confirmed it, and when; its stage and whether it was seen working, as tags; what it replaced and, as it was on a
+ * who confirmed it, and when; its stage (once known) and whether it was seen working, as tags; what it replaced and, as it was on a
  * day, what has replaced it since (the sketch's notes).
  */
 function DecisionItem({ d, replacedBy }: { d: CurrentDecision; replacedBy: CurrentDecision | null }) {
@@ -375,9 +375,11 @@ function DecisionItem({ d, replacedBy }: { d: CurrentDecision; replacedBy: Curre
       // Every row here is a confirmed decision: its stage says something, its kind and state would not.
       tags={['stage']}
       moreTags={
-        <span className="tag" data-code={d.staleness.label} data-testid="staleness" title={codeTitle(stalenessTerms, d.staleness.label)}>
-          {labelOf(stalenessTerms, d.staleness.label)}
-        </span>
+        showsStaleness(d.record, d.staleness.label) ? (
+          <span className="tag" data-code={d.staleness.label} data-testid="staleness" title={codeTitle(stalenessTerms, d.staleness.label)}>
+            {labelOf(stalenessTerms, d.staleness.label)}
+          </span>
+        ) : null
       }
       testId="picture-decision"
     >
