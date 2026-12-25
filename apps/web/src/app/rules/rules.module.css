@@ -5,46 +5,74 @@
   min-width: 0;
 }
 
+/* The page's head (ADR-0023 §3): the main action at the right on a desktop, under the sentence on a phone. */
 .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4) var(--space-5);
   min-width: 0;
 }
 
-.head h1 {
-  margin-bottom: var(--space-2);
+.headWords {
+  flex: 1 1 24rem;
+  min-width: 0;
 }
 
-.lede {
-  margin: 0 0 var(--space-3);
-  color: var(--muted);
+.headWords :global(.lede),
+.headActions {
+  margin: 0;
 }
 
-.empty {
-  margin: var(--space-4) 0;
-  color: var(--muted);
+.whole {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 .hint {
-  margin: var(--space-1) 0 0;
+  margin: 0.375rem 0 0;
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
+.note {
+  margin-top: var(--space-4);
+}
+
 .rules {
   list-style: none;
-  margin: var(--space-4) 0;
+  margin: var(--space-5) 0 0;
   padding: 0;
   display: grid;
   gap: var(--space-4);
 }
 
-.rule {
+/* A card (ADR-0023 §3): 24 px above, 28 at the sides; 18 and 16 on a phone. Its heading is in the display face at a
+   section heading's size (globals.css h2). */
+.rule,
+.create,
+.empty {
   min-width: 0;
-  padding: var(--space-3) var(--space-4) var(--space-4);
+  padding: 1.125rem var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
   background: var(--surface);
   scroll-margin-top: var(--space-4);
+}
+
+@media (width >= 43.75em) {
+  .rule,
+  .create,
+  .empty {
+    padding: 1.375rem 1.75rem var(--space-5);
+  }
+}
+
+.page > .empty {
+  max-width: none;
+  margin: var(--space-5) 0 0;
+  color: var(--muted);
 }
 
 .rule[data-enabled='false'] {
@@ -53,53 +81,82 @@
 
 .ruleHead {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
-/* A rule's name heads its card as a sub-heading: the body's family, 15 px, 600 (ADR-0023 §3 "h3"). */
+.ruleHead > :global(.tag) {
+  flex: none;
+  margin: 0.25rem 0 0;
+}
+
 .ruleName {
+  min-width: 0;
   margin: 0;
-  font-family: var(--font-sans);
-  font-size: var(--text-md);
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: 0;
-  overflow-wrap: anywhere;
 }
 
+/* What it does, then, quieter, what it did: each word beside what it says; with larger text that goes under it. */
 .facts {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-1) var(--space-4);
+  gap: 0.375rem;
   margin: var(--space-3) 0 0;
 }
 
+.fact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+
 .facts dt {
+  flex: 0 1 5.5rem;
   color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .facts dd {
+  flex: 1 1 8rem;
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-@media (width < 43.75em) {
-  .facts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .facts dd {
-    margin-bottom: var(--space-2);
-  }
+.facts dd.quiet {
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-3);
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* Undo and Delete, the quiet ways on: they stay together, in the buttons' row or under it. */
+.ways {
+  display: inline-flex;
+}
+
+.ways .linkButton {
+  font-size: var(--text-ui);
+}
+
+/* A phone has room for all four in one row when each takes a little less at its sides. */
+@media (width < 43.75em) {
+  .actions {
+    gap: var(--space-2) var(--space-1);
+  }
+  .actions button {
+    padding-inline: var(--space-3);
+  }
+  .ways .linkButton {
+    padding-inline: 0.375rem;
+  }
 }
 
 .inline {
@@ -116,28 +173,27 @@
   border-radius: var(--radius-pill);
 }
 
+/* Asked before it happens: a quiet panel with a red edge, inside the rule's card. */
 .confirm {
   margin-top: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--danger);
-  border-left-width: 4px;
-  border-radius: var(--radius-lg); /* a well inside the rule's card, as the New look draws one */
-  background: var(--surface-2);
+  padding: var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
+  border-radius: var(--radius-lg);
+  background: var(--bg);
   scroll-margin-top: var(--space-4);
 }
 
 .confirmTitle {
   margin: 0 0 var(--space-2);
-  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 
 .confirmText {
-  margin: var(--space-2) 0;
+  margin: var(--space-2) 0 0;
 }
 
 .confirmList {
-  margin: var(--space-1) 0 var(--space-2);
+  margin: var(--space-1) 0 0;
   padding-left: 1.25rem;
 }
 
@@ -146,46 +202,82 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-4);
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 .create {
-  min-width: 0;
-  margin-top: var(--space-6);
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  background: var(--surface);
+  margin-top: var(--space-5);
 }
 
 /* A phone with the browser's text size raised (under 20em, globals.css section 8; WCAG 1.4.4): the form's sides keep
    to about a phone's usual pixels, as a card's do, and the room goes to the fields, so the name's placeholder
    ("Invoices to Bills") fits. */
 @media (width < 20em) {
-  .create {
+  .rule,
+  .create,
+  .empty,
+  .confirm {
     padding-inline: var(--space-3);
+  }
+  .create .fieldset {
+    padding-inline: var(--space-2);
   }
 }
 
 .createTitle {
-  margin: 0 0 var(--space-2);
+  margin: 0 0 var(--space-3);
 }
 
+/* The form keeps one rhythm: 6 px from a label to its field, 16 between fields and before the button. */
 .form {
   min-width: 0;
 }
 
-.form > label:first-of-type {
-  margin-top: 0;
+.form + .form {
+  margin-top: var(--space-5);
 }
 
+.form label {
+  margin: 0 0 0.375rem;
+}
+
+.form :global(.inline-fields) {
+  gap: var(--space-4) var(--space-3);
+}
+
+.form :global(.inline-fields) + div {
+  margin-top: var(--space-4);
+}
+
+/* Each half of the rule is a calm panel with its question as the panel's own small heading, not on the edge: floated,
+   a legend is laid out as any other line. */
 .fieldset {
   min-width: 0;
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+}
+
+.fieldset > legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-3);
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.fieldset > legend + * {
+  clear: both;
+}
+
+.before {
+  margin-top: var(--space-4);
 }
 
 .form > button {
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 /* A refusal shown inside a row of buttons takes the whole width above them. */
@@ -195,7 +287,11 @@
 
 /* Typing in an export project that is not listed: folded away, one line when closed. */
 .typed {
-  margin-top: 0.5rem;
+  margin: var(--space-1) 0 calc(-1 * var(--space-2));
+}
+
+.typed[open] {
+  margin-bottom: 0;
 }
 
 .typed summary {

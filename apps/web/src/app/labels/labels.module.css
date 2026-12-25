@@ -11,41 +11,74 @@
   max-width: var(--page-broad);
 }
 
+/* The page's head (ADR-0023 §3): its name and its sentence, with the main action at the right on a desktop, level with
+   the sentence's last line, and under it on a phone. */
 .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4) var(--space-5);
   min-width: 0;
 }
 
-.head h1 {
-  margin-bottom: var(--space-2);
+.headWords {
+  flex: 1 1 24rem;
+  min-width: 0;
 }
 
-.lede {
+.headWords :global(.lede) {
+  margin: 0;
+}
+
+.headWords :global(.row.tags) {
   margin: 0 0 var(--space-3);
-  color: var(--muted);
 }
 
 .headActions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  margin: var(--space-3) 0;
+  gap: var(--space-2);
+  margin: 0;
 }
 
+/* A link on its own: 44 px tall around its words. */
 .textLink {
   display: inline-flex;
   align-items: center;
-  min-height: var(--control-height);
+  min-height: var(--target);
   overflow-wrap: anywhere;
+}
+
+/* The filter, and the two ways on at the end of its line (under it on a phone). */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-5);
+  margin: var(--space-5) 0 var(--space-4);
 }
 
 .filter {
   display: flex;
+  flex: 1 1 22rem;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin: var(--space-4) 0 var(--space-2);
-  max-width: 40rem;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 34rem;
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin: 0;
+}
+
+.found {
+  margin: 0 0 var(--space-4);
+  color: var(--muted);
 }
 
 /* Wide enough for its placeholder, "Name or synonym" (its label, read by assistive tech, is "Filter by name or
@@ -63,7 +96,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   align-items: start;
-  margin-top: var(--space-4);
 }
 
 .side {
@@ -74,18 +106,36 @@
 
 @media (width >= 68.75em) {
   .layout {
-    grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 
-.panel {
+/* A card (ADR-0023 §3): 24 px above, 28 at the sides; 18 and 16 on a phone. Its heading is a section heading in the
+   display face, as every card of the New look has it (globals.css h2 gives the face and the size). */
+.panel,
+.changePanel {
   min-width: 0;
-  margin-top: var(--space-4);
-  padding: var(--space-3) var(--space-4) var(--space-4);
+  margin: var(--space-4) 0 0;
+  padding: 1.125rem var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
   background: var(--surface);
+}
+
+@media (width >= 43.75em) {
+  .panel,
+  .changePanel {
+    padding: 1.375rem 1.75rem var(--space-5);
+  }
+}
+
+/* A phone with the browser's text size raised (globals.css section 8): the room goes to the words. */
+@media (width < 20em) {
+  .panel,
+  .changePanel {
+    padding: var(--space-3);
+  }
 }
 
 .layout .panel,
@@ -93,44 +143,81 @@
   margin-top: 0;
 }
 
-/* A panel is a card: its heading is a card's title, the body's family at 17 px, 600 (globals.css .card-title). */
 .panelTitle {
   margin: 0 0 var(--space-2);
-  font-family: var(--font-sans);
-  font-size: var(--text-card);
-  font-weight: 600;
-  line-height: 1.35;
+}
+
+/* How many, beside a heading (labels/Count.tsx): the New look's count pill, quiet, in the body's family. */
+.pill {
+  display: inline-block;
+  min-width: 1.75rem;
+  margin-left: var(--space-2);
+  padding: 0.3125rem 0.5625rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--muted);
+  font: 600 var(--text-tag) / 1 var(--font-sans);
   letter-spacing: 0;
+  text-align: center;
+  vertical-align: middle;
 }
 
-/* New labels suggested by AI (ADR-0021 §10): above the lists, dashed like every suggestion (components/Suggestions). */
-.newLabels {
+/* New labels suggested by AI (ADR-0021 §10): a card above the lists; each suggestion in it is dashed, as everywhere
+   (components/Suggestions). */
+.panel.newLabels {
+  margin: 0 0 var(--space-4);
+}
+
+.newLabels > .panelTitle + .hint {
   margin-bottom: var(--space-4);
-  border-style: dashed;
-  border-color: var(--state-suggested-line);
-}
-
-.newLabels .hint {
-  margin-bottom: var(--space-3);
 }
 
 /* A group label: sentence case, 13 px 500 muted (the New look's `.lbl`), never uppercase or letter-spaced. */
 .groupTitle {
-  margin: var(--space-3) 0 var(--space-1);
+  margin: var(--space-4) 0 0;
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--muted);
 }
 
+.panelTitle + div > .groupTitle {
+  margin-top: 0;
+}
+
+/* A small heading inside a card: 15 px, 600. */
+.onTitle {
+  margin: var(--space-5) 0 0;
+}
+
+.panelTitle + .onTitle {
+  margin-top: var(--space-4);
+}
+
 .empty {
-  margin: var(--space-2) 0;
+  margin: var(--space-1) 0 0;
   color: var(--muted);
 }
 
 .hint {
-  margin: var(--space-2) 0 0;
+  margin: 0.375rem 0 0;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+.panelTitle + .hint {
+  margin: 0;
+}
+
+.panelTitle + .hint + .hint {
+  margin-top: var(--space-1);
+}
+
+.hint + div {
+  margin-top: var(--space-4);
+}
+
+.note {
+  margin-top: var(--space-4);
 }
 
 .meta {
@@ -146,10 +233,41 @@
   padding: 0;
 }
 
+.branch > .entry + .entry {
+  border-top: 1px solid var(--line-soft);
+}
+
+/* Narrower topics: a line down from the broader one, with a short branch to each name. The last one ends the line. */
 .branch .branch {
-  margin-left: var(--space-3);
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--line);
+  margin: 0 0 var(--space-2) 0.375rem;
+}
+
+.branch .branch > .entry {
+  position: relative;
+  padding-left: 1.375rem;
+  border-top: 0;
+}
+
+.branch .branch > .entry::before,
+.branch .branch > .entry::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  border: 0 solid var(--line);
+}
+
+.branch .branch > .entry::before {
+  top: 0;
+  width: 0.875rem;
+  height: 1.375rem; /* to the middle of the name's first line */
+  border-width: 0 0 1px 1px;
+  border-bottom-left-radius: 0.5rem;
+}
+
+.branch .branch > .entry:not(:last-child)::after {
+  top: 0;
+  bottom: 0;
+  border-left-width: 1px;
 }
 
 .entry {
@@ -157,56 +275,83 @@
   scroll-margin-top: var(--space-6);
 }
 
+/* One tidy row: the name (with where it sits and its synonyms), what it is on, and Change at the end. On a phone what
+   it is on goes under the name, so Change stays at the end of the same row. */
 .row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
-  min-height: var(--control-height);
-  padding: var(--space-1) var(--space-2);
+  column-gap: var(--space-3);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: 0.6875rem var(--space-2);
   border-radius: var(--radius-lg);
 }
 
-.row[data-current] {
+.branch .branch .row {
+  margin-left: 0;
+  padding-left: 0;
+}
+
+.row[data-current],
+.branch .branch .row[data-current] {
+  padding-left: var(--space-2);
   background: var(--accent-bg);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .rowText {
   display: flex;
   flex-direction: column;
-  flex: 1 1 10rem;
+  align-items: flex-start;
+  gap: 0.125rem;
   min-width: 0;
 }
 
-/* A label's name is a 44 px target by its own box (ADR-0023 §3), not by an invisible area laid over what is next to
-   it: nothing else is covered, and nothing reaches out of the row at any text size. */
-.name {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-  font-weight: 600;
+/* The link a row leads with, and Change, take their words' height in the row, and ::after makes each a 44 px target:
+   it reaches into the row's own padding and over the quiet words under the name, never over another link. */
+.name,
+.change,
+.targetTitle,
+.quote {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
-/* Never wider than its row: what a label is on ("on 2 things · 1 suggested") wraps inside the row when it does not fit
-   on one line (with the browser's text size raised on a phone, WCAG 1.4.4) instead of widening the page. */
+.name::after,
+.change::after,
+.targetTitle::after,
+.quote::after {
+  content: '';
+  position: absolute;
+  inset: calc((1lh - var(--target)) / 2) 0;
+}
+
+/* A link in the small words under a title stays above the title's target. */
+.meta a {
+  position: relative;
+  z-index: 1;
+}
+
+.name {
+  font-weight: 600;
+}
+
+/* Never wider than its row: what a label is on ("on 2 things · 1 suggested") wraps when it does not fit on one line. */
 .count {
-  flex: none;
-  max-width: 100%;
+  grid-column: 1;
+  min-width: 0;
+  margin-top: 0.125rem;
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
 .change {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
+  grid-column: 2;
+  grid-row: 1 / span 2;
   min-width: var(--target);
-  min-height: var(--control-height);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
+  font-size: var(--text-ui);
+  text-align: right;
 }
 
 .change[aria-current='true'] {
@@ -214,15 +359,29 @@
   color: var(--fg);
 }
 
+@media (width >= 43.75em) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .count {
+    grid-column: 2;
+    margin-top: 0;
+  }
+  .change {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+
 .footLinks {
-  margin: var(--space-4) 0 0;
+  margin: var(--space-3) 0 0;
 }
 
 /* ----- tools: one disclosure per form ------------------------------------------------------------------------ */
 .tool {
   min-width: 0;
   max-width: 100%;
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 .tool > summary {
@@ -231,13 +390,20 @@
   gap: var(--space-2);
   min-height: var(--control-height);
   margin: 0;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-1) var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--fg);
-  font-weight: 600;
+  box-shadow: var(--shadow-quiet);
+  font-size: var(--text-ui);
+  font-weight: 500;
+  line-height: 1.25;
   list-style: none;
+}
+
+.tool > summary:hover {
+  background: var(--surface-2);
 }
 
 .tool > summary::-webkit-details-marker {
@@ -257,21 +423,48 @@
   content: '▾';
 }
 
-/* A panel inside a card is the New look's well: 14 px radius on the sunken surface, not an 8 px box on the page. */
-.toolBody {
-  margin-top: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--line);
+/* A panel inside a card: calm, the page's own tint with a 14 px radius. The forms in it keep one rhythm: 6 px from a
+   label to its field, 16 between fields and before the button. */
+.toolBody,
+.changeForm {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--line-soft);
   border-radius: var(--radius-lg);
-  background: var(--surface-2);
+  background: var(--bg);
 }
 
-.toolBody label:first-of-type {
+@media (width < 20em) {
+  .toolBody,
+  .changeForm {
+    padding: var(--space-2);
+  }
+}
+
+.toolBody {
+  margin-top: var(--space-3);
+}
+
+.toolBody label,
+.changeForm label {
+  margin: var(--space-4) 0 0.375rem;
+}
+
+.toolBody label:first-of-type,
+.changeForm label:first-of-type {
   margin-top: 0;
 }
 
-.toolBody button {
-  margin-top: var(--space-3);
+.toolBody button,
+.changeForm button {
+  margin-top: var(--space-4);
+}
+
+/* A block, so no line's descent opens under it. */
+.toolBody textarea,
+.changeForm textarea {
+  display: block;
 }
 
 .prose {
@@ -280,15 +473,15 @@
   font-size: inherit;
 }
 
+@media (pointer: coarse) {
+  .prose {
+    font-size: max(1rem, 16px);
+  }
+}
+
 /* ----- changing one label -------------------------------------------------------------------------------- */
 .changePanel {
-  min-width: 0;
-  margin: var(--space-4) 0;
-  padding: var(--space-4);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  background: var(--surface);
+  margin: 0 0 var(--space-4);
   scroll-margin-top: var(--space-4);
 }
 
@@ -296,81 +489,93 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-5);
+  margin-bottom: var(--space-3);
+}
+
+.changeName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .changeTitle {
+  min-width: 0;
   margin: 0;
-  font-size: var(--text-xl);
-  overflow-wrap: anywhere;
 }
 
 .changeLinks {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-4);
-  margin: var(--space-1) 0 var(--space-3);
+  gap: 0 var(--space-5);
+  margin: 0;
 }
 
 .changeGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
-  align-items: start;
 }
 
+/* Side by side the first form is as tall as the others together; the room goes to its two long fields. */
 @media (width >= 68.75em) {
   .changeGrid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .changeGrid > form.changeForm {
+    display: flex;
+    flex-direction: column;
+  }
+  .changeGrid > form.changeForm > textarea {
+    flex: 1 1 auto;
+  }
+  .changeGrid > form.changeForm > .prose {
+    flex-grow: 2;
+  }
+  .changeGrid > form.changeForm > button {
+    align-self: flex-start;
   }
 }
 
 .changeSide {
   display: grid;
   gap: var(--space-4);
+  align-content: start;
   min-width: 0;
-}
-
-.changeForm {
-  min-width: 0;
-  margin: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-}
-
-.changeForm label:first-of-type {
-  margin-top: 0;
-}
-
-.changeForm button {
-  margin-top: var(--space-3);
 }
 
 .formTitle {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-md);
+  margin: 0 0 var(--space-3);
   overflow-wrap: anywhere;
 }
 
+.formTitle + input + .hint,
+.formTitle + .hint,
+.formTitle + input + input + .hint {
+  margin-top: 0;
+}
+
+/* Asked before it happens: a quiet panel with a red edge, since a merge cannot be undone. */
 .confirm {
   margin-top: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--danger);
-  border-left-width: 4px;
+  padding: var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
   border-radius: var(--radius-lg);
-  background: var(--surface-2);
+  background: var(--bg);
   scroll-margin-top: var(--space-4);
 }
 
 .confirmList {
-  margin: var(--space-2) 0;
+  max-width: var(--measure);
+  margin: 0;
   padding-left: 1.25rem;
 }
 
 .confirmList li + li {
-  margin-top: var(--space-1);
+  margin-top: 0.375rem;
 }
 
 .confirmActions {
@@ -378,51 +583,89 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-4);
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 /* ----- one label's page ----------------------------------------------------------------------------------- */
 .crumbs {
-  margin: 0 0 var(--space-1);
+  margin: 0;
   color: var(--muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-ui);
   overflow-wrap: anywhere;
 }
 
 .crumbs a {
   display: inline-block;
-  padding-block: 0.125rem;
+  padding-block: calc((var(--target) - 1lh) / 2);
+  color: var(--muted);
+  font-weight: 400;
 }
 
 .labelTitle {
   margin-bottom: var(--space-1);
 }
 
+/* What the label is, in one card: each fact its small word over its value, side by side; on a phone a line each. */
 .facts {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-1) var(--space-4);
-  margin: var(--space-3) 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin: var(--space-5) 0 0;
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  background: var(--surface);
+}
+
+/* The word beside its value; with larger text the value goes under it by itself. */
+.fact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: baseline;
+  min-width: 0;
+  padding: var(--space-3) 0;
+}
+
+.fact + .fact {
+  border-top: 1px solid var(--line-soft);
 }
 
 .facts dt {
+  flex: 0 1 6.5rem;
   color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .facts dd {
+  flex: 1 1 8rem;
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-@media (width < 43.75em) {
+@media (width >= 43.75em) {
   .facts {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+    gap: var(--space-4) var(--space-5);
+    padding: 1.25rem 1.75rem;
+  }
+  .fact {
+    display: block;
+    padding: 0;
   }
   .facts dd {
-    margin-bottom: var(--space-2);
+    margin-top: 0.125rem;
+  }
+  .fact + .fact {
+    border-top: 0;
+  }
+  .fact.wide {
+    grid-column: 1 / -1;
   }
 }
 
+/* The rows of a card: a soft line between, the title, its small words under it, the date and tags at the end. */
 .onList {
   list-style: none;
   margin: 0;
@@ -432,36 +675,61 @@
 .onItem {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--line);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.onItem + .onItem {
+  border-top: 1px solid var(--line-soft);
 }
 
 .onItem:last-child {
-  border-bottom: 0;
+  padding-bottom: var(--space-1);
+}
+
+.onItem > :global(.row.tags) {
+  margin: 0;
 }
 
 .target {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
   flex: 1 1 14rem;
   min-width: 0;
 }
 
-.targetTitle {
-  display: inline-flex;
-  align-items: center;
-  min-height: 1.75rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+.target > div {
+  max-width: 100%;
 }
 
+@media (width < 43.75em) {
+  .target {
+    flex-basis: 100%;
+  }
+}
+
+.targetTitle {
+  font-weight: 600;
+}
+
+/* The passage's own words, under the yellow marker. */
 .quote {
-  display: inline-block;
-  min-height: 1.75rem;
-  padding: var(--space-1) 0;
-  overflow-wrap: anywhere;
+  color: var(--on-mark);
+  font-weight: 400;
+}
+
+.quote mark {
+  padding: 0.125rem 0.1875rem;
+  border-radius: 0.25rem;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.quote + .meta {
+  margin-top: 0.25rem;
 }
 
 .rejected {

@@ -84,7 +84,7 @@ export function ReplaceChoice({
           ) : null}
           <label htmlFor={`${id}-note`}>Why it replaces it (optional)</label>
           <input id={`${id}-note`} name="note" maxLength={2000} />
-          <SubmitButton>Confirm, and it replaces an earlier decision</SubmitButton>
+          <SubmitButton className="secondary">Confirm, and it replaces an earlier decision</SubmitButton>
         </DraftForm>
       ) : (
         <p className={s.hint}>No decision in force matches these words. Try other words, or empty the box to list them again.</p>

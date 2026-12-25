@@ -21,7 +21,7 @@ import { RecordFields, TimeInputs } from '@/components/RecordFields';
 import { meTry } from '@/lib/me';
 import { apiTry, query, type Result } from '@/lib/api';
 import { sharingHref } from '@/lib/share-links';
-import { actorName, conflictSourceList, conflictsFor, formatDay, formatTime, inputFromIso, lineRange } from '@/lib/format';
+import { actorName, conflictSourceList, conflictsFor, formatDay, formatDayTime, formatTime, inputFromIso, lineRange } from '@/lib/format';
 import {
   authorityTerms,
   changeKindTerms,
@@ -146,7 +146,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const replaceFind = { action: `/records/${encodeURIComponent(record.id)}`, hidden: {}, query: replaceQuery };
 
   return (
-    <section>
+    <section className={s.record}>
       <p className="crumbs">
         <a href="/records">Records</a>
       </p>
@@ -177,16 +177,18 @@ export default async function RecordPage({ params, searchParams }: { params: Par
       ) : null}
       {record.reviewState === 'rejected' ? (
         <p className="notice danger" role="status">
-          Rejected {formatTime(record.rejectedAt)}
+          Rejected {formatDayTime(record.rejectedAt)}
           {record.rejectionReason ? `: ${record.rejectionReason}` : ''}
         </p>
       ) : null}
       {isCandidate && canConfirm ? (
         // The decision this page waits for comes first (the record sketch keeps it beside the story), not at the end.
-        <section aria-labelledby="review-now" data-testid="review-now">
-          <h2 id="review-now">Waiting for your review</h2>
-          <div className="grid-2">
-            <div className="card">
+        <section className={`card ${s.review}`} aria-labelledby="review-now" data-testid="review-now">
+          <h2 id="review-now" className={s.head}>Waiting for your review</h2>
+          {/* Side by side in a wide card; with the question about an earlier decision, the plain Confirm and Reject stand
+              one under the other beside it, so neither side is left empty. */}
+          <div className={`${s.answers}${askReplace ? ` ${s.asks}` : ''}`}>
+            <div>
               <h3>Confirm</h3>
               <p data-testid="antecedent-preview">
                 {record.supersedes ? (
@@ -216,18 +218,18 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                   testId="record-replace"
                 />
               ) : null}
-              <DraftForm action={confirmRecordAction} aria-label="Confirm record" draft={draft('record-confirm')}>
-                <input type="hidden" name="recordId" value={record.id} />
-                {askReplace ? <PlainConfirmLead /> : null}
-                <label htmlFor="confirm-note">Note (optional)</label>
-                <input id="confirm-note" name="note" maxLength={2000} />
-                <SubmitButton>Confirm</SubmitButton>
-              </DraftForm>
             </div>
-            <div className="card">
+            <DraftForm action={confirmRecordAction} className={s.form} aria-label="Confirm record" draft={draft('record-confirm')}>
+              <input type="hidden" name="recordId" value={record.id} />
+              {askReplace ? <PlainConfirmLead /> : null}
+              <label htmlFor="confirm-note">Note (optional)</label>
+              <input id="confirm-note" name="note" maxLength={2000} />
+              <SubmitButton>Confirm</SubmitButton>
+            </DraftForm>
+            <div>
               <h3>Reject</h3>
               <p className="hint">The record is kept for history with your reason. It cannot be confirmed afterwards.</p>
-              <DraftForm action={rejectRecordAction} aria-label="Reject record" draft={draft('record-reject')}>
+              <DraftForm action={rejectRecordAction} className={s.form} aria-label="Reject record" draft={draft('record-reject')}>
                 <input type="hidden" name="recordId" value={record.id} />
                 <label htmlFor="reject-reason">Reason</label>
                 <input id="reject-reason" name="reason" required maxLength={2000} />
@@ -244,14 +246,14 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           <aside className={s.side} aria-label="Where it stands and what you can do" data-testid="story-side">
             {sidePanel ? (
               <>
-                <section className={`card ${s.sideCard}`} aria-labelledby="where-it-stands">
-                  <h2 id="where-it-stands" className={s.sideTitle}>Where does it stand?</h2>
+                <section className="card" aria-labelledby="where-it-stands">
+                  <h2 id="where-it-stands" className={s.head}>Where does it stand?</h2>
                   <ul className={s.stages} role="list">
                     {QUICK_STAGES.map(stage => (
                       <li key={stage}>
                         {record.lifecycleStatus === stage ? (
                           <p className={`${s.stage} ${s.stageNow}`} data-code={stage} data-testid="stage-now">
-                            <strong>{labelOf(lifecycleStatusTerms, stage)}</strong>
+                            <strong className={s.stageWord}>{labelOf(lifecycleStatusTerms, stage)}</strong>
                             <span className={s.stageHint}>now · {STAGE_HINT[stage]}</span>
                           </p>
                         ) : quickStageOk ? (
@@ -261,12 +263,12 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                             <input type="hidden" name="observedAtStatus" value={record.observedAtStatus} />
                             {record.observedAtStatus === 'known' ? <input type="hidden" name="observedAt" value={inputFromIso(record.observedAt)} /> : null}
                             <SubmitButton className={`secondary ${s.stage}`} name="lifecycleStatus" value={stage}>
-                              {labelOf(lifecycleStatusTerms, stage)}
+                              <span className={s.stageWord}>{labelOf(lifecycleStatusTerms, stage)}</span>
                               <span className={s.stageHint}>{STAGE_HINT[stage]}</span>
                             </SubmitButton>
                           </ActionForm>
                         ) : (
-                          <p className={s.stage}>{labelOf(lifecycleStatusTerms, stage)}</p>
+                          <p className={s.stage}><span className={s.stageWord}>{labelOf(lifecycleStatusTerms, stage)}</span></p>
                         )}
                       </li>
                     ))}
@@ -277,7 +279,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                       : 'Its time seen in practice has competing values: change the stage under "Edit".'}
                   </p>
                 </section>
-                <section className={`card ${s.sideCard}`} aria-label="Change it">
+                <section className="card" aria-label="Change it">
                   <ul className={s.sideLinks}>
                     <li>
                       <a className="button secondary" href={`/records/${record.id}?edit=1#edit`}>
@@ -299,86 +301,89 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             {known ? <KnownByBox known={known} kind={record.kind} /> : null}
           </aside>
         ) : null}
+        {/* Under the story, and beside the panel where that is the longer of the two (record.module.css). */}
+        <div className={s.who}>
+          <div className="card" data-testid="attribution-block">
+            <h2 className={s.head}>Who said it</h2>
+            <p className="hint">Where the statement came from. Saying something is not confirming it.</p>
+            <dl className={`pairs ${s.whoPairs}`}>
+              <dt>Said by</dt>
+              <dd>{record.statedByDisplayName ? actorName(record.statedByDisplayName) : <span className="tag warn" data-code="unknown">not recorded</span>}</dd>
+              <dt>In the role of</dt>
+              <dd>
+                <CodeTag terms={statedRoleTerms} code={record.statedRole} testId="stated-role" />
+              </dd>
+              <dt>How it was captured</dt>
+              <dd>
+                <CodeTag terms={statementModeTerms} code={record.statementMode} testId="statement-mode" />
+              </dd>
+            </dl>
+          </div>
+          <div className="card" data-testid="approval-block">
+            <h2 className={s.head}>Who confirmed it</h2>
+            <p className="hint">Who confirmed it, with what authority, and which earlier record it replaced.</p>
+            {record.approvals.length === 0 ? (
+              <p data-testid="approval-summary">
+                <strong>Not confirmed.</strong>{' '}
+                {isCandidate ? 'It is awaiting review until a person with authority confirms it. Exports and agents treat it as unconfirmed.' : null}
+              </p>
+            ) : (
+              <ul className="plain">
+                {record.approvals.map(a => {
+                  const replacedTitle = antecedentTitle(a.antecedentRecordId);
+                  return (
+                    <li key={a.id} data-testid="approval-summary">
+                      Confirmed by <strong>{a.approvedByDisplayName}</strong> with{' '}
+                      <strong data-code={a.authority} title={codeTitle(authorityTerms, a.authority)}>{labelOf(authorityTerms, a.authority)}</strong> authority on{' '}
+                      <time dateTime={a.approvedAt}>{formatDayTime(a.approvedAt)}</time>
+                      {a.antecedentRecordId ? (
+                        <>
+                          , replacing{' '}
+                          <a href={`/records/${a.antecedentRecordId}`}>{replacedTitle ?? `record …${shortId(a.antecedentRecordId)}`}</a>
+                        </>
+                      ) : (
+                        ', replacing no earlier record'
+                      )}
+                      .{a.note ? <div className="hint">Note: {a.note}</div> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
       </div>
-      {record.body ? <div className="record-body">{record.body}</div> : null}
+      {record.body ? <div className={`record-body ${s.body}`}>{record.body}</div> : null}
 
-      <div className="grid-2 side-by-side">
-        <div className="card" data-testid="attribution-block">
-          <h2>Who said it</h2>
-          <p className="hint">Where the statement came from. Saying something is not confirming it.</p>
-          <dl className="pairs">
-            <dt>Said by</dt>
-            <dd>{record.statedByDisplayName ? actorName(record.statedByDisplayName) : <span className="tag warn" data-code="unknown">not recorded</span>}</dd>
-            <dt>In the role of</dt>
-            <dd>
-              <CodeTag terms={statedRoleTerms} code={record.statedRole} testId="stated-role" />
+      <section className="card" aria-labelledby="record-times">
+        <h2 id="record-times" className={s.head}>Times</h2>
+        <dl className={`meta ${s.times}`}>
+          <div>
+            <dt>Saved in POII</dt>
+            <dd>{formatDayTime(record.recordedAt)}</dd>
+          </div>
+          <div>
+            <dt>True from (effective)</dt>
+            <dd data-testid="time-effective">
+              <RecordTime value={record.effectiveAt} status={record.effectiveAtStatus} conflicts={conflictsFor('effective', conflicts)} sources={timeSources} />
             </dd>
-            <dt>How it was captured</dt>
-            <dd>
-              <CodeTag terms={statementModeTerms} code={record.statementMode} testId="statement-mode" />
+          </div>
+          <div>
+            <dt>Seen in practice (observed)</dt>
+            <dd data-testid="time-observed">
+              <RecordTime value={record.observedAt} status={record.observedAtStatus} conflicts={conflictsFor('observed', conflicts)} sources={timeSources} />
             </dd>
-          </dl>
-        </div>
-        <div className="card" data-testid="approval-block">
-          <h2>Who confirmed it</h2>
-          <p className="hint">Who confirmed it, with what authority, and which earlier record it replaced.</p>
-          {record.approvals.length === 0 ? (
-            <p data-testid="approval-summary">
-              <strong>Not confirmed.</strong>{' '}
-              {isCandidate ? 'It is awaiting review until a person with authority confirms it. Exports and agents treat it as unconfirmed.' : null}
-            </p>
-          ) : (
-            <ul className="plain">
-              {record.approvals.map(a => {
-                const replacedTitle = antecedentTitle(a.antecedentRecordId);
-                return (
-                  <li key={a.id} data-testid="approval-summary">
-                    Confirmed by <strong>{a.approvedByDisplayName}</strong> with{' '}
-                    <strong data-code={a.authority} title={codeTitle(authorityTerms, a.authority)}>{labelOf(authorityTerms, a.authority)}</strong> authority at{' '}
-                    <time dateTime={a.approvedAt}>{formatTime(a.approvedAt)}</time>
-                    {a.antecedentRecordId ? (
-                      <>
-                        , replacing{' '}
-                        <a href={`/records/${a.antecedentRecordId}`}>{replacedTitle ?? `record …${shortId(a.antecedentRecordId)}`}</a>
-                      </>
-                    ) : (
-                      ', replacing no earlier record'
-                    )}
-                    .{a.note ? <div className="hint">Note: {a.note}</div> : null}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      </div>
+          </div>
+        </dl>
+      </section>
 
-      <h2>Times</h2>
-      <dl className="meta">
-        <div>
-          <dt>Saved in POII</dt>
-          <dd>{formatTime(record.recordedAt)}</dd>
-        </div>
-        <div>
-          <dt>True from (effective)</dt>
-          <dd data-testid="time-effective">
-            <TimeValue value={record.effectiveAt} status={record.effectiveAtStatus} conflicts={conflictsFor('effective', conflicts)} sources={timeSources} />
-          </dd>
-        </div>
-        <div>
-          <dt>Seen in practice (observed)</dt>
-          <dd data-testid="time-observed">
-            <TimeValue value={record.observedAt} status={record.observedAtStatus} conflicts={conflictsFor('observed', conflicts)} sources={timeSources} />
-          </dd>
-        </div>
-      </dl>
-
-      <h2>Evidence</h2>
-      <ul className="evidence" data-testid="evidence-list">
+      <section className="card" aria-labelledby="record-evidence">
+      <h2 id="record-evidence" className={s.head}>Evidence</h2>
+      <ul className={`evidence ${s.passages}`} data-testid="evidence-list">
         {record.evidence.map(e => (
           // The words first; then where they are from; what kind of evidence it is and whether it still matches, as tags.
           <li key={e.id} className={e.available ? '' : 'unavailable'}>
-            {e.available ? <blockquote>{e.locator.excerpt}</blockquote> : null}
+            {e.available ? <blockquote className={s.quoted}><mark>{e.locator.excerpt}</mark></blockquote> : null}
             {e.available && e.sourceId ? (
               <p className={s.evidenceFrom}>
                 In{' '}
@@ -406,7 +411,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
         ))}
       </ul>
       {canChangeEvidence ? (
-        <div className="card" id="cite-another" data-testid="cite-another">
+        <div className={s.part} id="cite-another" data-testid="cite-another">
           <h3>Cite another passage</h3>
           <p className="hint">
             A record can quote more than one passage. Open the source that holds it, select the text, and add it to this record.
@@ -424,87 +429,95 @@ export default async function RecordPage({ params, searchParams }: { params: Par
           </ul>
         </div>
       ) : null}
+      </section>
 
-      <h2>Replacements</h2>
-      <dl className="pairs" data-testid="supersession">
-        <dt>Replaces</dt>
-        <dd>
-          {record.supersedes ? (
-            <>
-              <a href={`/records/${record.supersedes.id}`}>{record.supersedes.title}</a> <ReviewBadge state={record.supersedes.reviewState} />
-            </>
-          ) : (
-            'no earlier record'
-          )}
-        </dd>
-        <dt>Replaced by</dt>
-        <dd>
-          {record.supersededBy.length ? (
-            <ol className="compact">
-              {record.supersededBy.map(s => (
-                <li key={s.id}>
-                  <a href={`/records/${s.id}`}>{s.title}</a> <ReviewBadge state={s.reviewState} />
-                </li>
-              ))}
-            </ol>
-          ) : (
-            'nothing yet'
-          )}
-        </dd>
-      </dl>
-
-      <h2>Actions</h2>
-      {!me.ok ? <ProblemNotice problem={me.problem} title="POII could not check what you are allowed to do." /> : null}
-      <div className="grid-2">
-        {record.reviewState !== 'rejected' ? (
-          <div className="card">
-            <h3>Change stage</h3>
-            <p className="hint">Where it stands now. Allowed on confirmed records too; the change is kept in the history.</p>
-            <DraftForm action={setStatusAction} aria-label="Change stage" draft={draft('record-stage')}>
-              <input type="hidden" name="recordId" value={record.id} />
-              <label htmlFor="status-status">Stage</label>
-              <select id="status-status" name="lifecycleStatus" defaultValue={record.lifecycleStatus}>
-                {lifecycleStatuses.map(s => (
-                  <option key={s} value={s}>{labelOf(lifecycleStatusTerms, s)}</option>
+      <section className="card" aria-labelledby="record-replacements">
+        <h2 id="record-replacements" className={s.head}>Replacements</h2>
+        <dl className="pairs" data-testid="supersession">
+          <dt>Replaces</dt>
+          <dd>
+            {record.supersedes ? (
+              <>
+                <a href={`/records/${record.supersedes.id}`}>{record.supersedes.title}</a> <ReviewBadge state={record.supersedes.reviewState} />
+              </>
+            ) : (
+              'no earlier record'
+            )}
+          </dd>
+          <dt>Replaced by</dt>
+          <dd>
+            {record.supersededBy.length ? (
+              <ol className="compact">
+                {record.supersededBy.map(s => (
+                  <li key={s.id}>
+                    <a href={`/records/${s.id}`}>{s.title}</a> <ReviewBadge state={s.reviewState} />
+                  </li>
                 ))}
-              </select>
-              <div className="inline-fields">
-                <div>
-                  <label htmlFor="status-obs-status">Time seen in practice</label>
-                  <select id="status-obs-status" name="observedAtStatus" defaultValue={record.observedAtStatus === 'conflicting' ? 'unknown' : record.observedAtStatus}>
-                    <option value="known">{labelOf(timeStatusTerms, 'known')}</option>
-                    <option value="unknown">{labelOf(timeStatusTerms, 'unknown')}</option>
-                    <option value="not_applicable">{labelOf(timeStatusTerms, 'not_applicable')}</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="status-obs-at">Seen at (UTC), if known</label>
-                  <input id="status-obs-at" name="observedAt" type="datetime-local" defaultValue={inputFromIso(record.observedAt)} />
-                </div>
-              </div>
-              <label htmlFor="status-note">Note (optional)</label>
-              <input id="status-note" name="note" maxLength={2000} />
-              <SubmitButton className="secondary">Set stage</SubmitButton>
-            </DraftForm>
-          </div>
-        ) : null}
-        {record.reviewState !== 'rejected' ? (
-          <div className="card">
-            <h3>Replace with a new version</h3>
-            <p className="hint">
-              Write a new record, starting from this one&apos;s evidence. It is saved for review, and once confirmed it replaces this
-              record. Until then this record stays current, unchanged.
-            </p>
-            <a className="button secondary" href={`/records/${record.id}/supersede`}>Write a replacement…</a>
-          </div>
-        ) : null}
-      </div>
+              </ol>
+            ) : (
+              'nothing yet'
+            )}
+          </dd>
+        </dl>
+      </section>
 
       {record.reviewState !== 'rejected' ? (
-        <details className="card edit" id="edit" open={first(sp.edit) === '1'}>
-          <summary>
+        <section className="card" aria-labelledby="record-actions">
+          <h2 id="record-actions" className={s.head}>Actions</h2>
+          {!me.ok ? <ProblemNotice problem={me.problem} title="POII could not check what you are allowed to do." /> : null}
+          <div className={s.answers}>
+            <div>
+              <h3>Change stage</h3>
+              <p className="hint">Where it stands now. Allowed on confirmed records too; the change is kept in the history.</p>
+              <DraftForm action={setStatusAction} className={s.form} aria-label="Change stage" draft={draft('record-stage')}>
+                <input type="hidden" name="recordId" value={record.id} />
+                <label htmlFor="status-status">Stage</label>
+                <select id="status-status" name="lifecycleStatus" defaultValue={record.lifecycleStatus}>
+                  {lifecycleStatuses.map(s => (
+                    <option key={s} value={s}>{labelOf(lifecycleStatusTerms, s)}</option>
+                  ))}
+                </select>
+                <div className="inline-fields">
+                  <div>
+                    <label htmlFor="status-obs-status">Time seen in practice</label>
+                    <select id="status-obs-status" name="observedAtStatus" defaultValue={record.observedAtStatus === 'conflicting' ? 'unknown' : record.observedAtStatus}>
+                      <option value="known">{labelOf(timeStatusTerms, 'known')}</option>
+                      <option value="unknown">{labelOf(timeStatusTerms, 'unknown')}</option>
+                      <option value="not_applicable">{labelOf(timeStatusTerms, 'not_applicable')}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="status-obs-at">Seen at (UTC), if known</label>
+                    <input id="status-obs-at" name="observedAt" type="datetime-local" defaultValue={inputFromIso(record.observedAt)} />
+                  </div>
+                </div>
+                <label htmlFor="status-note">Note (optional)</label>
+                <input id="status-note" name="note" maxLength={2000} />
+                <SubmitButton className="secondary">Set stage</SubmitButton>
+              </DraftForm>
+            </div>
+            <div>
+              <h3>Replace with a new version</h3>
+              <p className="hint">
+                Write a new record, starting from this one&apos;s evidence. It is saved for review, and once confirmed it replaces this
+                record. Until then this record stays current, unchanged.
+              </p>
+              <a className="button secondary" href={`/records/${record.id}/supersede`}>Write a replacement…</a>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <>
+          <h2>Actions</h2>
+          {!me.ok ? <ProblemNotice problem={me.problem} title="POII could not check what you are allowed to do." /> : null}
+        </>
+      )}
+
+      {record.reviewState !== 'rejected' ? (
+        <details className={`card edit ${s.foldCard}`} id="edit" open={first(sp.edit) === '1'}>
+          <summary className="fold">
             <strong>Edit</strong>
-            {isConfirmed ? ' (stage and times only)' : ''}
+            {isConfirmed ? <span className="muted"> (stage and times only)</span> : null}
           </summary>
           {isConfirmed ? (
             <p className="hint">
@@ -512,7 +525,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
               To change those, replace it with a new version. Its stage and times can still change.
             </p>
           ) : null}
-          <DraftForm action={updateRecordAction} aria-label="Edit record" draft={draft('record-edit')}>
+          <DraftForm action={updateRecordAction} className={s.form} aria-label="Edit record" draft={draft('record-edit')}>
             <input type="hidden" name="recordId" value={record.id} />
             {isConfirmed ? (
               <>
@@ -537,14 +550,16 @@ export default async function RecordPage({ params, searchParams }: { params: Par
 
       {canShare ? (
         <div className="card" data-testid="share-item">
-          <h3>Share by link</h3>
+          <h3 className={s.head}>Share by link</h3>
           <p className="hint">Let someone outside POII read this record’s story, read only, without an account.</p>
           <a className="button secondary" href={sharingHref({ kind: 'story', targetId: record.id })}>Share…</a>
         </div>
       ) : null}
 
-      <details className="card" data-testid="technical-details">
-        <summary>Technical details (ids, codes and versions used by the API, exports and agents)</summary>
+      <details className={`card ${s.foldCard}`} data-testid="technical-details">
+        <summary className="fold">
+          <strong>Technical details</strong> <span className="muted">(ids, codes and versions used by the API, exports and agents)</span>
+        </summary>
         <h3 className={s.techTitle}>This record</h3>
         <dl className="pairs mono">
           <dt>id</dt>
@@ -623,7 +638,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                     <td>
                       {v.note ?? ''}
                       <details>
-                        <summary className="hint">full data of this version</summary>
+                        <summary className="hint fold">full data of this version</summary>
                         <pre className="snapshot">{JSON.stringify(v.snapshot, null, 2)}</pre>
                       </details>
                     </td>
@@ -638,15 +653,15 @@ export default async function RecordPage({ params, searchParams }: { params: Par
       </details>
 
       {canDelete ? (
-        <details className="card danger-zone">
-          <summary>
+        <details className={`card danger-zone ${s.foldCard}`}>
+          <summary className="fold">
             <strong>Delete this record</strong>
           </summary>
           <p className="hint">
             The record and its links to evidence are removed for good; this cannot be undone. The sources stay. POII refuses
             while a confirmed record names this one as the record it replaced, so the history stays intact.
           </p>
-          <ActionForm action={deleteRecordAction} aria-label="Delete record">
+          <ActionForm action={deleteRecordAction} className={s.form} aria-label="Delete record">
             <input type="hidden" name="recordId" value={record.id} />
             <label className="check">
               <input type="checkbox" name="confirmDelete" required /> Yes, delete this record
@@ -657,6 +672,11 @@ export default async function RecordPage({ params, searchParams }: { params: Par
       ) : null}
     </section>
   );
+}
+
+/** A record's time as the page dates things; one that is not known, or that sources disagree on, as TimeValue says it. */
+function RecordTime(props: Parameters<typeof TimeValue>[0]) {
+  return props.status === 'known' && props.value ? <time dateTime={props.value}>{formatDayTime(props.value)}</time> : <TimeValue {...props} />;
 }
 
 /** Kinds of record the files for coding agents hold (the API's AGENT_INSTRUCTION_KINDS, #19). */
@@ -678,8 +698,8 @@ function KnownState({ state }: { state: RecordKnownBy['packs'][number]['state'] 
 function KnownByBox({ known, kind }: { known: RecordKnownBy; kind: string }) {
   const agentKind = AGENT_FILE_KINDS.has(kind);
   return (
-    <section className={`card ${s.sideCard}`} aria-labelledby="known-by" data-testid="known-by">
-      <h2 id="known-by" className={s.sideTitle}>Do your AI tools know?</h2>
+    <section className="card" aria-labelledby="known-by" data-testid="known-by">
+      <h2 id="known-by" className={s.head}>Do your AI tools know?</h2>
       <ul className={s.known} role="list">
         <li data-testid="known-by-agent-files">
           <span className={s.knownWhat}>

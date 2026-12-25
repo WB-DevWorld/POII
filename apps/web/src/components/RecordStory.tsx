@@ -1,7 +1,8 @@
 import type { RecordDetail, RecordSummary } from '@poii/contracts';
-import { actorName, formatTime } from '@/lib/format';
+import { actorName } from '@/lib/format';
 import { changeKindTerms, labelOf, lifecycleStatusTerms, markStateTerms, recordKindTerms, statedRoleTerms } from '@/lib/labels';
 import { markStateOf } from '@/lib/reading';
+import { formatDayTime } from '@/lib/format';
 import { READ_WHERE_SAID, readWhereSaidHref } from '@/lib/rows';
 import s from './RecordStory.module.css';
 
@@ -66,12 +67,12 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
 
       <h3 className={s.sub}>Where it came from</h3>
       {quotes.length ? (
-        <ul className={s.quotes} data-kind={record.kind}>
+        <ul className={s.quotes}>
           {quotes.map(e => {
             const read = readWhereSaidHref(e);
             return (
             <li key={e.id}>
-              <blockquote className={s.quote}>{e.locator.excerpt}</blockquote>
+              <blockquote className={s.quote}><mark>{e.locator.excerpt}</mark></blockquote>
               <p className={s.meta}>
                 Said by {record.statedByDisplayName ? actorName(record.statedByDisplayName) : labelOf(statedRoleTerms, record.statedRole)}
                 {e.sourceTitle ? ` in “${e.sourceTitle}”` : ''}
@@ -99,7 +100,7 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
       <ol className={s.timeline} data-testid="story-timeline">
         {versions.map(v => (
           <li key={v.versionNo} data-step={v.changeKind}>
-            <span className={s.when}>{formatTime(v.changedAt)}</span>
+            <span className={s.when}>{formatDayTime(v.changedAt)}</span>
             <span className={s.dot} aria-hidden="true" />
             <span className={s.what}>
               {storyLine(v)}
@@ -143,11 +144,11 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
       {others.length ? (
         <>
           <h3 className={s.sub}>Said around it</h3>
-          <ul className={s.plain} data-testid="story-related">
+          <ul className={s.related} data-testid="story-related">
             {others.map(r => (
               <li key={r.id}>
                 <a href={`/records/${r.id}`}>{r.title}</a>{' '}
-                <span className={s.meta}>
+                <span className={s.about}>
                   {labelOf(recordKindTerms, r.kind)} · {labelOf(markStateTerms, markStateOf(r))}
                 </span>
               </li>

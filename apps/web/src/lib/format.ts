@@ -22,6 +22,13 @@ export function formatDay(iso: string | null | undefined): string {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
+/** "25 Dec 2026, 02:34 UTC": the day as `formatDay` writes it, with the minute; an empty string for null. */
+export function formatDayTime(iso: string | null | undefined): string {
+  if (!iso) return '';
+  if (Number.isNaN(new Date(iso).getTime())) return iso;
+  return `${formatDay(iso)}, ${formatTime(iso).slice(11)}`;
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /**
