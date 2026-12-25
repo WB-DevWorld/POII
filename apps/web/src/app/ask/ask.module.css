@@ -471,27 +471,23 @@
   overflow-wrap: anywhere;
 }
 
-/* A citation: a number in an accent bubble, inside a 44 px target that is the link itself (ADR-0023 §3). The target
-   reaches past its line above and below without making the line taller (its margins give the height back), so the lines
-   of a statement keep one distance; under a statement there is as much room as it takes, so it lies over no control. */
+/* A citation: a number in an accent bubble, inside a 44 px target that is the link itself (ADR-0023 §3). The chips end
+   their statement, so the target grows from the bubble to the right and down, where no words are; upwards it stops short
+   of the line above. Its margins give the height back, so the lines of a statement keep one distance. */
 .cites {
   white-space: nowrap;
 }
 
 .cite {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
+  justify-content: flex-start;
   min-width: var(--target);
   min-height: var(--target);
-  margin-block: calc((1.25rem - var(--target)) / 2);
+  margin-block: -0.375rem calc(1.625rem - var(--target));
+  padding-block-start: 0.25rem;
   vertical-align: middle;
   text-decoration: none;
-}
-
-/* The bubble sits a hair from the words, as the prototype's; between two chips the targets only touch. */
-.cites > .cite:first-child {
-  margin-inline-start: -0.625rem;
 }
 
 .cite > span {

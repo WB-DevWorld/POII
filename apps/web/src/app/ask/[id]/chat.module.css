@@ -383,6 +383,38 @@ a.row[aria-current="true"] .rowWords > :first-child {
   font-weight: 600;
 }
 
+.itemRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.875rem;
+}
+
+.itemRow > :global(.tag) {
+  flex: none;
+  max-width: 100%;
+  margin: 0;
+}
+
+.itemLink {
+  display: flex;
+  flex: 1 1 8rem;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 3.25rem;
+  padding: 0.75rem 0;
+  color: var(--fg);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+a.itemLink:hover > :first-child {
+  text-decoration: underline;
+}
+
 .rowWords {
   flex: 1 1 8rem;
   min-width: 0;

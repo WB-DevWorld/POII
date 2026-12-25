@@ -2,7 +2,7 @@
 // version or revision quietly under it, then its state as a tag at the end. Used by the evidence panel, by an answer
 // without AI, and by "Where POII looked".
 import type { ChatCitationLabel, ChatTurnItemView } from '@poii/contracts';
-import { itemHref, placeWordsOf } from '@/lib/ai-ask';
+import { itemHref, itemName, placeWordsOf } from '@/lib/ai-ask';
 import { chatCitationLabelTerms, codeTitle, labelOf } from '@/lib/labels';
 import e from './chat.module.css';
 
@@ -38,18 +38,16 @@ export const PlaceWords = ({ title, detail }: { title: string; detail: string })
   </>
 );
 
-/** An item POII found, as a row that opens it. */
+/** An item POII found, as a row: its words are the link that opens it, named as everywhere else; its state beside it. */
 export function ItemRow({ item, testId }: { item: ChatTurnItemView; testId?: string }) {
   const href = itemHref(item);
-  const words = (
-    <>
-      <span className={e.rowWords}><PlaceWords {...placeWordsOf(item)} /></span>
-      <LabelTag code={item.label} short />
-    </>
-  );
+  const words = <PlaceWords {...placeWordsOf(item)} />;
   return (
     <li data-testid={testId} data-code={item.label}>
-      {href ? <a className={e.row} href={href}>{words}</a> : <span className={e.row}>{words}</span>}
+      <div className={e.itemRow}>
+        {href ? <a className={e.itemLink} href={href} aria-label={itemName(item)}>{words}</a> : <span className={e.itemLink}>{words}</span>}
+        <LabelTag code={item.label} short />
+      </div>
     </li>
   );
 }
