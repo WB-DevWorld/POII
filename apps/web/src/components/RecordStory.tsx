@@ -1,22 +1,14 @@
 import type { RecordDetail, RecordSummary } from '@poii/contracts';
-import { actorName, formatTime } from '@/lib/format';
+import { actorName } from '@/lib/format';
 import { changeKindTerms, labelOf, lifecycleStatusTerms, markStateTerms, recordKindTerms, statedRoleTerms } from '@/lib/labels';
 import { markStateOf } from '@/lib/reading';
-import { formatDay } from '@/lib/format';
+import { formatDayTime } from '@/lib/format';
 import { READ_WHERE_SAID, readWhereSaidHref } from '@/lib/rows';
 import s from './RecordStory.module.css';
 
 // A record told as a short story (ADR-0015 §3, the decision page): where it came from (the quote, with a link
 // back to that exact place), what happened to it over time, what it replaced, what replaced it, and the records
 // said around it. Plain words; the codes stay in the technical sections further down the page.
-
-/** "25 Dec 2026, 02:34 UTC": a moment as the record's page dates it; an empty string for null. */
-export function fullTime(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return `${formatDay(iso)}, ${formatTime(iso).slice(11)}`;
-}
 
 type Version = RecordDetail['versions'][number];
 
@@ -108,7 +100,7 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
       <ol className={s.timeline} data-testid="story-timeline">
         {versions.map(v => (
           <li key={v.versionNo} data-step={v.changeKind}>
-            <span className={s.when}>{fullTime(v.changedAt)}</span>
+            <span className={s.when}>{formatDayTime(v.changedAt)}</span>
             <span className={s.dot} aria-hidden="true" />
             <span className={s.what}>
               {storyLine(v)}

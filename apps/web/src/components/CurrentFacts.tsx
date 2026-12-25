@@ -1,10 +1,10 @@
 import type { RecordCurrentFacts } from '@poii/contracts';
 import { AnchorBadge } from '@/components/Badges';
-import { formatTime, lineRange } from '@/lib/format';
+import { lineRange } from '@/lib/format';
 import { authorityTerms, codeTitle, labelOf, stalenessTerms } from '@/lib/labels';
 import { readerPassageHref } from '@/lib/offsets';
 import { shortQuote } from '@/lib/short-quote';
-import { formatDay } from '@/lib/format';
+import { formatDay, formatDayTime } from '@/lib/format';
 import s from './CurrentFacts.module.css';
 
 // What a record that counts now carries on the Records list filtered to "Decided now" (ADR-0023 §5): whether it was
@@ -23,9 +23,6 @@ export function Staleness({ label }: { label: RecordCurrentFacts['staleness']['l
   );
 }
 
-/** "25 Dec 2026, 02:34 UTC": the day as the rows write it, with the minute of formatTime. */
-const dayAndTime = (iso: string) => `${formatDay(iso)}, ${formatTime(iso).slice(11)}`;
-
 /**
  * `quoted`: the row above already quotes the words (RecordRow's `quote`, right under the sentence, ADR-0023 §6), so
  * the main evidence keeps only its link and how its anchor holds.
@@ -38,9 +35,9 @@ export function CurrentFacts({ facts, quoted = false }: { facts: RecordCurrentFa
       <p>
         Confirmed by <strong>{facts.approval.approvedByDisplayName}</strong> (
         <span data-code={facts.approval.authority}>{labelOf(authorityTerms, facts.approval.authority)}</span> authority) on{' '}
-        <time dateTime={facts.approval.approvedAt}>{dayAndTime(facts.approval.approvedAt)}</time>
+        <time dateTime={facts.approval.approvedAt}>{formatDayTime(facts.approval.approvedAt)}</time>
         {' · '}
-        {seen ? <>last seen in practice <time dateTime={seen}>{dayAndTime(seen)}</time></> : 'never recorded as seen in practice'}
+        {seen ? <>last seen in practice <time dateTime={seen}>{formatDayTime(seen)}</time></> : 'never recorded as seen in practice'}
       </p>
       {facts.replaced.length ? (
         <div>
