@@ -136,6 +136,18 @@ test('Work with a model from /ask: Look in a folder, attach a file, Ask once on 
     await page.goto(web('/ask?mode=model'));
   });
 
+  await test.step('a project’s page offers "Ask in this project", which opens it so; a project kept from AI does not', async () => {
+    await page.goto(web(`/projects/${projectId}`));
+    await page.getByTestId('project-ask').click();
+    await expect(page).toHaveURL(web(`/ask?mode=model&project=${projectId}`));
+    await expect(start.getByTestId('ask-work-part').getByTestId('ask-look-in')).toHaveValue(`project:${projectId}`);
+    const kept = await call(request, 'POST', '/v1/projects', { name: `${PROJECT}, kept from AI`, neverSendDefault: true });
+    await page.goto(web(`/projects/${kept.id}`));
+    await expect(page.getByTestId('project-never-send')).toBeVisible();
+    await expect(page.getByTestId('project-ask')).toHaveCount(0);
+    await page.goto(web('/ask?mode=model'));
+  });
+
   await test.step('Look in a folder, attach a text file, set instructions of your own, choose Ask once, and send', async () => {
     await start.getByTestId('ask-work-part').getByTestId('ask-look-in').selectOption({ label: `${PROJECT} › ${FOLDER}` });
     await start.getByTestId('ask-attach').setInputFiles({ name: 'delivery-notes.txt', mimeType: 'text/plain', buffer: Buffer.from(ATTACHED) });
