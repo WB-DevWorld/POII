@@ -99,3 +99,13 @@ Roles map onto the capabilities in `authorization.ts`. New capabilities are adde
 - Work in steps 1 to 3 of ADR-0015 follows §1 now: the arrivals table (#114) already carries the workspace and the actor. Folders, projects, labels, assignments, jobs, uploads, chats and connector grants will too, and the opening-screen setting is stored per person.
 - The single-owner assumption stays in place until slice 1, so nothing changes for the owner today.
 - Billing, organisation administration and AccessLobby organisation sign-in are not decided here.
+
+## Amendment 1 (2026-12-25): changing a role in place
+
+Status: proposed. Gated (permissions). Slice 1 fixed a role at joining, so changing one meant removing the person and inviting them again, as a new person with a new login.
+
+- **Who:** `manage_people`. **Whom:** anyone still in, except the owner. **To what:** a role an invitation can give. The owner's role is not given, taken or changed: there is exactly one owner (§3), and handing the workspace over is not designed here.
+- **From the next request** (as §3 for removal): the role is read from the membership on every request, before every job and before every AI call. Sessions stay open.
+- **The AI allowance ends** when an approver becomes a viewer (ADR-0022): it was given to them as an approver, and does not come back by itself.
+- **One at a time:** a change and a removal lock the same membership row.
+- **Audited** as `member.role_set`, with the role before and after.

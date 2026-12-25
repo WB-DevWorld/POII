@@ -3796,6 +3796,8 @@ export const MemberView = z.object({
   aiAllowance: AiAllowanceView.nullable(),
   /** ADR-0009 Amendment 1: whether a password reset link can be made for this person here; absent from an older API. */
   canResetPassword: z.boolean().optional(),
+  /** Whether `PATCH /v1/people/:actorId` can change this person's role: anyone still in but the owner; absent from an older API. */
+  canChangeRole: z.boolean().optional(),
 });
 export type MemberView = z.infer<typeof MemberView>;
 
@@ -3811,6 +3813,10 @@ export type InvitationView = z.infer<typeof InvitationView>;
 /** `GET /v1/people` (capability `manage_people`): every member, removed ones too, and the invitations still open. */
 export const PeopleResponse = z.object({ members: z.array(MemberView), invitations: z.array(InvitationView) });
 export type PeopleResponse = z.infer<typeof PeopleResponse>;
+
+/** `PATCH /v1/people/:actorId`: another role for someone still in, one an invitation can give; never `owner`. Answers `MemberView`. */
+export const ChangeMemberRoleRequest = z.strictObject({ role: InvitableRole });
+export type ChangeMemberRoleRequest = z.infer<typeof ChangeMemberRoleRequest>;
 
 export const CreateInvitationRequest = z.strictObject({ role: InvitableRole });
 export type CreateInvitationRequest = z.infer<typeof CreateInvitationRequest>;

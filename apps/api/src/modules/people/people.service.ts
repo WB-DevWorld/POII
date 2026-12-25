@@ -3,11 +3,12 @@
 // secret. Accepting it (local-signin only) creates the person's sign-in user, their person actor and their membership
 // with the invitation's role, then signs them in as a password sign-in would. Removal ends the membership (the row and
 // everything the person did are kept), ends their sessions at once, and their next request gets 401.
+// The owner can change an approver to a viewer and back; the owner's own role is never given, taken or changed.
 import { randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
-  AcceptInvitationRequest, AcceptInvitationResponse, CreateInvitationRequest, CreatedInvitationResponse, InvitationCheck, InvitationView,
-  MemberView, PeopleResponse,
+  AcceptInvitationRequest, AcceptInvitationResponse, ChangeMemberRoleRequest, CreateInvitationRequest, CreatedInvitationResponse, InvitationCheck,
+  InvitationView, MemberView, PeopleResponse,
 } from '@poii/contracts';
 import { and, asc, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -26,9 +27,10 @@ import { actor, authSession, authUser, invitation, ownerToken, workspace, worksp
 import type { Exec } from '../../db/types.js';
 import type { IdentityPort } from '../../ports/identity.js';
 import { revokeLinksCreatedBy } from '../sharing/share-links.service.js';
-import { allowanceViews } from './ai-allowance.service.js';
+import { AiAllowanceService, allowanceViews } from './ai-allowance.service.js';
 
 type CreateInvitation = z.output<typeof CreateInvitationRequest>;
+type ChangeMemberRole = z.output<typeof ChangeMemberRoleRequest>;
 type AcceptInvitation = z.output<typeof AcceptInvitationRequest>;
 
 /** How long an invitation link stays valid. */
@@ -67,6 +69,7 @@ export class PeopleService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(IDENTITY_PORT) private readonly identity: IdentityPort,
+    @Inject(AiAllowanceService) private readonly allowance: AiAllowanceService,
   ) {}
 
   private hasSignIn(): boolean {
@@ -86,30 +89,34 @@ export class PeopleService {
    */
   async list(ctx: RequestContext): Promise<PeopleResponse> {
     requireCapability(ctx.actor, 'manage_people');
-    const members = await this.db.orm.select({ member: workspaceMember, displayName: actor.displayName }).from(workspaceMember)
-      .innerJoin(actor, eq(actor.id, workspaceMember.actorId))
-      .where(eq(workspaceMember.workspaceId, ctx.workspace.id))
-      .orderBy(asc(workspaceMember.joinedAt), asc(workspaceMember.id));
+    const members = await this.memberViews(ctx);
     const open = await this.db.orm.select().from(invitation)
       .where(and(eq(invitation.workspaceId, ctx.workspace.id), isNull(invitation.usedAt), isNull(invitation.revokedAt), gt(invitation.expiresAt, new Date())))
       .orderBy(desc(invitation.createdAt), desc(invitation.id));
+    return { members, invitations: open.map(toInvitationView) };
+  }
+
+  /** The memberships of the caller's workspace as the contract shows them, oldest first; with `actorId`, that person's only. */
+  private async memberViews(ctx: RequestContext, actorId?: string): Promise<MemberView[]> {
+    const members = await this.db.orm.select({ member: workspaceMember, displayName: actor.displayName }).from(workspaceMember)
+      .innerJoin(actor, eq(actor.id, workspaceMember.actorId))
+      .where(and(eq(workspaceMember.workspaceId, ctx.workspace.id), actorId === undefined ? undefined : eq(workspaceMember.actorId, actorId)))
+      .orderBy(asc(workspaceMember.joinedAt), asc(workspaceMember.id));
     const approvers = members.filter(({ member }) => member.role === 'approver' && !member.removedAt).map(({ member }) => member.actorId);
     const others = members.filter(({ member }) => !member.removedAt && !roleHolds(member.role, 'manage_people')).map(({ member }) => member.actorId);
     const resettable = this.hasSignIn() ? await resettablePeople(this.db.orm, ctx.workspace.id, others) : new Set<string>();
     const allowances = await allowanceViews(this.db.orm, ctx.workspace.id, approvers, new Date());
-    return {
-      members: members.map(({ member, displayName }): MemberView => ({
-        actorId: member.actorId,
-        displayName,
-        role: member.role,
-        invitedByActorId: member.invitedByActorId,
-        joinedAt: iso(member.joinedAt),
-        removedAt: iso(member.removedAt),
-        aiAllowance: allowances.get(member.actorId) ?? null,
-        canResetPassword: resettable.has(member.actorId),
-      })),
-      invitations: open.map(toInvitationView),
-    };
+    return members.map(({ member, displayName }): MemberView => ({
+      actorId: member.actorId,
+      displayName,
+      role: member.role,
+      invitedByActorId: member.invitedByActorId,
+      joinedAt: iso(member.joinedAt),
+      removedAt: iso(member.removedAt),
+      aiAllowance: allowances.get(member.actorId) ?? null,
+      canResetPassword: resettable.has(member.actorId),
+      canChangeRole: !member.removedAt && !roleHolds(member.role, 'manage_people'),
+    }));
   }
 
   /** A new one-time link. The response is the only place its secret ever appears; the database keeps its SHA-256. */
@@ -171,6 +178,34 @@ export class PeopleService {
         role: row.role, sessionsEnded: ended.length, tokensRevoked: tokens.length, shareLinksRevoked: linksRevoked,
       });
     });
+  }
+
+  /**
+   * Changes the role of someone still in to another role an invitation can give, and answers with their row. Never the
+   * owner's role: the owner keeps it (409 owner_role_fixed) and nobody is given it (the contract refuses it). Unknown,
+   * removed, or of another workspace: 404. The membership row is locked, as removal locks it, so a change, another change
+   * and a removal of one person happen one after the other. The role is read from that row on every request, before every
+   * job and under the provider's lock before every AI call, so the change counts from the next of each; sessions stay.
+   * Someone who stops being an approver loses their AI allowance (ADR-0022): made an approver again, they start without.
+   * The same role again changes nothing and is not audited.
+   */
+  async changeRole(ctx: RequestContext, actorId: string, input: ChangeMemberRole): Promise<MemberView> {
+    requireCapability(ctx.actor, 'manage_people');
+    await this.db.orm.transaction(async tx => {
+      // Every provider's lock first, then the membership, in the order an allowance change takes them.
+      await this.allowance.lockAll(tx);
+      const row = (await tx.select().from(workspaceMember)
+        .where(and(eq(workspaceMember.workspaceId, ctx.workspace.id), eq(workspaceMember.actorId, actorId))).for('update'))[0];
+      if (!row || row.removedAt) throw notFound('Member');
+      if (row.role === 'owner') throw new AppError(409, 'owner_role_fixed', 'The owner keeps their role; it cannot be changed or given to someone else');
+      if (row.role === input.role) return;
+      await tx.update(workspaceMember).set({ role: input.role }).where(eq(workspaceMember.id, row.id));
+      await audit(tx, ctx, 'member.role_set', 'actor', actorId, { role: input.role, previousRole: row.role });
+      if (row.role === 'approver') await this.allowance.turnOff(tx, ctx, actorId, 'role_changed');
+    }, { isolationLevel: 'read committed' });
+    const [view] = await this.memberViews(ctx, actorId);
+    if (!view) throw notFound('Member');
+    return view;
   }
 
   /** Public: whether a link can be used, and for which role. Nothing about the workspace. */

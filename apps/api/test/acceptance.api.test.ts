@@ -153,6 +153,7 @@ describe('release-one acceptance: sharing (integration, local-signin, fresh data
       ['POST', '/v1/people/invitations', '/v1/people/invitations', { role: 'viewer' }],
       ['DELETE', '/v1/people/invitations/:id', `/v1/people/invitations/${pending.invitation.id}`],
       ['DELETE', '/v1/people/:actorId', `/v1/people/${me.actor.id}`],
+      ['PATCH', '/v1/people/:actorId', `/v1/people/${approverId}`, { role: 'viewer' }],
       ['POST', '/v1/share-links', '/v1/share-links', { kind: 'conversation', targetId: open.id }],
       ['DELETE', '/v1/share-links/:id', `/v1/share-links/${link.link.id}`],
       ['POST', '/v1/connector/clients', '/v1/connector/clients', { name: 'approver client', redirectUris }],
