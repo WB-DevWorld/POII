@@ -71,6 +71,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
           <SubmitButton>Sign in</SubmitButton>
         </div>
       </ActionForm>
+      <p className="hint" data-testid="forgot-password">Forgot your password? Ask the owner of this POII for a password reset link.</p>
       {accessLobby?.enabled ? (
         <ActionForm action={accessLobbySignInAction} className="card stack" aria-label="Sign in with AccessLobby" testId="accesslobby-signin-form">
           <input type="hidden" name="next" value={next} />
@@ -84,15 +85,12 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
           </div>
         </ActionForm>
       ) : null}
-      <details className="hint" data-testid="what-is-poii">
-        <summary className="fold">What is POII?</summary>
-        A record of your conversations and files, and of the decisions, facts and open questions in them. Each one quotes the words it rests on, says who confirmed it and shows
-        what it replaced, so you and any AI you use can pick up where you stopped. To join someone&rsquo;s POII, ask its owner for an invitation link.
-      </details>
+      <p className="hint" data-testid="what-is-poii"><a className="link" href="/about">What is POII?</a> To join someone&rsquo;s POII, ask its owner for an invitation link.</p>
       <details className="hint">
         <summary className="fold">For the person who set up POII</summary>
         On first start the API creates the owner from <span className="mono">POII_OWNER_LOGIN</span> and{' '}
-        <span className="mono">POII_OWNER_BOOTSTRAP_PASSWORD</span> while no sign-in user exists. Remove the password setting afterwards.
+        <span className="mono">POII_OWNER_BOOTSTRAP_PASSWORD</span> while no sign-in user exists. Remove the password setting afterwards. An owner who
+        forgot the password sets a new one with a command on the server: the owner setup guide, section 9.
       </details>
     </section>
   );

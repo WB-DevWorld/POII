@@ -1,6 +1,6 @@
 # ADR-0009 Local sign-in and owner tokens
 
-Status: accepted · 2026-10-10 (revised the same day: Better Auth adopted) · Implements the `local-signin` adapter and owner tokens of ADR-0004 (ND-2). Identity, session and token code are gated classes.
+Status: accepted · 2026-10-10 (revised the same day: Better Auth adopted) · Implements the `local-signin` adapter and owner tokens of ADR-0004 (ND-2). Identity, session and token code are gated classes. **Amended 2026-12-25** (Amendment 1 below): an optional second step at password sign-in.
 
 ## Context
 
@@ -60,7 +60,7 @@ The in-house password hashing, session table, session cookie and sign-in limiter
 
 ### Web app
 
-The browser never talks to the API. The sign-in server action posts `{ username, password }` to `/v1/auth/sign-in/username`, copies the signed token from the API's `Set-Cookie` (either cookie name) into the web app's own HttpOnly `poii_session` cookie, and forwards it on every API call under both Better Auth cookie names (the API reads the one its Secure setting uses). Every server-to-API call carries `x-poii-csrf: 1` and `Origin: <WEB_BASE_URL origin>`, so Better Auth's trusted-origin check passes for sign-out (`/v1/auth/sign-out`) and sign-out everywhere (`/v1/auth/revoke-sessions`). `proxy.ts` still refuses cross-site state-changing requests to the web app and redirects to `/signin` on a 401 under `local-signin`; server actions get Next's own Origin/Host check. There is no password-change page; the endpoint is API-only for now.
+The browser never talks to the API. The sign-in server action posts `{ username, password }` to `/v1/auth/sign-in/username`, copies the signed token from the API's `Set-Cookie` (either cookie name) into the web app's own HttpOnly `poii_session` cookie, and forwards it on every API call under both Better Auth cookie names (the API reads the one its Secure setting uses). Every server-to-API call carries `x-poii-csrf: 1` and `Origin: <WEB_BASE_URL origin>`, so Better Auth's trusted-origin check passes for sign-out (`/v1/auth/sign-out`) and sign-out everywhere (`/v1/auth/revoke-sessions`). `proxy.ts` still refuses cross-site state-changing requests to the web app and redirects to `/signin` on a 401 under `local-signin`; server actions get Next's own Origin/Host check. The password-change page came with Amendment 1.
 
 ### Owner tokens (unchanged)
 
@@ -82,3 +82,42 @@ The browser never talks to the API. The sign-in server action posts `{ username,
 - The synthetic email `owner@poii.invalid` is stored in `auth_user` and returned in Better Auth's session and sign-in replies; it identifies nobody.
 
 Revisit when a second person signs in, when the API runs as several processes (move the limiter to PostgreSQL with `rateLimit.storage: 'database'`), or when AccessLobby OIDC (M3) lands.
+
+## Amendment 1 (2026-12-25): changing and resetting a password
+
+Proposed; gated (identity). Release one sends no email, so a forgotten password needs a way back that a person passes on.
+
+- **Changing one's own** stays Better Auth's `POST /v1/auth/change-password`: the current password, the same limits, the same rate limit. `revokeOtherSessions` now counts as true when it is left out, and may be `false`. An account without a POII password is refused (`400 CREDENTIAL_ACCOUNT_NOT_FOUND`) and not offered the page's form (`GET /v1/me/password`). The page is `/account/password`.
+- **A reset link** (`/reset-password/<secret>`, `poii_rst_` and 32 random bytes) works once, for one hour. It is one row of `auth_verification`: the id is the secret's SHA-256, so no table or migration was added. A new link takes the place of the earlier one, and changing the password ends it. Using it sets the password (Better Auth's own hash), ends every session of that person and signs nobody in. Every link that does not work gets the same `404 password_reset_not_valid`; whose account a link is for is never said.
+- **Who may make one.** Someone with `manage_people`, for an active member of their workspace whose own role does not hold `manage_people`: so never for an owner's account, their own included. A person who belongs to another workspace too is refused: one workspace never decides about an account used in another. The rules are checked again when the link is used. The maker enters their own password again (the check and attempt limit of a cap change).
+- **A sign-in under way** when the password changes leaves no session: the stored hash must be the same after the session was made as before the sign-in began (`401 PASSWORD_JUST_CHANGED`).
+- **An owner who forgot theirs** uses the server command `password-reset-cli.js` ([owner setup §9](../runbooks/owner-setup.md#9-a-forgotten-password)): whoever can run it already holds the database. It prints a link or takes the password from standard input, never as an argument.
+- **Audited:** `password_reset.link_made` (who made it, for whom) and `auth.password_reset` (who used it, who made the link, how many sessions ended). Never the secret, its hash or a password.
+- **Not ended by a reset or a change:** owner tokens and connector connections, which are revoked on their own pages. An AccessLobby link stays too. The page after a reset says so and links to them.
+- **With a second step (Amendment 2)**, a reset or a change leaves the step on, and ends a sign-in that still waits for its code.
+
+## Amendment 2 — an optional second step at password sign-in
+
+Status: proposed · 2026-12-25. Gated (identity, sessions, schema). A person who signs in with a password can turn on a second step: a code from an authenticator app (TOTP, RFC 6238: SHA-1, six digits, 30 seconds), or one of ten recovery codes. It is off for everyone until they turn it on, so nobody's sign-in changes.
+
+**Decision.** Better Auth's own two-factor plugin (`better-auth/plugins/two-factor`, 1.7.31, the version installed) does the work, as ND-2 asks; no dependency is added and POII checks no code itself. `apps/api/src/adapters/second-step.auth-plugin.ts` configures it and adds the rules it leaves to the app.
+
+| Rule | How |
+| --- | --- |
+| No session before the code | The plugin deletes the session the password made before it answers, and gives a signed cookie (`poii.two_factor`, 10 minutes) that names the waiting sign-in and opens nothing. It runs before the connector's plugin, so an assistant's authorisation does not go on either. |
+| A code works once | The plugin accepts a code again while it is valid. POII reserves each code for its person, in one statement, before the plugin looks at it (`auth_verification`, as a keyed digest, 150 seconds). A recovery code leaves the stored list with a compare-and-swap. |
+| Limits | Three requests per path in 10 seconds per address; five wrong codes end one sign-in; ten wrong codes in a row lock the account's second step for 15 minutes, whatever the address. Only someone with the right password or a session can reach that lock, and it signs nobody out. |
+| Turning on | The password, then one right code. Then every other session ends, and a password sign-in under way at that moment is refused. |
+| Turning off | The password and a code (the plugin alone asks for the password only). Wrong codes count in the same lock. |
+| Stored | The key and the recovery codes are encrypted with `POII_SESSION_SECRET` (`auth_two_factor`). They are shown once, when it is turned on. |
+| Trusted devices | Refused (`400 TRUST_DEVICE_OFF`). |
+| AccessLobby | Its sign-ins ask for no code: that service has its own. The step is turned on and off from a password session only, because each change gives the browser a new session, and an AccessLobby session must stay tied to its receipt (ADR-0012 Amendment 1). |
+| Tokens and assistants | Personal tokens and connected assistants work as before, and turning the step on does not end them. Each is a credential of its own, revoked on its own page. |
+| Audit | `auth.second_step_asked`, `auth.second_step_refused` (stage and reason), `auth.second_step_turned_on`, `auth.second_step_turned_off`; `auth.signed_in` is written when the code is right and says which kind it was. Never a code or a key. |
+| Lost app and codes | Someone with access to the server turns it off for one login (`docs/runbooks/second-step-lost.md`). No page or API route does it. |
+
+Not served: codes by email or SMS, showing the key again, and new recovery codes without turning the step off and on.
+
+**Data.** Migration `0031_second_step`, expand only: the table `auth_two_factor` and `auth_user.two_factor_enabled` (false). Like the other sign-in tables, neither is in a backup, and a restore leaves them as they are.
+
+**Consequences.** A new `POII_SESSION_SECRET` makes stored keys unreadable: those people need the step turned off from the server. Rolling back to a release before this one signs them in with the password alone. The key is shown as text and as an `otpauth://` link, not as a picture, because the web app has no dependency that draws one. The limit per address is in process memory, as for every sign-in route; the used codes and the lock are in PostgreSQL.

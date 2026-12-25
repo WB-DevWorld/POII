@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ChangeView, CurrentDecision, RecordPlace } from '@poii/contracts';
-import { NOT_IN_A_FOLDER, NOT_IN_A_PROJECT, endOfDay, groupDecisions, onParam, pastDayOffered, replacedByIndex, replacementIn } from '../src/lib/picture';
+import { NOT_IN_A_FOLDER, NOT_IN_A_PROJECT, endOfDay, groupDecisions, onParam, pastDayOffered, replacedBefore, replacedByIndex, replacementIn } from '../src/lib/picture';
 
 const now = new Date('2026-12-02T15:00:00.000Z');
 
@@ -87,10 +87,16 @@ test('"X was replaced by Y" only for the confirmation of a current decision that
   const current = new Map([replacing('y', ['x', 'w']), replacing('v', [])].map(d => [d.record.id, d]));
   const found = replacementIn(change('y', 'confirm'), current);
   assert.equal(found?.earlier.id, 'x', 'the newest replaced first');
-  assert.equal(found?.more, 1);
+  assert.equal(found?.before, 'one earlier decision');
   assert.equal(found?.later.record.id, 'y');
   assert.equal(replacementIn(change('y', 'edit'), current), null, 'an edit is not when it replaced anything');
   assert.equal(replacementIn(change('y', 'supersede'), current), null, 'linked, but not confirmed then');
   assert.equal(replacementIn(change('v', 'confirm'), current), null, 'replaced nothing');
   assert.equal(replacementIn(change('gone', 'confirm'), current), null, 'not current now');
+});
+
+test('what else it replaced, in words; a chain cut short says only the least there are', () => {
+  const chain = (n: number, replacedMore?: boolean) => replacedBefore({ replaced: replacing('y', Array.from({ length: n }, (_, i) => `x${i}`)).replaced, replacedMore });
+  assert.deepEqual([0, 1, 2, 4].map(n => chain(n)), [null, null, 'one earlier decision', '3 earlier decisions']);
+  assert.equal(chain(20, true), 'at least 20 earlier decisions');
 });

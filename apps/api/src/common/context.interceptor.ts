@@ -32,7 +32,11 @@ const NOT_IDEMPOTENT_BY_KEY = new Set([
 /** ADR-0022: turning an approver's AI allowance on carries the owner's password, so it is never stored either. */
 const AI_ALLOWANCE_ROUTE = /^\/v1\/people\/[^/]+\/ai-allowance$/;
 /** Routes with an id in their path whose reply must never be stored for replay (see NOT_IDEMPOTENT_BY_KEY). */
-const NOT_IDEMPOTENT_PATTERNS = [/^\/v1\/chats\/[^/]+\/turns\/[^/]+\/preview$/];
+const NOT_IDEMPOTENT_PATTERNS = [
+  /^\/v1\/chats\/[^/]+\/turns\/[^/]+\/preview$/,
+  // ADR-0009 Amendment 1: the reply holds the reset link's secret.
+  /^\/v1\/people\/[^/]+\/password-reset$/,
+];
 /**
  * Routes whose Idempotency-Key is claimed before the handler runs: a row is inserted first, on the key's primary key, so
  * that of two requests with the same key and body arriving together (a double press without JavaScript, a resend after
@@ -65,6 +69,11 @@ export const PUBLIC_INVITATION_PREFIX = '/v1/invitations/';
  */
 export const PUBLIC_SHARED_PREFIX = '/v1/shared/';
 /**
+ * ADR-0009 Amendment 1: a password reset link is used by someone who cannot sign in. Answered without resolving an actor;
+ * the link's secret is the only credential (modules/people, auth/password-reset.ts).
+ */
+export const PUBLIC_PASSWORD_RESET_PREFIX = '/v1/password-resets/';
+/**
  * ADR-0015 §13: the connector's MCP endpoint takes a connector access token only, never a session or an owner token; it
  * resolves its own actor (modules/connector) and exists only while the connector is on.
  */
@@ -77,7 +86,7 @@ export function normalizedPath(path: string): string {
 }
 
 /**
- * For every /v1 request except /v1/auth/*, /v1/invitations/*, /v1/shared/* and /v1/mcp: resolves the actor and workspace through the identity
+ * For every /v1 request except /v1/auth/*, /v1/invitations/*, /v1/shared/*, /v1/password-resets/* and /v1/mcp: resolves the actor and workspace through the identity
  * port (which also checks a person's membership in that workspace, ADR-0016), then applies
  * Idempotency-Key semantics to mutating calls (same key + same body → the stored first response;
  * same key + different body → 409 idempotency_mismatch). On the routes of CLAIM_FIRST_PATTERNS the key is claimed
@@ -98,7 +107,8 @@ export class ContextInterceptor implements NestInterceptor {
     // Express matches routes case-insensitively and ignores a trailing slash: decide on the normalized path.
     const route = normalizedPath(path);
     if (route !== '/v1' && !route.startsWith('/v1/')) return next.handle();
-    if (route.startsWith(AUTH_PREFIX) || route.startsWith(PUBLIC_INVITATION_PREFIX) || route.startsWith(PUBLIC_SHARED_PREFIX)) return next.handle();
+    if (route.startsWith(AUTH_PREFIX) || route.startsWith(PUBLIC_INVITATION_PREFIX) || route.startsWith(PUBLIC_SHARED_PREFIX)
+      || route.startsWith(PUBLIC_PASSWORD_RESET_PREFIX)) return next.handle();
     if (route === CONNECTOR_MCP_ROUTE) return next.handle();
 
     const resolved = await this.identity.resolve({ headers: req.headers, method: req.method });

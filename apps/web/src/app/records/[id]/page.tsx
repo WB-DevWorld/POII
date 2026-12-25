@@ -18,6 +18,7 @@ import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/Re
 import { RecordStory } from '@/components/RecordStory';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { RecordFields, TimeInputs } from '@/components/RecordFields';
+import { INSTEAD, insteadOf } from '@/lib/confirm-refused';
 import { meTry } from '@/lib/me';
 import { apiTry, query, type Result } from '@/lib/api';
 import { sharingHref } from '@/lib/share-links';
@@ -70,10 +71,13 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const sp = await searchParams;
   // Everything the page shows in one call (GET /v1/records/:id/page, owner's page budget), beside who is asking.
   const replaceQuery = (first(sp.replace) ?? '').trim().slice(0, 200);
-  const [pageResult, me, person] = await Promise.all([
+  // After "it was already replaced by …": the record to replace instead (lib/confirm-refused.ts).
+  const insteadId = insteadOf(first(sp[INSTEAD]));
+  const [pageResult, me, person, insteadResult] = await Promise.all([
     apiTry<RecordPageResponse>(`/v1/records/${encodeURIComponent(id)}/page${query({ replace: replaceQuery || undefined })}`),
     meTry(),
     offlinePerson(),
+    insteadId ? apiTry<RecordDetail>(`/v1/records/${insteadId}`) : null,
   ]);
   const result: Result<RecordDetail> = pageResult.ok ? { ok: true, data: pageResult.data.record } : pageResult;
   const actors: Result<ActorView[]> = pageResult.ok ? { ok: true, data: pageResult.data.actors } : pageResult;
@@ -109,6 +113,8 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const canDelete = me.ok ? me.data.capabilities.canDelete : true;
   const isCandidate = record.reviewState === 'candidate';
   const isConfirmed = record.reviewState === 'confirmed';
+  const instead = isCandidate && insteadResult?.ok && insteadResult.data.id !== record.id ? insteadResult.data : null;
+  const replaces = instead ?? record.supersedes;
   const antecedentTitle = (antecedentId: string | null) =>
     antecedentId && record.supersedes?.id === antecedentId ? record.supersedes.title : null;
   // Typed drafts (ADR-0015 §10): kept on the device when they cannot be sent, never for never-send material.
@@ -138,7 +144,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   const replacing = page.decisions?.replacedBy;
   const replacedNow = isConfirmed && !record.supersededBy.some(r => r.reviewState === 'confirmed') && replacing ? { record: replacing.by } : undefined;
   const offer = namesNone ? page.decisions?.replaceChoices ?? null : null;
-  const askReplace = !!offer && offer.total > 0 && isCandidate && canConfirm;
+  const askReplace = !!offer && offer.total > 0 && isCandidate && canConfirm && !instead;
   const askEarlier =
     !!offer && offer.total > 0 && first(sp.replace) !== undefined && !!thisCurrent && !thisCurrent.replaced.length &&
     !thisCurrent.approval.antecedentRecordId && canPropose && canConfirm;
@@ -190,9 +196,9 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             <div>
               <h3>Confirm</h3>
               <p data-testid="antecedent-preview">
-                {record.supersedes ? (
+                {replaces ? (
                   <>
-                    Confirming records that this replaces <a href={`/records/${record.supersedes.id}`}>{record.supersedes.title}</a>, which then stops being current.
+                    Confirming records that this replaces <a href={`/records/${replaces.id}`}>{replaces.title}</a>, which then stops being current.
                   </>
                 ) : askReplace ? (
                   'Confirming it on its own replaces no earlier decision. If it does replace one, choose it first.'
@@ -220,6 +226,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             </div>
             <DraftForm action={confirmRecordAction} className={s.form} aria-label="Confirm record" draft={draft('record-confirm')}>
               <input type="hidden" name="recordId" value={record.id} />
+              {instead ? <input type="hidden" name="antecedentRecordId" value={instead.id} /> : null}
               {askReplace ? <PlainConfirmLead /> : null}
               <label htmlFor="confirm-note">Note (optional)</label>
               <input id="confirm-note" name="note" maxLength={2000} />
@@ -457,6 +464,7 @@ export default async function RecordPage({ params, searchParams }: { params: Par
                     <a href={`/records/${s.id}`}>{s.title}</a> <ReviewBadge state={s.reviewState} />
                   </li>
                 ))}
+                {record.supersededByMore ? <li className="hint">Between the last two, more records that are not listed here.</li> : null}
               </ol>
             ) : (
               'nothing yet'

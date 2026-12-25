@@ -11,15 +11,17 @@ import { formatDay, formatTime } from '@/lib/format';
 import { aiAllowanceStateTerms, codeTitle, labelOf, memberRoleTerms } from '@/lib/labels';
 import { initials, orderMembers } from '@/lib/people';
 import f from '../family.module.css';
-import { removeMemberAction, withdrawInvitationAction } from './actions';
+import { changeRoleAction, removeMemberAction, withdrawInvitationAction } from './actions';
 import { AiAllowanceFold } from './AiAllowanceFold';
 import { InviteForm } from './InviteForm';
+import { PasswordResetFold } from './PasswordResetFold';
 
 // People (ADR-0016 slice 1), for the owner: invite someone by a one-time link as an approver or a viewer, see who is
-// in, withdraw a link nobody used yet, and remove a person. Removal never deletes what they did. Roles are fixed when
-// a person joins: to change one, remove them and invite them again.
+// in, withdraw a link nobody used yet, and remove a person. Removal never deletes what they did. An approver
+// becomes a viewer, or the other way round, in place (the fold "Change role…"), where the API says the role can change.
 // ADR-0022: each approver's AI allowance in one line under their role, and a fold "AI allowance…" where the owner allows
 // AI (a daily limit per provider, Most capable or not, with the password) or takes it away (no password). Off by default.
+// ADR-0009 Amendment 1: a fold "Reset password…" makes a one-time link for a member who forgot theirs, where the API says it can.
 
 export const metadata: Metadata = { title: 'People' };
 export const dynamic = 'force-dynamic';
@@ -124,9 +126,11 @@ export default async function PeoplePage() {
                       </p>
                     ) : null}
                   </div>
-                  {m.aiAllowance || (m.role !== 'owner' && !m.removedAt) ? (
+                  {m.aiAllowance || m.canChangeRole || m.canResetPassword || (m.role !== 'owner' && !m.removedAt) ? (
                     <div className={`${f.folds} ${f.pastFace}`}>
                       {m.aiAllowance ? <AiAllowanceFoldFor actorId={m.actorId} name={m.displayName} allowance={m.aiAllowance} /> : null}
+                      {m.canChangeRole ? <ChangeRoleFold actorId={m.actorId} name={m.displayName} role={m.role} /> : null}
+                      {m.canResetPassword ? <PasswordResetFold actorId={m.actorId} name={m.displayName} /> : null}
                       {m.role !== 'owner' && !m.removedAt ? (
                         <details data-testid="member-remove">
                           <summary className="fold">Remove…</summary>
@@ -146,7 +150,7 @@ export default async function PeoplePage() {
               ))}
             </ul>
             <p className="hint">
-              A role is fixed when the person joins. To change it, remove them and invite them again. An approver’s
+              An approver’s
               confirmations are recorded as delegated and name them. An approver uses AI only when you allow it, within their
               own daily limit; what AI drafts waits for review until someone confirms it.
             </p>
@@ -154,6 +158,27 @@ export default async function PeoplePage() {
         </>
       )}
     </section>
+  );
+}
+
+/** The other role a member can have, and what changes with it. */
+function ChangeRoleFold({ actorId, name, role }: { actorId: string; name: string; role: string }) {
+  const next = role === 'approver' ? 'viewer' : 'approver';
+  const label = labelOf(memberRoleTerms, next).toLowerCase();
+  return (
+    <details data-testid="member-change-role">
+      <summary className="fold">Change role…</summary>
+      <p className="hint">
+        {next === 'viewer'
+          ? `${name} stays signed in and can only read from now on. Any AI allowance ends. What they confirmed stays, with their name.`
+          : `${name} stays signed in, and can add sources and records and confirm or reject them from now on. They use AI only if you allow it.`}
+      </p>
+      <ActionForm action={changeRoleAction} aria-label={`Change the role of ${name}`}>
+        <input type="hidden" name="actorId" value={actorId} />
+        <input type="hidden" name="role" value={next} />
+        <SubmitButton className="secondary">Make {name} {next === 'viewer' ? 'a' : 'an'} {label}</SubmitButton>
+      </ActionForm>
+    </details>
   );
 }
 

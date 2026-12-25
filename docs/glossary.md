@@ -18,6 +18,7 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Awaiting review | candidate (`reviewState: "candidate"`) | Saved, not yet confirmed by a person with authority. |
 | Confirm, confirmed by | confirm, approval | A person with authority agrees the record is right; name, authority and time are recorded. |
 | Who said it | attribution (`statedBy`, `statedRole`, `statementMode`) | Where a statement came from. Never the same as confirming it. |
+| Name as written in the source | `statedName` | The name the source gives whoever said it, copied as text. Not a checked identity: it links to no person in POII and gives no authority. |
 | Stage | lifecycle status (`lifecycleStatus`) | Where the thing the record describes stands: proposed, decided, implemented, seen in practice. |
 | Replace, replaced by, replacement | supersede, superseded by, successor (`supersedesRecordId`) | A new record takes over from an earlier one once confirmed; the earlier one is kept but stops being current. |
 | True from | effective time (`effectiveAt`) | When the statement started to hold. |
@@ -47,6 +48,8 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Approver | role `approver` | An invited person who reads, proposes, and confirms or rejects records. Their approvals carry authority `delegated` and name them. Uses AI only when the owner allows it (ADR-0022), within their own daily limit and never with a standing approval. Cannot delete, back up, restore, change rules, merge or archive labels, or manage tokens or people. |
 | Viewer | role `viewer` | An invited person who can only read. |
 | Invitation | invitation (`POST /v1/people/invitations`) | A one-time link the owner gives someone to join with a role. Valid for 7 days, used once, can be withdrawn. |
+| Password reset link | `POST /v1/people/:actorId/password-reset` | A one-time link the owner gives a member who forgot their password, to set a new one. Works once, for one hour, and signs them out everywhere. |
+| Change role | `PATCH /v1/people/:actorId`, `canChangeRole` | The owner makes an approver a viewer, or a viewer an approver. It counts from the person's next request; they stay signed in. The owner's own role never changes. |
 | Remove (a person) | `DELETE /v1/people/:actorId`, `removedAt` | Ends a person's access at once: their sessions end and their next request is refused. What they did stays, with their name. |
 | AI allowance | `aiAllowance`, `PUT` and `DELETE /v1/people/:actorId/ai-allowance` | The owner lets one approver use AI, with the password entered again: a daily limit per provider of their own (the workspace’s limits apply too, and the first reached stops), and Most capable only if allowed. Off unless the owner turns it on; taking it away stops their next AI call. |
 | Assistant (on the Assistants page) | connector client (`POST /v1/connector/clients`), client ID | An assistant such as claude.ai or ChatGPT that the owner registered, so it can reach POII through the connector as a remote MCP server once a person allows it. Its client ID goes into the assistant's connector settings. Disabling it revokes every connection it has. |

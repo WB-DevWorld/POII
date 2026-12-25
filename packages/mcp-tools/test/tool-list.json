@@ -4,10 +4,24 @@
     {
       "name": "poii_current_decisions",
       "title": "Current decisions",
-      "description": "Confirmed decisions that nothing has superseded, with approval, replaced chain, primary evidence and staleness. Decisions derived from never-send-to-AI sources appear as { record: { id, title, contentWithheld: true }, contentWithheld: true }.",
+      "description": "Confirmed decisions that nothing has superseded, with approval, replaced chain, primary evidence and staleness. Decisions derived from never-send-to-AI sources appear as { record: { id, title, contentWithheld: true }, contentWithheld: true }. Newest first, a page at a time (50 unless limit says otherwise): total says how many there are, and while more follow nextCursor is set and a note says so. Then call again with cursor: nextCursor until it is null before treating the list as complete. replacedMore: true on a decision means it replaced more records than replaced names; poii_record on the last one named goes on.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "limit": {
+            "description": "Maximum decisions in one answer (default 50)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "description": "nextCursor of the answer before, for the next page",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
         "readOnlyHint": true,

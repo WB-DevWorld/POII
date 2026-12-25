@@ -125,6 +125,7 @@ jobs:
       actions: read         # the previous production manifest
       pull-requests: read   # deploy-time check of a routine range
       packages: read        # verify the digests in GHCR
+      attestations: read    # the signed build provenance (image-provenance.sh)
     # Anything but exactly `routine` waits for the owner: `production-gated` has the owner as required reviewer.
     environment:
       name: ${{ needs.gate.outputs.promotion_class == 'routine' && 'production' || 'production-gated' }}
@@ -223,6 +224,19 @@ jobs:
             echo "web_image=$web"
           } >> "$GITHUB_OUTPUT"
           { echo "### Images (the digests staging deployed)"; echo; echo "- API: \`$api\`"; echo "- Web: \`$web\`"; echo; } >> "$GITHUB_STEP_SUMMARY"
+
+      # Report-only until the repository variable POII_REQUIRE_IMAGE_PROVENANCE is `true`
+      # (docs/runbooks/security-checks.md, section 7).
+      - name: Check the signed provenance and the parts list of both images
+        if: steps.fresh.outputs.proceed == 'true'
+        continue-on-error: ${{ vars.POII_REQUIRE_IMAGE_PROVENANCE != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          REQUIRE: ${{ vars.POII_REQUIRE_IMAGE_PROVENANCE }}
+          API_IMAGE: ${{ steps.images.outputs.api_image }}
+          WEB_IMAGE: ${{ steps.images.outputs.web_image }}
+        run: bash infra/scripts/image-provenance.sh "$API_IMAGE" "$WEB_IMAGE"
 
       - name: Point Dokploy at the new digests and deploy
         id: dokploy

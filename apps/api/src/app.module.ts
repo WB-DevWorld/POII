@@ -9,6 +9,7 @@ import { LocalOwnerIdentity } from './adapters/local-owner.identity.js';
 import { OffAiExecution } from './adapters/off.ai-execution.js';
 import { ContextInterceptor } from './common/context.interceptor.js';
 import { ApiExceptionFilter } from './common/exception.filter.js';
+import { useBodyLimits } from './common/body-limits.js';
 import { requestIdMiddleware } from './common/request-id.middleware.js';
 import { AI_EXECUTION_PORT, DB, IDENTITY_PORT, SETTINGS, STORAGE_PORT } from './common/tokens.js';
 import { BackupController } from './modules/backup/backup.controller.js';
@@ -111,6 +112,8 @@ import { ErrorReporter } from './error-tracking/reporter.js'; // ADR-0015 §8 er
 import { InvitationsController, PeopleController } from './modules/people/people.controller.js'; // ADR-0016 slice 1
 import { PeopleService } from './modules/people/people.service.js';
 import { AiAllowanceService } from './modules/people/ai-allowance.service.js'; // ADR-0022
+import { PasswordController, PasswordResetsController } from './modules/people/password-reset.controller.js'; // ADR-0009 Amendment 1
+import { PasswordResetService } from './modules/people/password-reset.service.js';
 import { SharedController, ShareLinksController } from './modules/sharing/share-links.controller.js'; // ADR-0016 slice 2
 import { ShareLinksService } from './modules/sharing/share-links.service.js';
 // ADR-0015 §13 connector: only while POII_CONNECTOR_ENABLED=true; otherwise none of its routes exists (404).
@@ -126,7 +129,10 @@ import { ChatsService } from './modules/chats/chats.service.js';
 
 export { DB, SETTINGS };
 
-/** Largest accepted JSON body: a 20 MB source plus envelope, or a restore document with base64 originals. */
+/**
+ * Largest accepted JSON body, on the routes that need it (common/body-limits.ts): a 20 MB source plus envelope, or a
+ * restore document with base64 originals. Every other route reads SMALL_BODY_LIMIT.
+ */
 export const JSON_BODY_LIMIT = '100mb';
 /** ADR-0017: the largest upload part (POII_UPLOAD_CHUNK_BYTES allows up to 32 MiB). */
 export const UPLOAD_PART_BODY_LIMIT = '33mb';
@@ -145,7 +151,7 @@ export function createPorts(settings: Settings, db: Db): Ports {
   };
 }
 
-export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl), ports: Ports = createPorts(settings, db)) {
+export function createApp(settings: Settings, db: Db = createDb(settings.databaseUrl, undefined, settings.dbLimits), ports: Ports = createPorts(settings, db)) {
   const connector = settings.connector !== null; // ADR-0015 §13
   const capture = settings.capture !== null; // ADR-0026
   @Module({
@@ -169,6 +175,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       PageTimingController, // ADR-0015 Targets: page speed from people's browsers, into /metrics only
       WebErrorsController, // ADR-0015 Targets: the web app's own errors and its browsers', into /metrics only
       PeopleController, InvitationsController, // ADR-0016 slice 1
+      PasswordController, PasswordResetsController, // ADR-0009 Amendment 1
       ShareLinksController, SharedController, // ADR-0016 slice 2
       ChatsController, // ADR-0020 Ask POII
       FrameController, HomeController, FilesPageController, ReaderController, LabelPageController, ProjectPageController, RecordPageController, PicturePageController, // the frame, Home, Files and folders, the Reader, a label's, a project's and a record's page and the picture in one call each
@@ -207,6 +214,7 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       BackupJobs, // ADR-0015 §8 backups at any size
       ApiMetrics, // ADR-0015 §8 monitoring
       PeopleService, // ADR-0016 slice 1
+      PasswordResetService, // ADR-0009 Amendment 1
       AiAllowanceService, // ADR-0022 the approver's own AI allowance
       ShareLinksService, // ADR-0016 slice 2
       ChatsService, // ADR-0020 Ask POII
@@ -227,13 +235,16 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
 /**
  * HTTP-level setup that must run before the app initializes (call before listen/init), on an app created with
  * `{ bodyParser: false }`. Order matters: Better Auth's handler (local-signin) is mounted at /v1/auth first so it
- * reads the raw request body itself; Nest's JSON and urlencoded parsers come after it.
+ * reads the raw request body itself; Nest's JSON and urlencoded parsers come after it. useBodyLimits comes before both
+ * and leaves Better Auth's paths alone.
  */
 export function configureHttpApp(app: INestApplication, ports: Ports): void {
   const http = app as NestExpressApplication;
   // ADR-0015 §8: counts and times every request for GET /metrics, so it goes first; only while POII_METRICS_TOKEN is set.
   const metrics = app.get(ApiMetrics);
   if (metrics.enabled) http.use(metrics.middleware());
+  // Every route but the few that carry a whole text, export, backup or file part reads a small body only.
+  useBodyLimits(http, ports.identity, signInAdapter(ports) ? AUTH_BASE_PATH : null);
   // #14 auth and tokens
   const signin = signInAdapter(ports);
   if (signin) http.use(AUTH_BASE_PATH, ...signin.httpHandlers());

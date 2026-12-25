@@ -78,11 +78,21 @@ export function replacedByIndex(current: CurrentDecision[]): Map<string, Current
   return index;
 }
 
+/**
+ * What a decision replaced before the newest one, in words. A long chain names only its nearest records
+ * (`replacedMore`), so their number is then the least there are.
+ */
+export function replacedBefore({ replaced, replacedMore }: Pick<CurrentDecision, 'replaced' | 'replacedMore'>): string | null {
+  if (replacedMore) return `at least ${replaced.length} earlier decisions`;
+  if (replaced.length < 2) return null;
+  return replaced.length === 2 ? 'one earlier decision' : `${replaced.length - 1} earlier decisions`;
+}
+
 export interface Replacement {
   /** The decision it replaced most recently (`replaced` is newest first). */
   earlier: CurrentDecision['replaced'][number];
-  /** How many more it replaced before that. */
-  more: number;
+  /** What else it replaced before that, in words: "one earlier decision"; null when nothing. */
+  before: string | null;
   later: CurrentDecision;
 }
 
@@ -95,5 +105,5 @@ export function replacementIn(change: ChangeView, current: Map<string, CurrentDe
   if (change.changeKind !== 'confirm') return null;
   const later = current.get(change.record.id);
   const earlier = later?.replaced[0];
-  return later && earlier ? { earlier, more: later.replaced.length - 1, later } : null;
+  return later && earlier ? { earlier, before: replacedBefore(later), later } : null;
 }

@@ -165,6 +165,14 @@ test('people journey: invite → join → the link is spent → remove → signe
     const row = page.getByTestId('member-list').locator('li[data-actor-id]').filter({ hasText: joiner.name });
     await expect(row.locator('[data-testid="member-role"][data-code="viewer"]')).toHaveText('Viewer');
     await expect(page.getByTestId('invitations')).toContainText('None.');
+    // Their role changes in place, and back; the owner's own has no such fold.
+    await expect(page.locator('li[data-actor-id]').filter({ has: page.locator('[data-testid="member-role"][data-code="owner"]') }).getByTestId('member-change-role')).toHaveCount(0);
+    await row.getByText('Change role…', { exact: true }).click();
+    await row.getByRole('button', { name: `Make ${joiner.name} an approver`, exact: true }).click();
+    await expect(row.locator('[data-testid="member-role"][data-code="approver"]')).toHaveText('Approver');
+    await expect(row.getByTestId('action-message')).toContainText('They are an approver now.');
+    await row.getByRole('button', { name: `Make ${joiner.name} a viewer`, exact: true }).click();
+    await expect(row.locator('[data-testid="member-role"][data-code="viewer"]')).toHaveText('Viewer');
     await row.getByText('Remove…', { exact: true }).click();
     await row.getByRole('button', { name: `Remove ${joiner.name}`, exact: true }).click();
     await expect(row.locator('[data-code="removed"]')).toBeVisible();

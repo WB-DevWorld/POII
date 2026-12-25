@@ -336,6 +336,7 @@ export const sourceArrival = pgTable('source_arrival', {
 }, table => [
   index('source_arrival_source_idx').on(table.sourceId, table.arrivedAt),
   index('source_arrival_content_idx').on(table.workspaceId, table.contentSha256),
+  index('source_arrival_revision_idx').on(table.revisionId),
 ]);
 
 /** A fact, requirement, decision or question. Attribution here; approval in `approval`. */
@@ -350,6 +351,8 @@ export const record = pgTable('record', {
   // Attribution: who said it, in what role, how it reached POII.
   statedByActorId: uuid('stated_by_actor_id').references(() => actor.id),
   statedRole: statedRole('stated_role').notNull().default('unknown'),
+  /** The name exactly as the source writes it (packages/contracts `StatedName`): text, never an identity POII checked. */
+  statedName: text('stated_name'),
   statementMode: statementMode('statement_mode').notNull(),
   // Three times. recorded_at is always known.
   recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
@@ -375,6 +378,7 @@ export const record = pgTable('record', {
   index('record_kind_state_idx').on(table.workspaceId, table.kind, table.reviewState),
   index('record_supersedes_idx').on(table.supersedesRecordId),
   index('record_search_idx').using('gin', table.searchVector),
+  check('record_stated_name', sql`${table.statedName} IS NULL OR char_length(${table.statedName}) BETWEEN 1 AND 200`),
 ]);
 
 export const recordVersion = pgTable('record_version', {
@@ -403,6 +407,7 @@ export const recordEvidence = pgTable('record_evidence', {
 }, table => [
   index('record_evidence_record_idx').on(table.recordId),
   index('record_evidence_source_idx').on(table.sourceId),
+  index('record_evidence_revision_idx').on(table.revisionId),
 ]);
 
 /** A person with authority confirming a record. The only way a record becomes confirmed. */
@@ -415,7 +420,10 @@ export const approval = pgTable('approval', {
   /** The exact record this approval replaces, if any. */
   antecedentRecordId: uuid('antecedent_record_id').references(() => record.id),
   note: text('note'),
-}, table => [index('approval_record_idx').on(table.recordId)]);
+}, table => [
+  index('approval_record_idx').on(table.recordId),
+  index('approval_antecedent_idx').on(table.antecedentRecordId),
+]);
 
 export const auditEvent = pgTable('audit_event', {
   id: uuid('id').primaryKey(),

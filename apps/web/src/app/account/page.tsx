@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
-import type { PersonSettings } from '@poii/contracts';
+import type { MyPasswordResponse, PersonSettings } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { OpeningScreenForm } from '@/components/OpeningScreenForm';
 import { PageNotice } from '@/components/PageNotice';
@@ -24,13 +24,16 @@ const DONE: Record<string, string> = {
 };
 
 export default async function AccountPage({ searchParams }: { searchParams: SearchParams }) {
-  const [params, store, status, settings] = await Promise.all([
+  const [params, store, status, settings, mine] = await Promise.all([
     searchParams,
     cookies(),
     accessLobbyStatus(),
     apiTry<PersonSettings>('/v1/me/settings'),
+    apiTry<MyPasswordResponse>('/v1/me/password'),
   ]);
   const signedIn = store.has(SESSION_COOKIE);
+  // ADR-0009 Amendment 1: only someone who has a POII password is told about it and offered to change it.
+  const hasPassword = mine.ok && mine.data.hasPassword;
   const code = first(params.accesslobby);
   const done = code ? DONE[code] : undefined;
   return (
@@ -69,9 +72,15 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
       ) : (
         <>
           <p className={`notice ${f.wide}`}>
-            You signed in {status?.sessionVia === 'accesslobby' ? 'with AccessLobby' : 'with your POII password'}. Your password always works,
-            whether or not AccessLobby is connected.
+            You signed in {status?.sessionVia === 'accesslobby' ? 'with AccessLobby' : 'with your POII password'}.
+            {hasPassword ? ' Your password always works, whether or not AccessLobby is connected.' : ''}
+            {hasPassword ? <> <a href="/account/password" data-testid="change-password-link">Change password</a></> : null}
           </p>
+          {hasPassword ? (
+            <p data-testid="second-step-link">
+              <a className="link" href="/account/second-step">Second step at sign-in</a>: also ask for a code from an app after your password.
+            </p>
+          ) : null}
           {status?.enabled ? (
             <div className="card stack" data-testid="accesslobby-card">
               <h2>AccessLobby</h2>

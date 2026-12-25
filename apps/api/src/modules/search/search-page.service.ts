@@ -83,7 +83,7 @@ export class SearchPageService {
       const s = byId.get(id);
       if (!s) return [];
       return [{
-        id: s.id, statedByDisplayName: s.statedByDisplayName, recordedAt: s.recordedAt, aiAllowed: s.aiAllowed,
+        id: s.id, statedByDisplayName: s.statedByDisplayName, statedName: s.statedName, recordedAt: s.recordedAt, aiAllowed: s.aiAllowed,
         supersededByReviewState: s.supersededByReviewState, primaryEvidence: primaryEvidence(evidence.get(id)),
       }];
     });

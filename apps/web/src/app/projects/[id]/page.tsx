@@ -50,6 +50,14 @@ const projectPage = cache(async (id: string, section: ProjectSection, offset: nu
   })}`);
 });
 
+/** Records lists every decision: the page's call gives the first ones, and the rest is read from where they end. */
+async function allDecisions(page: ProjectPageResponse): Promise<Result<CurrentDecision[]> | null> {
+  if (!page.decisions) return null;
+  if (!page.decisionsNextCursor) return { ok: true, data: page.decisions };
+  const rest = await apiTry<CurrentDecision[]>(`/v1/decisions/current${query({ projectId: page.project.id, cursor: page.decisionsNextCursor })}`);
+  return rest.ok ? { ok: true, data: [...page.decisions, ...rest.data] } : rest;
+}
+
 const pageArgs = async (params: Promise<{ id: string }>, searchParams: SearchParams) => {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   return { id, sp, section: sectionOf(first(sp.section)), offset: Math.max(0, Number(first(sp.offset) ?? 0) || 0) };
@@ -204,7 +212,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   }
 
   const part = <T,>(value: T | null): Result<T> | null => (value === null ? null : { ok: true, data: value });
-  const decisions = part<CurrentDecision[]>(page.data.decisions);
+  const decisions = section === 'records' ? await allDecisions(page.data) : part<CurrentDecision[]>(page.data.decisions);
   const questions = part<RecordSummary[]>(page.data.questions);
   const sources: Result<BrowseResponse> = { ok: true, data: page.data.browse };
   const folders = part<FolderView[]>(page.data.folders);

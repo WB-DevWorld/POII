@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Req, Res } from '@nestjs/common';
 import {
-  AcceptInvitationRequest, AiAllowanceSetRequest, CreateInvitationRequest, type AcceptInvitationResponse, type AiAllowanceView,
-  type CreatedInvitationResponse, type InvitationCheck, type PeopleResponse,
+  AcceptInvitationRequest, AiAllowanceSetRequest, ChangeMemberRoleRequest, CreateInvitationRequest, type AcceptInvitationResponse,
+  type AiAllowanceView, type CreatedInvitationResponse, type InvitationCheck, type MemberView, type PeopleResponse,
 } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
@@ -41,6 +41,13 @@ export class PeopleController {
   async revoke(@Ctx() ctx: RequestContext, @Param('id') id: string): Promise<void> {
     requireCapability(ctx.actor, 'manage_people');
     await this.people.revoke(ctx, parseId(id));
+  }
+
+  /** Changes an approver to a viewer or back; never the owner's role. Answers with the person's row of the list. */
+  @Patch(':actorId')
+  changeRole(@Ctx() ctx: RequestContext, @Param('actorId') actorId: string, @Body() body: unknown): Promise<MemberView> {
+    requireCapability(ctx.actor, 'manage_people');
+    return this.people.changeRole(ctx, parseId(actorId), parse(ChangeMemberRoleRequest, body));
   }
 
   @Delete(':actorId')

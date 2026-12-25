@@ -27,6 +27,7 @@ import { countsNow, withCurrentFacts, withQuotes } from '../views/views.service.
 import {
   appendVersion, changeRecord, findRecord, loadDetail, recomputeRecordAiAllowed, toSummaries,
 } from './records.repository.js';
+import { checkReplacement, lockReplacements } from './replacements.js';
 
 type CreateRecord = z.output<typeof CreateRecordRequest>;
 type UpdateRecord = z.output<typeof UpdateRecordRequest>;
@@ -67,6 +68,7 @@ export class RecordsService {
       const fromChat = input.fromChatId ? await ownChatProposal(tx, ctx, input.fromChatId, input) : null;
       const attribution = await this.resolveAttribution(tx, ctx, fromChat?.attribution ?? {
         statedByActorId: input.statedByActorId ?? null, statedRole: input.statedRole, statementMode: input.statementMode,
+        statedName: input.statedName ?? null,
       }, true);
       const times = mergeTimes(DEFAULT_TIMES, input, true);
       // A replacement may keep the sources its predecessor's competing values name (the supersede form starts from them).
@@ -98,11 +100,14 @@ export class RecordsService {
     return loadDetail(this.db.orm, ctx.workspace.id, id);
   }
 
-  /** Attribution is not approval: validates who said it, in what role, and how it reached POII. */
+  /**
+   * Attribution is not approval: validates who said it, in what role, and how it reached POII. `statedName` is the name
+   * as the source writes it: kept as text beside the rest, it never chooses an actor or a role, and nothing here fills it.
+   */
   private async resolveAttribution(
     exec: Exec,
     ctx: RequestContext,
-    wanted: { statedByActorId: string | null; statedRole: StatedRole; statementMode: StatementMode },
+    wanted: { statedByActorId: string | null; statedRole: StatedRole; statementMode: StatementMode; statedName: string | null },
     statementModeChanged: boolean,
   ) {
     // ADR-0015 §13: an assistant acting through the connector states only its own candidates: stated by itself, in role
@@ -110,6 +115,9 @@ export class RecordsService {
     const assistantActing = ctx.actor.kind === 'ai_assistant';
     if (assistantActing && (wanted.statedByActorId !== ctx.actor.id || wanted.statedRole !== 'assistant')) {
       throw badRequest('attribution_mismatch', 'An assistant acting through the connector can only state its own candidates, in role assistant');
+    }
+    if (assistantActing && wanted.statedName !== null) {
+      throw badRequest('attribution_mismatch', 'An assistant acting through the connector states its own candidates; they carry no name written in the source');
     }
     // AI output only: the AI-execution path (the system actor) and an assistant acting through the connector.
     if (wanted.statementMode === 'ai_extracted' && statementModeChanged && ctx.actor.kind !== 'system' && !assistantActing) {
@@ -138,7 +146,7 @@ export class RecordsService {
         throw badRequest('attribution_mismatch', 'An ai_assistant actor can only be stated in role assistant');
       }
     }
-    return { statedByActorId, statedRole: wanted.statedRole, statementMode: wanted.statementMode };
+    return { statedByActorId, statedRole: wanted.statedRole, statementMode: wanted.statementMode, statedName: wanted.statedName };
   }
 
   /**
@@ -292,7 +300,7 @@ export class RecordsService {
       const changed = <K extends keyof RecordRow>(key: K, value: RecordRow[K] | undefined) => value !== undefined && value !== row[key];
       const contentChanged = changed('title', input.title) || changed('body', input.body) || changed('kind', input.kind)
         || changed('statedByActorId', input.statedByActorId) || changed('statedRole', input.statedRole)
-        || changed('statementMode', input.statementMode);
+        || changed('statementMode', input.statementMode) || changed('statedName', input.statedName);
       if (row.reviewState === 'confirmed') {
         requireCapability(ctx.actor, 'confirm');
         if (contentChanged) {
@@ -304,13 +312,16 @@ export class RecordsService {
       if (changed('body', input.body)) patch.body = input.body!;
       if (changed('kind', input.kind)) patch.kind = input.kind!;
       if (changed('statedByActorId', input.statedByActorId) || changed('statedRole', input.statedRole) || changed('statementMode', input.statementMode)) {
-        const attribution = await this.resolveAttribution(tx, ctx, {
+        const { statedName: _kept, ...attribution } = await this.resolveAttribution(tx, ctx, {
           statedByActorId: input.statedByActorId !== undefined ? input.statedByActorId : row.statedByActorId,
           statedRole: input.statedRole ?? row.statedRole,
           statementMode: input.statementMode ?? row.statementMode,
+          statedName: row.statedName,
         }, changed('statementMode', input.statementMode));
         Object.assign(patch, attribution);
       }
+      // The written name stands apart: it changes no actor, role or mode, and they do not change it.
+      if (changed('statedName', input.statedName)) patch.statedName = input.statedName!;
       const statusOnly = !Object.keys(patch).length;
       if (changed('lifecycleStatus', input.lifecycleStatus)) patch.lifecycleStatus = input.lifecycleStatus!;
       const before = timesOf(row);
@@ -358,28 +369,51 @@ export class RecordsService {
   /**
    * The only way a record becomes confirmed: an approval by a person with authority, naming the antecedent. The
    * approval names who confirmed and carries the authority of their role: `owner`, or `delegated` for an approver.
+   * A record is replaced by at most one confirmed record, and replacements never form a loop (replacements.ts): `409
+   * already_replaced` names the record to replace instead, which `antecedentRecordId` then takes; `409 replacement_loop`.
+   * The kinds may differ (a decision answers a question), and the antecedent may itself still wait for review.
    */
   async confirm(ctx: RequestContext, id: string, input: Confirm): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'confirm');
     const authority = approvalAuthority(ctx.actor);
     if (ctx.actor.kind !== 'person' || !authority) throw new AppError(403, 'authority_required', 'Only a person with authority can confirm');
     await this.db.orm.transaction(async tx => {
+      await lockReplacements(tx, ctx.workspace.id);
       const row = await findRecord(tx, ctx.workspace.id, id, true);
       if (row.reviewState === 'rejected') throw conflict('record_rejected', 'A rejected record cannot be confirmed');
       if (row.reviewState === 'confirmed') throw conflict('already_confirmed', 'The record is already confirmed');
-      const antecedentRecordId = input.antecedentRecordId ?? row.supersedesRecordId ?? null;
+      // Lower case, as PostgreSQL gives ids, so they can be compared here.
+      const antecedentRecordId = input.antecedentRecordId?.toLowerCase() ?? row.supersedesRecordId ?? null;
+      let supersedesRecordId = row.supersedesRecordId;
       if (antecedentRecordId) {
-        if (antecedentRecordId === id) throw badRequest('invalid_antecedent', 'A record cannot replace itself');
-        await findRecord(tx, ctx.workspace.id, antecedentRecordId);
+        if (antecedentRecordId === row.id) throw badRequest('invalid_antecedent', 'A record cannot replace itself');
+        const antecedent = await this.findReplaced(tx, ctx, antecedentRecordId);
+        if (antecedent.reviewState === 'rejected') throw conflict('cannot_supersede_rejected', 'A rejected record cannot be superseded');
+        const writtenFor = !row.supersedesRecordId || row.supersedesRecordId === antecedentRecordId
+          ? null : await this.findReplaced(tx, ctx, row.supersedesRecordId);
+        supersedesRecordId = await checkReplacement(tx, row, antecedentRecordId, writtenFor);
       }
+      const moved = supersedesRecordId !== row.supersedesRecordId;
       const approvalId = newId();
       await tx.insert(approval).values({
         id: approvalId, recordId: id, approvedByActorId: ctx.actor.id, authority, antecedentRecordId, note: input.note ?? null,
       });
-      await changeRecord(tx, id, { reviewState: 'confirmed' }, 'confirm', ctx.actor.id, input.note ?? null);
-      await audit(tx, ctx, 'record.confirmed', 'record', id, { approvalId, authority, antecedentRecordId });
+      await changeRecord(tx, id, { reviewState: 'confirmed', ...(moved ? { supersedesRecordId } : {}) }, 'confirm', ctx.actor.id, input.note ?? null);
+      await audit(tx, ctx, 'record.confirmed', 'record', id, {
+        approvalId, authority, antecedentRecordId, ...(moved ? { writtenToReplaceRecordId: row.supersedesRecordId } : {}),
+      });
     });
     return loadDetail(this.db.orm, ctx.workspace.id, id);
+  }
+
+  /**
+   * A record that a confirmation replaces, held against deletion and rejection until it is done. The weak lock an
+   * approval's foreign key takes anyway: it never waits for an update of the record's flags, so it adds no deadlock.
+   */
+  private async findReplaced(tx: Exec, ctx: RequestContext, id: string): Promise<RecordRow> {
+    const row = (await tx.select().from(record).where(and(eq(record.id, id), eq(record.workspaceId, ctx.workspace.id))).for('key share'))[0];
+    if (!row) throw notFound('Record');
+    return row;
   }
 
   async reject(ctx: RequestContext, id: string, input: Reject): Promise<RecordDetail> {
@@ -419,6 +453,7 @@ export class RecordsService {
   async remove(ctx: RequestContext, id: string): Promise<void> {
     requireCapability(ctx.actor, 'delete');
     await this.db.orm.transaction(async tx => {
+      await lockReplacements(tx, ctx.workspace.id);
       const row = await findRecord(tx, ctx.workspace.id, id, true);
       const confirmedSuccessors = await tx.select({ id: record.id }).from(record)
         .where(and(eq(record.supersedesRecordId, id), eq(record.reviewState, 'confirmed')));

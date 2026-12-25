@@ -125,4 +125,7 @@ export const SHARED_HEADERS: HeaderPair[] = [
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
   { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
+  // Nothing of POII is for a search engine. The proxy replaces this on two pages: the public one where a setting says it
+  // may be indexed (lib/public-page.ts), and a shared one, which says more (lib/share-links.ts).
+  { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
 ];

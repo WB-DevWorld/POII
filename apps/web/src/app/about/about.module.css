@@ -1,0 +1,101 @@
+/* The public page (/about): POII's own type, cards and tags. Only the example and the numbered steps are drawn here. */
+.signin {
+  margin: var(--space-5) 0 0;
+}
+
+.example,
+.steps,
+.points {
+  margin: var(--space-4) 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* What was said, and under it what POII keeps of it. Side by side when there is room: the two moments compare. */
+.example {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-5) var(--space-4);
+}
+
+.moment {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.moment p,
+.moment h3 {
+  margin: 0;
+}
+
+.when,
+.source {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.said {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
+
+.record {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-4);
+  counter-reset: step;
+}
+
+.steps li {
+  position: relative;
+  padding-left: 3rem;
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.steps h3 {
+  margin: 0;
+  padding-top: 0.35rem;
+}
+
+.steps p {
+  margin: var(--space-1) 0 0;
+}
+
+.points {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--measure);
+}
+
+.points li {
+  padding-left: var(--space-4);
+  border-left: 2px solid var(--line);
+}

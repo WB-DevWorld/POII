@@ -188,6 +188,11 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   { name: 'Undoing a rule', path: s => `/rules?undo=${s.ruleId}#confirm-${s.ruleId}` },
   { name: 'Glossary', path: '/glossary' },
   { name: 'Account', path: '/account' },
+  // Under local-owner (as here) there is no password: the page that says so. With one: password.signin.spec.ts.
+  { name: 'Change password', path: '/account/password' },
+  // ADR-0009 Amendment 2. Under local-owner (as here) the page that says there is no sign-in to add a step to;
+  // second-step.signin.spec.ts checks every state of both pages with sign-in on, at sizes too.
+  { name: 'Second step', path: '/account/second-step' },
   { name: 'Settings', path: '/settings' },
   { name: 'People', path: '/settings/people' },
   // ADR-0015 §11: the limits and what was spent. Under local-owner (as here) the owner gets the "needs sign-in" note.
@@ -200,6 +205,9 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   // page that says so; connector-settings.signin.spec.ts checks it with the connector on, its lists filled, at sizes too.
   { name: 'Assistants', path: '/settings/connector' },
   { name: 'Sign in', path: '/signin', menu: false },
+  { name: 'Sign in, second step', path: '/signin/second-step', menu: false },
+  // What POII is, for someone who is not signed in (lib/public-page.ts; about.spec.ts checks the rest of it).
+  { name: 'What POII is', path: '/about', menu: false },
   // What the service worker shows when POII cannot be reached (ADR-0015 §10): kept on the device, so no menu.
   { name: 'The offline page', path: '/offline', menu: false },
   // The copies a device keeps for reading offline, as the service worker fetches them (offline.spec.ts): no menu either.
@@ -207,6 +215,9 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   { name: 'An offline copy of a record', path: s => `/offline/record/${s.decisionId}`, menu: false },
   // Under local-owner every invitation is refused (invitations need local-signin): the refusal page, without a menu.
   { name: 'An invitation link', path: `/invitations/poii_inv_${'S'.repeat(43)}`, menu: false },
+  // A reset link that does not work, and the page after one that did. The form itself: password.signin.spec.ts.
+  { name: 'A password reset link', path: `/reset-password/poii_rst_${'S'.repeat(43)}`, menu: false },
+  { name: 'Password set', path: '/reset-password/done', menu: false },
   // Shared links (ADR-0016 slice 2): the owner's list, and a guest's page for a link that does not exist (no menu).
   { name: 'Shared links', path: '/sharing' },
   { name: 'A shared page', path: `/s/poii_shr_${'S'.repeat(43)}`, menu: false },

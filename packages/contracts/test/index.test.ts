@@ -1,16 +1,28 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  FileBroughtIn, FilePartView, FileReadAgain, FilesReadAgain, ImportItemPreview, ImportItemView, Locator, MAX_READ_AGAIN_LISTED,
+  CreateRecordRequest, FileBroughtIn, FilePartView, FileReadAgain, FilesReadAgain, ImportItemPreview, ImportItemView, Locator, MAX_READ_AGAIN_LISTED,
   OrganisePendingQuery, OrganiseRunRequest, Place, READ_AGAIN_JOB, READ_ALL_AGAIN_JOB, ReadAgainOutcome, ReadingPart, RecordKind, SearchHit,
   SharedEvidence, SharedMark, SourceSpanView, StatementMode, filePartKinds, filePartStates, fileReadReasons, fileReadStates, placeKinds,
-  statedRoles,
+  STATED_NAME_MAX, StatedName, UpdateRecordRequest, statedRoles,
 } from '../src/index.js';
 
 test('vocabulary keeps attribution separate from approval', () => {
   assert.ok(statedRoles.includes('assistant'));
   assert.equal(RecordKind.safeParse('opinion').success, false);
   assert.equal(StatementMode.parse('pasted'), 'pasted');
+});
+
+test('a name as written in the source is optional text on one line, kept exactly as given', () => {
+  for (const name of ['Mira', ' Mira  (site) ', 'x'.repeat(STATED_NAME_MAX)]) assert.equal(StatedName.parse(name), name);
+  for (const name of ['', ' ', 'x'.repeat(STATED_NAME_MAX + 1), 'Mira\n', 'Mira\u2028Tobin']) assert.equal(StatedName.safeParse(name).success, false);
+  const id = '019277a0-0000-7000-8000-000000000000';
+  const create = { kind: 'fact', title: 'T', statementMode: 'quoted', evidence: [{ sourceId: id, startChar: 0, endChar: 1 }] };
+  const plain = CreateRecordRequest.parse(create);
+  assert.equal('statedName' in plain, false, 'left out stays left out');
+  const named = CreateRecordRequest.parse({ ...create, statedName: 'Mira' });
+  assert.deepEqual([named.statedName, named.statedRole, named.statedByActorId], ['Mira', 'unknown', undefined]);
+  assert.equal(UpdateRecordRequest.parse({ statedName: null }).statedName, null);
 });
 
 test('locators require a hashed excerpt', () => {

@@ -3,7 +3,7 @@
 // decision, every decision in force (over 250 KB on a busy workspace) to find three things in it. `GET
 // /v1/records/:id/page` reads them at once and sends only those three.
 import { Controller, Get, Headers, Inject, Param, Query } from '@nestjs/common';
-import { AI_CONTEXT_HEADER, RecordPageQuery, type CurrentDecision, type RecordDetail, type RecordPageResponse, type RecordSummary } from '@poii/contracts';
+import { AI_CONTEXT_HEADER, RECORD_PAGE_AROUND, RecordPageQuery, type RecordDetail, type RecordPageResponse, type RecordSummary } from '@poii/contracts';
 import { aiContextRequested, aiNotAllowed } from '../../ai/disclosure.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import { parseId } from '../../common/params.js';
@@ -11,7 +11,7 @@ import { Ctx, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
 import { KnownByService } from '../exports/known-by.service.js';
 import { IdentityService } from '../identity/identity.service.js';
-import { orProblem, replaceChoicesOf, replacedByOf } from '../sources/reader.controller.js';
+import { orProblem } from '../sources/reader.controller.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { ViewsService } from '../views/views.service.js';
 import { RecordsService } from './records.service.js';
@@ -38,24 +38,23 @@ export class RecordPageController {
     const record = await this.records.get(ctx, id, false) as RecordDetail;
     const storySource = record.evidence.find(e => e.available && e.sourceId)?.sourceId ?? null;
     const decision = record.kind === 'decision' && record.reviewState !== 'rejected';
-    const [actors, around, knownBy, current] = await Promise.all([
+    const namesNone = decision && !record.supersedesRecordId;
+    const [actors, around, knownBy, own, replacedBy, replaceChoices] = await Promise.all([
       this.identity.listActors(ctx),
       storySource ? this.sources.records(ctx, storySource, false) as Promise<RecordSummary[]> : null,
       record.reviewState === 'confirmed' ? orProblem(this.knownBy.knownBy(ctx, id)) : null,
-      decision ? this.views.currentDecisions(ctx, false) as Promise<CurrentDecision[]> : null,
+      decision ? this.views.currentDecisionsAmong(ctx, [id]) : null,
+      decision ? this.views.replacedBy(ctx, [id]) : null,
+      namesNone ? this.views.replaceChoices(ctx, id, q.replace ?? '') : null,
     ]);
-    const namesNone = decision && !record.supersedesRecordId;
     return {
       record,
       actors,
-      around,
+      around: around?.slice(0, RECORD_PAGE_AROUND) ?? null,
+      aroundTotal: around?.length ?? null,
       knownBy,
-      decisions: current
-        ? {
-          selected: current.find(d => d.record.id === id) ?? null,
-          replacedBy: replacedByOf(current).find(r => r.recordId === id) ?? null,
-          replaceChoices: namesNone ? replaceChoicesOf(current, id, q.replace ?? '') : null,
-        }
+      decisions: own && replacedBy
+        ? { selected: own.among[0] ?? null, replacedBy: replacedBy[0] ?? null, replaceChoices }
         : null,
     };
   }

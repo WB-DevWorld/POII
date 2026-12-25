@@ -306,7 +306,7 @@ test('share links are never stored or answered from a cache: a page there goes t
 });
 
 test("a share link's page registers no worker: its guest is not a member; every other page does", () => {
-  for (const path of ['/s/poii_shr_x', '/s', '/s/']) assert.equal(registersWorker(path), false, path);
+  for (const path of ['/s/poii_shr_x', '/s', '/s/', '/about']) assert.equal(registersWorker(path), false, path);
   for (const path of ['/', '/start', '/sharing', '/sharing/x', '/sources', '/search', '/settings/people', '/offline', '/signin']) {
     assert.equal(registersWorker(path), true, path);
   }

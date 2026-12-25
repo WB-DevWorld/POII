@@ -164,18 +164,27 @@ export class AiAllowanceService {
     await this.approver(this.db.orm, ctx, actorId, false, true);
     await this.db.orm.transaction(async tx => {
       await this.lockAll(tx);
-      const existing = (await tx.select().from(memberAiAllowance)
-        .where(and(eq(memberAiAllowance.workspaceId, ctx.workspace.id), eq(memberAiAllowance.actorId, actorId))))[0];
-      if (!existing?.allowed) return;
-      const before = await this.values(tx, ctx.workspace.id, actorId);
-      await tx.update(memberAiAllowance).set({ allowed: false, updatedAt: new Date(), updatedByActorId: ctx.actor.id })
-        .where(eq(memberAiAllowance.id, existing.id));
-      await audit(tx, ctx, 'member.ai_allowance_removed', 'actor', actorId, { previous: before });
+      await this.turnOff(tx, ctx, actorId);
     }, { isolationLevel: 'read committed' });
   }
 
+  /**
+   * Switches an allowance off and audits it, in the caller's transaction, which holds every provider's lock (`lockAll`).
+   * False when it was already off. `cause`: why, when it is not the owner's own "Take AI away" (a role change).
+   */
+  async turnOff(tx: Exec, ctx: RequestContext, actorId: string, cause?: string): Promise<boolean> {
+    const existing = (await tx.select().from(memberAiAllowance)
+      .where(and(eq(memberAiAllowance.workspaceId, ctx.workspace.id), eq(memberAiAllowance.actorId, actorId))))[0];
+    if (!existing?.allowed) return false;
+    const before = await this.values(tx, ctx.workspace.id, actorId);
+    await tx.update(memberAiAllowance).set({ allowed: false, updatedAt: new Date(), updatedByActorId: ctx.actor.id })
+      .where(eq(memberAiAllowance.id, existing.id));
+    await audit(tx, ctx, 'member.ai_allowance_removed', 'actor', actorId, { previous: before, ...(cause ? { cause } : {}) });
+    return true;
+  }
+
   /** Every provider's lock, always in the same order, so a change and the sends it affects never interleave. */
-  private async lockAll(tx: Exec): Promise<void> {
+  async lockAll(tx: Exec): Promise<void> {
     for (const provider of [...aiProviders].sort()) await lockProvider(tx, provider);
   }
 

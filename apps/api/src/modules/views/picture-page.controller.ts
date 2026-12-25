@@ -12,7 +12,7 @@ import { Ctx, type RequestContext } from '../../common/request-context.js';
 import { parse } from '../../common/util.js';
 import { OrganiseService } from '../organise/organise.service.js';
 import { RecordsService } from '../records/records.service.js';
-import { ViewsService } from './views.service.js';
+import { ViewsService, type DecisionsPage } from './views.service.js';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -37,37 +37,41 @@ export class PicturePageController {
     const options = { asOf: q.asOf ? new Date(q.asOf) : undefined, projectId: areaId ?? undefined };
     const sinceAt = q.since === 'visit' ? previousVisitAt ?? new Date(Date.now() - WEEK_MS).toISOString() : q.since;
     const narrowed = !!options.asOf || !!areaId;
-    const [decisions, questions, waiting, waitingCount, changes, now] = await Promise.all([
-      this.views.currentDecisions(ctx, false, options) as Promise<CurrentDecision[]>,
+    const [decisions, questions, waiting, waitingCount, changes] = await Promise.all([
+      this.views.currentDecisionsPage(ctx, false, { ...options, limit: q.decisionsLimit }) as Promise<DecisionsPage<CurrentDecision>>,
       this.views.openQuestions(ctx, false, options) as Promise<RecordSummary[]>,
       q.waitingShown ? this.records.list(ctx, parse(ListRecordsQuery, { reviewState: 'candidate', limit: q.waitingShown }), false) as Promise<RecordSummary[]> : [],
       this.records.count(ctx, { reviewState: 'candidate' }),
       this.views.changes(ctx, parse(ChangesQuery, { since: sinceAt, limit: q.changesLimit }), false),
-      // The whole picture as it is now, to name replacements (outside the area, or after the day shown).
-      narrowed ? this.views.currentDecisions(ctx, false) as Promise<CurrentDecision[]> : null,
     ]);
-    const shown = decisions.slice(0, q.decisionsLimit);
-    const current = now ?? decisions;
     // What the page names: the decision now in force that replaced one shown as it was on a day, and the decision a
-    // shown confirmation made current (lib/picture.ts replacedByIndex and replacementIn).
-    const wanted = new Set<string>();
-    const shownIds = new Set(shown.map(d => d.record.id));
-    if (options.asOf) {
-      const seen = new Set<string>();
-      for (const d of current) for (const r of d.replaced) if (!seen.has(r.id)) { seen.add(r.id); if (shownIds.has(r.id)) wanted.add(d.record.id); }
-    }
-    for (const c of changes) if (c.changeKind === 'confirm') wanted.add(c.record.id);
+    // shown confirmation made current when it replaced others (lib/picture.ts replacedByIndex and replacementIn).
+    const shownIds = new Set(decisions.items.map(d => d.record.id));
+    const since = options.asOf ? await this.views.replacedBy(ctx, [...shownIds], false) : [];
+    const wanted = new Set([...since.map(r => r.by.id), ...changes.filter(c => c.changeKind === 'confirm').map(c => c.record.id)]);
+    // Not repeated: today and for every area, a decision already among those shown is the same entry.
+    if (!narrowed) for (const id of shownIds) wanted.delete(id);
+    const { among } = await this.views.currentDecisionsAmong(ctx, wanted);
+    // A decision whose list of replaced ones is cut still names those shown on this page.
+    const shownById = new Map(decisions.items.map(d => [d.record.id, d]));
+    const involved = among.filter(d => d.replaced.length).map(d => {
+      const missing = d.replacedMore
+        ? since.filter(r => r.by.id === d.record.id && !d.replaced.some(x => x.id === r.recordId)).map(r => shownById.get(r.recordId)!)
+        : [];
+      return missing.length
+        ? { ...d, replaced: [...d.replaced, ...missing.map(m => ({ id: m.record.id, title: m.record.title, approvedAt: m.approval.approvedAt }))] }
+        : d;
+    });
     return {
       projects: projects.map(p => ({ id: p.id, name: p.name })),
       areaId,
       sinceAt,
-      decisions: { total: decisions.length, items: shown },
+      decisions: { total: decisions.total, items: decisions.items },
       // As the page shows them: a record's summary, without the passage and places the lists also carry.
       questions: { total: questions.length, items: questions.slice(0, q.questionsLimit).map(r => RecordSummary.parse(r)) },
       waiting: { total: waitingCount.total, items: waiting.map(r => RecordSummary.parse(r)) },
       changes,
-      // Not repeated: today and for every area, a decision already among those shown is the same entry.
-      involved: current.filter(d => wanted.has(d.record.id) && (narrowed || !shownIds.has(d.record.id))),
+      involved,
     };
   }
 }

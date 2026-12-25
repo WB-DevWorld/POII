@@ -7,7 +7,7 @@ import { apiTry, type Result } from '@/lib/api';
 import { formatDay, formatTime, weekdayDay } from '@/lib/format';
 import { codeTitle, labelOf, questionStateTerms, stalenessTerms } from '@/lib/labels';
 import { first, type SearchParams } from '@/lib/notices';
-import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered, replacedByIndex, replacementIn } from '@/lib/picture';
+import { dayOf, endOfDay, groupDecisions, onParam, pastDayOffered, replacedBefore, replacedByIndex, replacementIn } from '@/lib/picture';
 import { currentMe } from '@/lib/me';
 import { rowQuote } from '@/lib/rows';
 import { sharingHref } from '@/lib/share-links';
@@ -366,7 +366,8 @@ function Count({ n, words }: { n: number; words?: string }) {
  * day, what has replaced it since (the sketch's notes).
  */
 function DecisionItem({ d, replacedBy }: { d: CurrentDecision; replacedBy: CurrentDecision | null }) {
-  const [earlier, ...before] = d.replaced;
+  const earlier = d.replaced[0];
+  const before = replacedBefore(d);
   return (
     <RecordRow
       record={d.record}
@@ -385,7 +386,7 @@ function DecisionItem({ d, replacedBy }: { d: CurrentDecision; replacedBy: Curre
       {earlier ? (
         <span className={s.meta} data-testid="picture-replaced">
           Replaced “<a href={`/records/${earlier.id}`}>{earlier.title}</a>”{earlier.approvedAt ? ` (${formatDay(earlier.approvedAt)})` : ''}
-          {before.length ? ` and ${before.length === 1 ? 'one earlier decision' : `${before.length} earlier decisions`}` : ''}.
+          {before ? ` and ${before}` : ''}.
         </span>
       ) : null}
       {replacedBy ? (

@@ -16,6 +16,9 @@
 import type { ReadingBlock } from '../api.js';
 import { pageOf, type ReadingPage } from './pages.js';
 
+/** The longest name as written in the source that a record keeps (`StatedName`), in characters. Here so the browser needs no zod for it. */
+export const STATED_NAME_MAX = 200;
+
 export type Span = { start: number; end: number };
 
 /** Reads `start`/`end` from search params; null when absent or invalid for this content. */

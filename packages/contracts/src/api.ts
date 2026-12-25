@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import {
   ActorKind, AnchorResult, Authority, EvidenceRole, FileLeftOutKind, FilePartKind, FilePartState, FileReadReason, FileReadState,
-  LifecycleStatus, Locator, Place, RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
+  LifecycleStatus, Locator, Place, RecordKind, ReviewState, StatedName, StatedRole, StatementMode, TimeStatus,
 } from './vocabulary.js';
 
 export const Id = z.uuid();
@@ -521,6 +521,8 @@ export const CreateRecordRequest = RecordTimes.extend({
   lifecycleStatus: LifecycleStatus.default('unknown'),
   statedByActorId: Id.nullable().optional(),
   statedRole: StatedRole.default('unknown'),
+  /** The name as written in the source (`StatedName`). Optional; the server never fills it in. */
+  statedName: StatedName.nullable().optional(),
   statementMode: StatementMode,
   supersedesRecordId: Id.optional(),
   evidence: z.array(EvidenceInput).min(1),
@@ -541,6 +543,8 @@ export const UpdateRecordRequest = RecordTimes.extend({
   lifecycleStatus: LifecycleStatus.optional(),
   statedByActorId: Id.nullable().optional(),
   statedRole: StatedRole.optional(),
+  /** Null takes the written name away; left out, it stays. */
+  statedName: StatedName.nullable().optional(),
   statementMode: StatementMode.optional(),
   note: z.string().max(2000).optional(),
 });
@@ -598,6 +602,11 @@ export const RecordSummary = z.object({
   statedRole: StatedRole,
   statementMode: StatementMode,
   statedByDisplayName: z.string().nullable(),
+  /**
+   * The name as written in the source (`StatedName`), never an identity POII checked; null when none was given. The API
+   * always sends it; it is missing only from a copy stored before it existed.
+   */
+  statedName: z.string().nullable().optional(),
   recordedAt: IsoTime,
   effectiveAt: IsoTime.nullable(),
   effectiveAtStatus: TimeStatus,
@@ -636,6 +645,8 @@ export const RecordDetail = RecordSummary.extend({
   versions: z.array(RecordVersionView),
   /** The chain of confirmed successors, nearest first. Empty when the record is current or unconfirmed. */
   supersededBy: z.array(z.object({ id: Id, title: z.string(), reviewState: ReviewState })),
+  /** True when the chain is longer than `supersededBy`: it then holds the nearest ones and, last, the end of the chain. */
+  supersededByMore: z.boolean().optional(),
   supersedes: z.object({ id: Id, title: z.string(), reviewState: ReviewState }).nullable(),
 });
 export type RecordDetail = z.infer<typeof RecordDetail>;
@@ -688,6 +699,8 @@ export const CurrentDecision = z.object({
   approval: ApprovalView,
   /** Records this decision replaced, oldest last. */
   replaced: z.array(z.object({ id: Id, title: z.string(), approvedAt: IsoTime.nullable() })),
+  /** True when it replaced more records than `replaced` names (the nearest 20); each named record's own page goes on. */
+  replacedMore: z.boolean().optional(),
   primaryEvidence: EvidenceView.nullable(),
   staleness: z.object({
     lastObservedAt: IsoTime.nullable(),
@@ -708,7 +721,7 @@ export type CurrentDecision = z.infer<typeof CurrentDecision>;
  * (`primaryEvidence`, with the source's title, the lines and the anchor state; `available: false` when the source was
  * deleted) and whether it was seen in practice lately (`staleness`).
  */
-export const RecordCurrentFacts = CurrentDecision.pick({ approval: true, replaced: true, primaryEvidence: true, staleness: true });
+export const RecordCurrentFacts = CurrentDecision.pick({ approval: true, replaced: true, replacedMore: true, primaryEvidence: true, staleness: true });
 export type RecordCurrentFacts = z.infer<typeof RecordCurrentFacts>;
 /**
  * A row of `GET /v1/records`. `current` is there only when the list was asked for with `current=true`.
@@ -734,6 +747,25 @@ export type RecordListItem = z.infer<typeof RecordListItem>;
  */
 export const PictureQuery = z.object({ asOf: IsoTime.optional(), projectId: Id.optional() });
 export type PictureQuery = z.infer<typeof PictureQuery>;
+
+/** How many decisions a page of `GET /v1/decisions/current` holds when `limit` is left out, and at most. */
+export const DECISIONS_PAGE_DEFAULT = 50;
+export const DECISIONS_PAGE_MAX = 100;
+/**
+ * `GET /v1/decisions/current`: `PictureQuery`, a page at a time, newest first. The answer stays the list itself; its
+ * headers say how many there are in all (`X-POII-Total`) and, while more follow, the `cursor` of the next page
+ * (`X-POII-Next-Cursor`). A page may hold fewer than `limit` when its decisions are long: only the missing cursor says
+ * that a page is the last. A cursor goes with the same `asOf` and `projectId`; any other text is `400 validation_failed`.
+ */
+export const CurrentDecisionsQuery = PictureQuery.extend({
+  limit: z.coerce.number().int().min(1).max(DECISIONS_PAGE_MAX).default(DECISIONS_PAGE_DEFAULT),
+  cursor: z.string().min(1).max(200).optional(),
+});
+export type CurrentDecisionsQuery = z.infer<typeof CurrentDecisionsQuery>;
+/** Response header on a list given a page at a time: how many items there are in all. */
+export const TOTAL_HEADER = 'x-poii-total';
+/** Response header on such a list while more items follow: the `cursor` of the next page. */
+export const NEXT_CURSOR_HEADER = 'x-poii-next-cursor';
 
 // ----- reading view (ADR-0015 §3) ------------------------------------------------------------
 // A revision laid out for reading, with every quoted passage marked where it sits. The text is never changed:
@@ -2009,11 +2041,36 @@ export const SignInResponse = z.object({
 });
 export type SignInResponse = z.infer<typeof SignInResponse>;
 
-/** `POST /v1/auth/change-password`; POII always revokes the other sessions. */
+// ADR-0009 Amendment 2: a second step at password sign-in (Better Auth's two-factor plugin, POII's rules around it).
+
+/** The API's cookie between a right password and its code (`__Secure-` as for the session cookie). It is no session. */
+export const AUTH_SECOND_STEP_COOKIE = 'poii.two_factor';
+export const AUTH_SECOND_STEP_COOKIE_SECURE = '__Secure-poii.two_factor';
+
+/** `POST /v1/auth/sign-in/username` for a person with a second step: no session yet, a code is still needed. */
+export const SignInSecondStepResponse = z.object({ twoFactorRedirect: z.literal(true), twoFactorMethods: z.array(z.string()) });
+export type SignInSecondStepResponse = z.infer<typeof SignInSecondStepResponse>;
+
+/** `POST /v1/auth/two-factor/enable`: a new key, not in force until one right code (`verify-totp`). */
+export const SecondStepStartRequest = z.object({ password: z.string().min(1).max(128) });
+export type SecondStepStartRequest = z.infer<typeof SecondStepStartRequest>;
+/** The key (inside `totpURI`) and the recovery codes, in this response only. */
+export const SecondStepStartResponse = z.object({ method: z.literal('totp'), totpURI: z.string(), backupCodes: z.array(z.string()) });
+export type SecondStepStartResponse = z.infer<typeof SecondStepStartResponse>;
+
+/** `POST /v1/auth/two-factor/verify-totp` (six digits) and `/verify-backup-code` (a recovery code). */
+export const SecondStepCodeRequest = z.object({ code: z.string().min(1).max(64) });
+export type SecondStepCodeRequest = z.infer<typeof SecondStepCodeRequest>;
+
+/** `POST /v1/auth/two-factor/disable`: the password and a code from the app or a recovery code. */
+export const SecondStepOffRequest = z.object({ password: z.string().min(1).max(128), code: z.string().min(1).max(64) });
+export type SecondStepOffRequest = z.infer<typeof SecondStepOffRequest>;
+
+/** `POST /v1/auth/change-password`; the other sessions end unless `revokeOtherSessions` is false (ADR-0009 Amendment 1). */
 export const ChangePasswordRequest = z.object({
   currentPassword: z.string().min(1).max(128),
   newPassword: z.string().min(12).max(128),
-  revokeOtherSessions: z.literal(true),
+  revokeOtherSessions: z.boolean().default(true),
 });
 export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequest>;
 
@@ -2833,7 +2890,7 @@ export const SearchPageSource = z.object({
 export type SearchPageSource = z.infer<typeof SearchPageSource>;
 /** What a record row of the search page shows of the record, beyond the hit itself. */
 export const SearchPageRecord = RecordSummary.pick({
-  id: true, statedByDisplayName: true, recordedAt: true, aiAllowed: true, supersededByReviewState: true,
+  id: true, statedByDisplayName: true, statedName: true, recordedAt: true, aiAllowed: true, supersededByReviewState: true,
 }).extend({
   /** The passage it rests on: the first evidence marked primary, else the first; null when it quotes nothing. */
   primaryEvidence: EvidenceView.nullable(),
@@ -3737,6 +3794,10 @@ export const MemberView = z.object({
   removedAt: IsoTime.nullable(),
   /** ADR-0022: an approver's AI allowance (on or off); null for the owner, a viewer and anyone removed. */
   aiAllowance: AiAllowanceView.nullable(),
+  /** ADR-0009 Amendment 1: whether a password reset link can be made for this person here; absent from an older API. */
+  canResetPassword: z.boolean().optional(),
+  /** Whether `PATCH /v1/people/:actorId` can change this person's role: anyone still in but the owner; absent from an older API. */
+  canChangeRole: z.boolean().optional(),
 });
 export type MemberView = z.infer<typeof MemberView>;
 
@@ -3752,6 +3813,10 @@ export type InvitationView = z.infer<typeof InvitationView>;
 /** `GET /v1/people` (capability `manage_people`): every member, removed ones too, and the invitations still open. */
 export const PeopleResponse = z.object({ members: z.array(MemberView), invitations: z.array(InvitationView) });
 export type PeopleResponse = z.infer<typeof PeopleResponse>;
+
+/** `PATCH /v1/people/:actorId`: another role for someone still in, one an invitation can give; never `owner`. Answers `MemberView`. */
+export const ChangeMemberRoleRequest = z.strictObject({ role: InvitableRole });
+export type ChangeMemberRoleRequest = z.infer<typeof ChangeMemberRoleRequest>;
 
 export const CreateInvitationRequest = z.strictObject({ role: InvitableRole });
 export type CreateInvitationRequest = z.infer<typeof CreateInvitationRequest>;
@@ -3775,6 +3840,28 @@ export type AcceptInvitationRequest = z.infer<typeof AcceptInvitationRequest>;
 /** The new person, signed in: the session is in `Set-Cookie`, as after a password sign-in (`signedIn: false` when it could not be). */
 export const AcceptInvitationResponse = z.object({ actorId: Id, displayName: z.string(), role: InvitableRole, signedIn: z.boolean() });
 export type AcceptInvitationResponse = z.infer<typeof AcceptInvitationResponse>;
+
+// ADR-0009 Amendment 1: changing and resetting a password. docs/api.md, "Changing and resetting a password".
+
+/** `GET /v1/me/password`: whether the caller signs in with a POII password, so changing it can be offered. */
+export const MyPasswordResponse = z.object({ hasPassword: z.boolean() });
+export type MyPasswordResponse = z.infer<typeof MyPasswordResponse>;
+
+/** `POST /v1/people/:actorId/password-reset`: the password of the person who makes the link, entered again. */
+export const CreatePasswordResetRequest = z.strictObject({ currentPassword: z.string().min(1).max(128) });
+export type CreatePasswordResetRequest = z.infer<typeof CreatePasswordResetRequest>;
+
+/** The answer: the only response that ever holds the link's secret, inside `path`. */
+export const CreatedPasswordResetResponse = z.object({ actorId: Id, path: z.string(), expiresAt: IsoTime });
+export type CreatedPasswordResetResponse = z.infer<typeof CreatedPasswordResetResponse>;
+
+/** `GET /v1/password-resets/:secret`: until when a link works. Nothing about whose account it is for. */
+export const PasswordResetCheck = z.object({ expiresAt: IsoTime });
+export type PasswordResetCheck = z.infer<typeof PasswordResetCheck>;
+
+/** `POST /v1/password-resets/:secret`: the new password, by the same rule as every password. */
+export const UsePasswordResetRequest = z.strictObject({ newPassword: z.string().min(12).max(128) });
+export type UsePasswordResetRequest = z.infer<typeof UsePasswordResetRequest>;
 
 // ADR-0016 slice 2: read-only share links -----------------------------------------------------------
 // The owner shares one item by a link: a conversation with its marks, a record's story, the current picture, or a
@@ -5581,8 +5668,8 @@ export type PartProblem = z.infer<typeof PartProblem>;
  * its own read answers it: `filing` (`GET /v1/sources/:id/filing`), `nearby` (`GET /v1/browse` of the place the source
  * is read in, its home project's folder or project; null when filed nowhere), `assignments` (`GET /v1/assignments?
  * sourceId=`), `suggestions` (`GET /v1/suggestions?sourceId=`, at most 100) with `actors`, the names they and the
- * versions in Details give. Of the current decisions only what the Reader shows: how many and the first few, what each
- * replaced (`replacedBy`), the open mark's record's own (`selected`) and the decisions it may replace (`replaceChoices`).
+ * versions in Details give. Of the current decisions only what the Reader shows: how many and the first few, which
+ * records quoting this source one of them replaced (`replacedBy`), the open mark's record's own (`selected`) and the decisions it may replace (`replaceChoices`).
  * Of the open questions and the week's changes, how many and the first few. Optional parts are null unless asked for.
  * A person's page: an AI context gets `409 ai_not_allowed`.
  */
@@ -5712,7 +5799,9 @@ export type ProjectActivityDay = z.infer<typeof ProjectActivityDay>;
 /**
  * `GET /v1/projects/:id/page`: what a project's page shows in its section, read at once. `project` as in
  * `GET /v1/projects?archived=true` (404 when it is not there). Overview: the first PROJECT_OVERVIEW_ROWS current
- * decisions and open questions of the project and how many suggestions wait there; Records: all of them. Every section:
+ * decisions and open questions of the project and how many suggestions wait there; Records: the first page of the
+ * decisions and the open questions. `decisionsTotal`: how many decisions there are; `decisionsNextCursor`: while more
+ * follow, the `cursor` that goes on with `GET /v1/decisions/current?projectId=`. Every section:
  * the project's sources (`GET /v1/browse?projectId=&scope=all`). Files and folders: its folders. Connections: the import
  * batches (null for someone who may not bring things in), the connected assistants (actors that came through the
  * connector) and the links of the first `linksRead` sources (`GET /v1/links?sourceIds=`). Timeline: its page of entries.
@@ -5723,6 +5812,8 @@ export type ProjectActivityDay = z.infer<typeof ProjectActivityDay>;
 export const ProjectPageResponse = z.object({
   project: ProjectView,
   decisions: z.array(CurrentDecision).nullable(),
+  decisionsTotal: z.number().int().nonnegative().nullable(),
+  decisionsNextCursor: z.string().nullable(),
   questions: z.array(RecordSummary).nullable(),
   browse: BrowseResponse,
   folders: z.array(FolderView).nullable(),
@@ -5740,6 +5831,8 @@ export type ProjectPageResponse = z.infer<typeof ProjectPageResponse>;
 
 // ----- A record's page in one call (owner's page budget, 21 Dec 2026) -------------------------------------------------
 
+/** Most records around it a record's page names (`GET /v1/sources/:id/records` gives them all). */
+export const RECORD_PAGE_AROUND = 50;
 /** `GET /v1/records/:id/page` query: words to find among the decisions it may replace (`?replace=` on the page). */
 export const RecordPageQuery = z.strictObject({ replace: z.string().trim().max(200).optional() });
 export type RecordPageQuery = z.infer<typeof RecordPageQuery>;
@@ -5755,6 +5848,8 @@ export const RecordPageResponse = z.object({
   record: RecordDetail,
   actors: z.array(ActorView),
   around: z.array(RecordSummary).nullable(),
+  /** How many records quote that source; `around` holds the newest RECORD_PAGE_AROUND of them. */
+  aroundTotal: z.number().int().nonnegative().nullable(),
   knownBy: z.union([RecordKnownBy, PartProblem]).nullable(),
   decisions: z.object({
     selected: CurrentDecision.nullable(),
@@ -5787,8 +5882,8 @@ const Counted = <T extends z.ZodTypeAny>(item: T) => z.object({ total: z.number(
  * name); `areaId`: the one shown, or null for all. The first of the decisions in force and the open questions (with how
  * many there are), the first records waiting for review (with the exact count), the changes since `sinceAt`, and
  * `involved`: the decisions in force now that the page names as replacements, those that replaced a decision shown as it
- * was on a day and those a shown confirmation made current, in the order of `GET /v1/decisions/current`; for today and
- * every area, without those already among `decisions` (the same entries).
+ * was on a day and those a shown confirmation made current in place of others, in the order of
+ * `GET /v1/decisions/current`; for today and every area, without those already among `decisions` (the same entries).
  */
 export const PicturePageResponse = z.object({
   projects: z.array(z.object({ id: Id, name: z.string() })),

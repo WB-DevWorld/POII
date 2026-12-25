@@ -94,6 +94,7 @@ Start with the [operations guide](docs/operations/OPERATIONS.md) and [security a
 | Set up the owner's accounts and the bot | [owner-setup](docs/runbooks/owner-setup.md), [bot-identity-switchover](docs/runbooks/bot-identity-switchover.md) | Yes |
 | Deploy to staging | [staging-deploy](docs/runbooks/staging-deploy.md) | Yes, on most merges since 2026-11-24 |
 | Deploy to production | [production-deploy](docs/runbooks/production-deploy.md) | **Never** |
+| Someone lost their second step | [second-step-lost](docs/runbooks/second-step-lost.md) | In tests only |
 | Roll back, or restore data | [rollback-and-restore](docs/runbooks/rollback-and-restore.md) | The restore steps, in drills. No recorded real use |
 | Back up, and practise restoring | [backup-and-restore-drill](docs/runbooks/backup-and-restore-drill.md) | Yes: in CI, at full size locally, and on staging |
 | Rebuild on a new server | [rebuild-on-new-server](docs/runbooks/rebuild-on-new-server.md) | **Never rehearsed** |

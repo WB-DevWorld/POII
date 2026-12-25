@@ -438,6 +438,9 @@ export interface SyntheticRevision {
   note: string | null;
 }
 
+/** Invented names a synthetic record may carry as written in its source. */
+const WRITTEN_NAMES = ['Mira', 'Tobin', 'Site office', 'Ilse P.'];
+
 export interface SyntheticRecord {
   id: string;
   kind: 'fact' | 'requirement' | 'decision' | 'question';
@@ -445,6 +448,8 @@ export interface SyntheticRecord {
   body: string;
   reviewState: 'candidate' | 'confirmed' | 'rejected';
   statedRole: 'assistant' | 'unknown';
+  /** The name as written in the source, on every third record whose role is unknown; null on the others. Invented. */
+  statedName: string | null;
   /** A span of the current revision's text that the record cites. */
   span: { startChar: number; endChar: number };
 }
@@ -592,7 +597,7 @@ export function syntheticSource(plan: SyntheticPlan, index: number, actors: Assi
   for (let i = 0; i < recordCount; i++) {
     const state = rand();
     const words = sentence({ ...v, plants: [{ word: own, chance: 0.2 }] }).replace(/[.?!]$/, '');
-    records.push({
+    const made: Omit<SyntheticRecord, 'statedName'> = {
       id: seededUuid(rand, 7, createdMs + 10 + i),
       kind: pick(rand, ['fact', 'requirement', 'decision', 'decision', 'question'] as const),
       title: words.slice(0, 200),
@@ -600,7 +605,10 @@ export function syntheticSource(plan: SyntheticPlan, index: number, actors: Assi
       reviewState: state < 0.55 ? 'candidate' : state < 0.95 ? 'confirmed' : 'rejected',
       statedRole: source.kind === 'import' && rand() < 0.6 ? 'assistant' : 'unknown',
       span: spanIn(rand, current, source.kind === 'import'),
-    });
+    };
+    // Chosen from the indexes, not from the generator, so every other choice and text of a seed stays as it was.
+    const n = index + i;
+    records.push({ ...made, statedName: made.statedRole === 'unknown' && n % 3 === 0 ? WRITTEN_NAMES[(n / 3) % WRITTEN_NAMES.length]! : null });
   }
   return { ...source, records };
 }

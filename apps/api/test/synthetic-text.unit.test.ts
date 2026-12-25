@@ -71,6 +71,13 @@ describe('synthetic text', () => {
     assert.ok(neverSend > 0 && neverSend < 15, `${neverSend} never-send`);
   });
 
+  test('some records whose role is unknown carry an invented name as written in the source; an assistant’s never does', () => {
+    const p = plan('names', 30, 400_000);
+    const records = Array.from({ length: 30 }, (_, i) => syntheticSource(p, i, actors).records).flat();
+    assert.ok(records.some(r => r.statedName) && records.some(r => r.statedRole === 'unknown' && r.statedName === null));
+    assert.ok(records.every(r => r.statedName === null || r.statedRole === 'unknown'));
+  });
+
   test('code names never occur by chance: invented words use no q, x, y or z', () => {
     for (let i = 0; i < 12_000; i += 7) assert.doesNotMatch(pseudoWord(i), /[qxyz]/);
     assert.match(ownCodeName(0), /^[a-z]+$/);

@@ -140,6 +140,7 @@ export function RecordStory({ record, related }: { record: RecordDetail; related
                 <a href={`/records/${r.id}`}>{r.title}</a>.
               </li>
             ))}
+            {record.supersededByMore ? <li className="hint">Between the last two, more records that are not listed here.</li> : null}
           </ul>
         </>
       ) : null}

@@ -23,6 +23,7 @@ import { addFileRevision, bringInUpload, readingHref, uploadBytes } from '@/lib/
 import { KEPT_KINDS, guessMediaType, readTextUpload, uploadRefusal, uploadRefusalCode } from '@/lib/upload';
 import { recordsListReturn } from '@/lib/notices';
 import { readingReturn } from '@/lib/reading';
+import { confirmRefused } from '@/lib/confirm-refused';
 import { retryKey } from '@/lib/retry-key';
 import { confirmSaved } from '@/lib/save-and-confirm';
 import { SESSION_COOKIE } from '@/lib/session';
@@ -620,7 +621,7 @@ export async function removeEvidenceAction(_state: ActionState, fd: FormData): P
  */
 async function othersInForce(record: RecordDetail): Promise<boolean> {
   if (record.kind !== 'decision' || record.supersedesRecordId || record.approvals.some(a => a.antecedentRecordId)) return false;
-  const current = await apiTry<CurrentDecision[]>('/v1/decisions/current');
+  const current = await apiTry<CurrentDecision[]>('/v1/decisions/current?limit=2'); // two are enough: one of them is another
   return current.ok && current.data.some(d => d.record.id !== record.id);
 }
 
@@ -639,7 +640,7 @@ export async function confirmRecordAction(_state: ActionState, fd: FormData): Pr
       body: { ...(note ? { note } : {}), ...(antecedent ? { antecedentRecordId: antecedent } : {}) },
     });
   } catch (error) {
-    return failure(error);
+    return error instanceof InputProblem ? failure(error) : fail(confirmRefused(error, id));
   }
   const notice = antecedent ? 'confirmed-replacing' : (await othersInForce(record)) ? 'confirmed-others' : 'confirmed';
   // From the records list, "Choose which" needs to know which record was confirmed (`record=`).
@@ -658,7 +659,7 @@ export async function confirmRecordAction(_state: ActionState, fd: FormData): Pr
 export async function replaceEarlierAction(_state: ActionState, fd: FormData): Promise<ActionState> {
   const id = trimmed(fd, 'recordId');
   const earlier = trimmed(fd, 'antecedentRecordId');
-  let replacement: RecordDetail;
+  let replacement: RecordDetail | undefined;
   try {
     if (!earlier) throw new InputProblem('Choose the earlier decision this one replaces.');
     if (!UUID.test(id) || !UUID.test(earlier) || id === earlier) throw new InputProblem('Reload the page and try again.');
@@ -701,7 +702,8 @@ export async function replaceEarlierAction(_state: ActionState, fd: FormData): P
       body: { antecedentRecordId: id, ...(note ? { note } : {}) },
     });
   } catch (error) {
-    return failure(error);
+    // Refused after the replacement was written: the way to it, because a second press would write another.
+    return replacement ? fail(confirmRefused(error, id, replacement.id)) : failure(error);
   }
   const readSource = trimmed(fd, 'readSource');
   const mark = replacement.evidence.find(e => e.sourceId === readSource)?.id ?? null;

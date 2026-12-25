@@ -7,7 +7,10 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ActionState } from '@/lib/action-state';
 import { apiRaw, ApiError, toProblem } from '@/lib/api';
-import { parseSessionSetCookie, safeNextPath, SESSION_COOKIE, sessionCookieOptions } from '@/lib/session';
+import {
+  parseSecondStepSetCookie, parseSessionSetCookie, safeNextPath, SECOND_STEP_COOKIE, SECOND_STEP_COOKIE_PATH, SECOND_STEP_PATH, SESSION_COOKIE,
+  sessionCookieOptions,
+} from '@/lib/session';
 import { accessLobbyMessage } from './accesslobby/flow';
 import { startFlow } from './accesslobby/start';
 import { clientAddressHeaders } from './client-address';
@@ -29,6 +32,9 @@ async function failure(response: Response): Promise<ActionState> {
   const problem = toProblem(new ApiError(response.status, { error: typeof code === 'string' ? code.toLowerCase() : `http_${response.status}`, ...(body as object) }));
   // A failed sign-in is not "signed out", it is a wrong login or password (422: a malformed username). One message for
   // both, so it never says whether the login exists.
+  if (response.status === 401 && problem.code === 'password_just_changed') {
+    return { ok: false, problem: { ...problem, message: 'The password was just changed. Sign in with the new one.' } };
+  }
   if (response.status === 401 || response.status === 422) {
     return { ok: false, problem: { ...problem, message: 'That login and password do not match. Check both, and Caps Lock, then try again.' } };
   }
@@ -59,6 +65,13 @@ export async function signInAction(_state: ActionState, fd: FormData): Promise<A
     return { ok: false, problem: toProblem(error) };
   }
   if (!response.ok) return failure(response);
+  // ADR-0009 Amendment 2: a person with a second step gets no session yet, only the cookie their code goes with.
+  const waiting = parseSecondStepSetCookie(response.headers.getSetCookie());
+  if (waiting) {
+    const next = safeNextPath(text(fd, 'next'));
+    (await cookies()).set(SECOND_STEP_COOKIE, waiting.value, { ...sessionCookieOptions(waiting, process.env.WEB_BASE_URL), path: SECOND_STEP_COOKIE_PATH });
+    redirect(next === '/' ? SECOND_STEP_PATH : `${SECOND_STEP_PATH}?next=${encodeURIComponent(next)}`);
+  }
   const issued = parseSessionSetCookie(response.headers.getSetCookie());
   if (!issued) return { ok: false, problem: { code: 'no_session', message: 'The API did not issue a session.' } };
   (await cookies()).set(SESSION_COOKIE, issued.value, sessionCookieOptions(issued, process.env.WEB_BASE_URL));
