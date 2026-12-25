@@ -1,4 +1,10 @@
 /* One AI approval: "Technical details" closes the page, after the uses, with room above it. */
-.details {
-  margin-top: var(--space-5);
+.details.details {
+  margin-top: var(--space-4);
+  padding-block: var(--space-2);
+}
+
+/* What it was used for: its card stands apart from the approval's. */
+.uses {
+  margin-top: var(--space-4);
 }

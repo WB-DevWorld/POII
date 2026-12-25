@@ -5,12 +5,14 @@
 // cookie is httpOnly and the layout that reads it is what failed, so this one page follows the device's setting.
 import { useEffect } from 'react';
 import { errorPageShown } from '@/lib/error-page-signal';
+import { BrandMark } from '@/components/Icon';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { pageErrorText } from '@/lib/update-error';
 import './globals.css';
 // POII's own fonts, as the root layout imports them: this page replaces that layout, so without them it showed in the
 // system fonts (ADR-0023 §3).
 import './fonts';
+import s from './problem.module.css';
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   const text = pageErrorText(error);
@@ -19,8 +21,12 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
   return (
     <html lang="en">
       <body>
+        {/* The header with POII's mark went with the layout: the mark alone, as decoration, says whose page this is. */}
+        <div className={s.mark}>
+          <BrandMark />
+        </div>
         <main className="page" id="main">
-          <section className="card empty" role="alert" data-testid="page-error">
+          <section className={`card empty ${s.calm}`} role="alert" data-testid="page-error">
             <h1>{text.title}</h1>
             <p>{text.body}</p>
             <div className="row actions">

@@ -80,7 +80,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
     <section className={s.page}>
       <header className={s.head}>
         <h1>Rules</h1>
-        <p className={s.lede} data-testid="page-purpose">
+        <p className="lede" data-testid="page-purpose">
           A rule files sources and labels them for you: at once for every source it matches, and then for every new one.
         </p>
         {canConfirm ? (

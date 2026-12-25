@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import p from '../problem.module.css';
 import { OfflineList } from './OfflineList';
 
 // What the service worker (public/sw.js) shows when a page cannot be fetched (ADR-0015 §10). It keeps one copy of
@@ -19,7 +20,7 @@ export const metadata: Metadata = { title: 'POII cannot be reached', referrer: '
 export default function OfflinePage() {
   return (
     <>
-      <section className="card" data-testid="offline">
+      <section className={`card empty ${p.calm}`} data-testid="offline">
         <h1>POII cannot be reached right now.</h1>
         <p>This device may be offline, or POII may not be answering. Nothing was lost: what you saved is kept in POII.</p>
         <p>When the connection is back, try again.</p>
