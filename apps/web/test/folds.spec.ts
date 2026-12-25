@@ -106,9 +106,16 @@ test('All files and folders shows archived sources apart, marked in words, and o
   await expect(row(active.id)).toBeVisible();
 
   await expect(page.getByTestId('add-source')).toHaveAttribute('href', '/sources/new');
-  // "Bring in" is the main action, and leads to Home's three ways to bring something in; "Add a source" is quiet (A2).
-  await expect(page.getByTestId('files-bring-in')).toHaveAttribute('href', '/home#way-bring');
+  // "Bring in" is the main action, and leads to the one page of ways to bring something in; "Add a source" is quiet (A2).
+  await expect(page.getByTestId('files-bring-in')).toHaveAttribute('href', '/bring-in');
   await expect(page.getByTestId('add-source')).toHaveClass(/\bsecondary\b/);
+  // That page leads to every way there is, each at the address it always had.
+  await page.getByTestId('files-bring-in').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Bring in' })).toBeVisible();
+  expect(await page.getByTestId('bring-in-ways').getByRole('link').evaluateAll(links => links.map(a => a.getAttribute('href')))).toEqual([
+    '/sources/new', '/imports', '/imports/library/new',
+  ]);
+  await expect(page.getByRole('link', { name: 'Open the import library' })).toHaveAttribute('href', '/imports/library');
 });
 
 test('choosing the source of one more passage for a record, from All files and folders', async ({ page, request }) => {

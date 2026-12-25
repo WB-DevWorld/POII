@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: 'Import conversations' };
 export default function ImportsPage() {
   return (
     <section>
-      <Crumbs trail={[{ href: '/home#way-bring', label: 'Bring in' }]} />
+      <Crumbs trail={[{ href: '/bring-in', label: 'Bring in' }]} />
       <PageHead title="Import conversations">
         Choose a few conversations from a ChatGPT or Claude data export and bring them into POII, each kept unchanged as a source you
         can read and mark.

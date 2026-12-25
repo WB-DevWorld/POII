@@ -168,6 +168,8 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   // The search page before a search, and after one that finds nothing: each says what to do next (ADR-0023 §6).
   { name: 'Search, nothing typed', path: '/search' },
   { name: 'Search, nothing found', path: s => `/search?q=nothingholds${s.runId}` },
+  // The front door for bringing things in: it leads to the three ways below, which keep their addresses.
+  { name: 'Bring in', path: '/bring-in' },
   { name: 'Import', path: '/imports' },
   { name: 'Import library', path: '/imports/library' },
   { name: 'Bring in an export or files', path: '/imports/library/new' },

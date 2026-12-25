@@ -247,7 +247,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
 
   return (
     <section className={s.files}>
-      {/* The main action is bringing something in (Home's three ways); "Add a source" is the quiet one beside it. While a
+      {/* The main action is bringing something in (/bring-in: the three ways); "Add a source" is the quiet one beside it. While a
           file is being chosen for a record, neither: the person is choosing among what is already here. */}
       <PageHead
         title="Files and folders"
@@ -255,7 +255,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
           picking ? null : (
             <>
               <a className="button secondary" href="/sources/new" data-testid="add-source">Add a source</a>
-              <a className="button" href="/home#way-bring" data-testid="files-bring-in">
+              <a className="button" href="/bring-in" data-testid="files-bring-in">
                 <Icon name="import" />
                 Bring in
               </a>
@@ -653,7 +653,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                     <a href="/files">Files and folders</a> to read it and mark what matters.
                   </>
                 ) : atRoot ? (
-                  'Nothing in POII yet. Bring in a conversation or document from Home.'
+                  'Nothing in POII yet. Bring in a conversation or document to start.'
                 ) : archivedHere ? (
                   'Nothing is filed here, and nothing new can be filed in an archived project.'
                 ) : (
@@ -672,7 +672,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                   Show active files
                 </a>
               ) : atRoot && !picking ? (
-                <a className="button secondary" href="/home#way-bring" data-testid="files-empty-bring-in">
+                <a className="button secondary" href="/bring-in" data-testid="files-empty-bring-in">
                   <Icon name="import" />
                   Bring in
                 </a>
