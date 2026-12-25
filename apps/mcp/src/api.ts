@@ -2,7 +2,7 @@
 // carries the owner token and X-POII-AI-Context: 1, so the API applies the never-send-to-AI rule (docs/api.md): reads
 // withhold never-send material, and a candidate may not cite it. No retries: an error goes back to the caller with the
 // API's own code, and no other credential is ever tried.
-import { AI_CONTEXT_HEADER, WITHHELD_HEADER } from '@poii/contracts';
+import { AI_CONTEXT_HEADER, NEXT_CURSOR_HEADER, TOTAL_HEADER, WITHHELD_HEADER } from '@poii/contracts';
 import type { ApiGet, ApiPost, ApiResult, PoiiApi } from '@poii/mcp-tools';
 
 export interface ApiConfig {
@@ -77,8 +77,10 @@ export function createApiClient(config: ApiConfig, fetchImpl: typeof fetch = fet
       };
     }
     const withheld = response.headers.get(WITHHELD_HEADER);
+    const total = response.headers.get(TOTAL_HEADER);
     return {
       ok: true, status: response.status, body: parsed, withheld: withheld === null ? null : Number(withheld),
+      ...(total !== null ? { total: Number(total), nextCursor: response.headers.get(NEXT_CURSOR_HEADER) } : {}),
       ...(response.headers.get('idempotent-replay') === 'true' ? { replayed: true } : {}),
     };
   }

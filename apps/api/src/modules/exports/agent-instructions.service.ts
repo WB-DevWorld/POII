@@ -19,7 +19,7 @@ import { exportRun, source } from '../../db/schema/index.js';
 import { AGENT_INSTRUCTION_KINDS, buildAgentInstructions, type AgentRecordInput } from '../../domain/agent-instructions-export.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { loadApprovals, loadEvidence, toSummaries } from '../records/records.repository.js';
-import { currentRecordRows } from '../views/views.service.js';
+import { currentRecordBatches } from '../views/views.service.js';
 
 const fileKey = (exportRunId: string, name: AgentInstructionFileName) => `exports/${exportRunId}/${name}`;
 const documentKey = (exportRunId: string) => `exports/${exportRunId}.json`;
@@ -34,19 +34,20 @@ export class AgentInstructionsService {
   /** The current decisions and requirements with their evidence and approvals, as the domain function takes them. */
   async currentRecords(workspaceId: string): Promise<{ records: AgentRecordInput[]; archivedSourceIds: Set<string> }> {
     const exec = this.db.orm;
-    const rows = (await currentRecordRows(exec, workspaceId, null)).filter(r => AGENT_INSTRUCTION_KINDS.includes(r.kind));
-    if (!rows.length) return { records: [], archivedSourceIds: new Set() };
-    const ids = rows.map(r => r.id);
-    const summaries = await toSummaries(exec, rows);
-    const evidence = await loadEvidence(exec, ids);
-    const approvals = await loadApprovals(exec, ids);
     const records: AgentRecordInput[] = [];
-    rows.forEach((row, i) => {
-      const list = approvals.get(row.id) ?? [];
-      // As in the current-decisions view: a record is confirmed only through an approval; without one it is not current.
-      if (!list.length) return;
-      records.push({ summary: summaries[i]!, body: row.body, approvals: list, evidence: evidence.get(row.id) ?? [] });
-    });
+    // Every one of them, a batch at a time: the file is complete however many there are.
+    for await (const rows of currentRecordBatches(exec, workspaceId, AGENT_INSTRUCTION_KINDS)) {
+      const ids = rows.map(r => r.id);
+      const summaries = await toSummaries(exec, rows);
+      const evidence = await loadEvidence(exec, ids);
+      const approvals = await loadApprovals(exec, ids);
+      rows.forEach((row, i) => {
+        const list = approvals.get(row.id) ?? [];
+        // As in the current-decisions view: a record is confirmed only through an approval; without one it is not current.
+        if (!list.length) return;
+        records.push({ summary: summaries[i]!, body: row.body, approvals: list, evidence: evidence.get(row.id) ?? [] });
+      });
+    }
     const cited = [...new Set(records.flatMap(r => r.evidence.map(e => e.sourceId).filter((id): id is string => !!id)))];
     const archived = cited.length
       ? await exec.select({ id: source.id }).from(source)

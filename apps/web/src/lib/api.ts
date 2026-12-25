@@ -126,15 +126,33 @@ function failure(error: unknown, call: Call): unknown {
   return error instanceof Error && error.name === 'TimeoutError' ? new ApiTimeoutError(call.timeoutMs, call.requestId) : error;
 }
 
+/**
+ * A list the API gives a page at a time says where the next page starts (`x-poii-next-cursor`,
+ * `GET /v1/decisions/current`). A caller that names no `limit` wants the whole list, or all of it from its `cursor` on,
+ * so the pages that follow are read too, 100 at a time; one that names a `limit` gets that page.
+ */
 export async function apiJson<T>(path: string, init: JsonInit = {}): Promise<T> {
-  return (await apiJsonReply<T>(path, init)).body;
+  const first = await apiJsonReply<T>(path, init);
+  if (!first.nextCursor || !Array.isArray(first.body) || (init.method ?? 'GET') !== 'GET') return first.body;
+  const [route = path, search = ''] = path.split('?', 2);
+  const params = new URLSearchParams(search);
+  if (params.has('limit')) return first.body;
+  const all: unknown[] = [...first.body];
+  params.set('limit', '100');
+  for (let cursor: string | null = first.nextCursor; cursor;) {
+    params.set('cursor', cursor);
+    const page: { body: unknown[]; nextCursor: string | null } = await apiJsonReply<unknown[]>(`${route}?${params.toString()}`, init);
+    all.push(...page.body);
+    cursor = page.nextCursor;
+  }
+  return all as T;
 }
 
 /**
  * Like apiJson, and says whether POII answered with the stored reply of an earlier request with the same
  * Idempotency-Key (its `idempotent-replay` header) rather than running this one.
  */
-export async function apiJsonReply<T>(path: string, init: JsonInit = {}): Promise<{ body: T; replayed: boolean }> {
+export async function apiJsonReply<T>(path: string, init: JsonInit = {}): Promise<{ body: T; replayed: boolean; nextCursor: string | null }> {
   const url = apiUrl(path);
   if (!url) throw unreachablePath();
   const call = await buildCall(init);
@@ -155,7 +173,9 @@ export async function apiJsonReply<T>(path: string, init: JsonInit = {}): Promis
     }
   }
   if (!response.ok) throw new ApiError(response.status, body);
-  return { body: body as T, replayed: response.headers.get('idempotent-replay') === 'true' };
+  return {
+    body: body as T, replayed: response.headers.get('idempotent-replay') === 'true', nextCursor: response.headers.get('x-poii-next-cursor'),
+  };
 }
 
 /**

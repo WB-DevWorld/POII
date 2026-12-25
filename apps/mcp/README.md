@@ -10,7 +10,7 @@ Every request carries `X-POII-AI-Context: 1`, so the API withholds never-send-to
 
 | Tool | Arguments | API call |
 | --- | --- | --- |
-| `poii_current_decisions` | — | `GET /v1/decisions/current` → `{ items, withheld }` |
+| `poii_current_decisions` | `limit?` (1–100, default 50), `cursor?` | `GET /v1/decisions/current?limit=&cursor=` → `{ total, nextCursor, note?, items, withheld }`, a page at a time: while more follow, `nextCursor` is set and `note` says so and how to get them |
 | `poii_search` | `query`, `limit?` (1–100) | `GET /v1/search?q=&limit=` |
 | `poii_record` | `id` | `GET /v1/records/:id` |
 | `poii_source_span` | `sourceId`, `revisionId`, `startChar`, `endChar` | `GET /v1/sources/:id/revisions/:revisionId/span` |

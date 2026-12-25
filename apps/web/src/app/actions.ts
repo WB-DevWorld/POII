@@ -520,7 +520,7 @@ export async function removeEvidenceAction(_state: ActionState, fd: FormData): P
  */
 async function othersInForce(record: RecordDetail): Promise<boolean> {
   if (record.kind !== 'decision' || record.supersedesRecordId || record.approvals.some(a => a.antecedentRecordId)) return false;
-  const current = await apiTry<CurrentDecision[]>('/v1/decisions/current');
+  const current = await apiTry<CurrentDecision[]>('/v1/decisions/current?limit=2'); // two are enough: one of them is another
   return current.ok && current.data.some(d => d.record.id !== record.id);
 }
 

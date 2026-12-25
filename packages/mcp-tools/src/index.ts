@@ -8,6 +8,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { MAX_SPAN_CHARS, recordKinds } from '@poii/contracts';
 import { z } from 'zod';
+import { DECISIONS_PAGE_DEFAULT, DECISIONS_PAGE_MAX } from '@poii/contracts';
 
 export const SERVER_NAME = 'poii';
 export const SERVER_VERSION = '0.2.0';
@@ -29,7 +30,11 @@ export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,100}$/;
 
 /** What one call of the POII API answered: the body, or the API's own error code. */
 export type ApiResult =
-  | { ok: true; status: number; body: unknown; withheld: number | null; replayed?: boolean }
+  | {
+    ok: true; status: number; body: unknown; withheld: number | null; replayed?: boolean;
+    /** A list given a page at a time: how many items there are in all, and where the next page starts (null at the end). */
+    total?: number | null; nextCursor?: string | null;
+  }
   | { ok: false; status: number; error: string; message: string; requestId: string | null; details?: unknown };
 
 /** Performs one GET of the POII read API (path starts with /v1/). Must never throw for an API error; it returns one. */
@@ -116,6 +121,25 @@ function searchAnswer(result: ApiResult): ApiResult {
   return { ...result, body: { ...rest, note, hits } };
 }
 
+/** The sentence poii_current_decisions adds as `note` while more decisions follow the ones it gives, before the list. */
+export function moreDecisionsNote(given: number, total: number | null): string {
+  return `This is a page of ${given} decisions${total === null ? '' : ` of ${total} in all`}, newest first, not every current decision. `
+    + 'Call poii_current_decisions again with cursor set to nextCursor for the next page, until nextCursor is null.';
+}
+
+/** The answer of poii_current_decisions: how many there are and how to get the rest come before the page itself. */
+function decisionsAnswer(result: ApiResult): ApiResult {
+  if (!result.ok || !Array.isArray(result.body)) return result;
+  const total = result.total ?? null;
+  const nextCursor = result.nextCursor ?? null;
+  return {
+    ...result,
+    body: {
+      total, nextCursor, ...(nextCursor ? { note: moreDecisionsNote(result.body.length, total) } : {}), items: result.body, withheld: result.withheld ?? 0,
+    },
+  };
+}
+
 /** JSON with sorted object keys, so equal arguments hash equally. */
 function canonicalJson(value: unknown): string {
   const sort = (v: unknown): unknown => {
@@ -197,9 +221,16 @@ export function createPoiiServer(api: PoiiApi, options: PoiiServerOptions = {}):
   server.registerTool('poii_current_decisions', {
     title: 'Current decisions',
     description: 'Confirmed decisions that nothing has superseded, with approval, replaced chain, primary evidence and staleness. '
-      + 'Decisions derived from never-send-to-AI sources appear as { record: { id, title, contentWithheld: true }, contentWithheld: true }.',
+      + 'Decisions derived from never-send-to-AI sources appear as { record: { id, title, contentWithheld: true }, contentWithheld: true }. '
+      + `Newest first, a page at a time (${DECISIONS_PAGE_DEFAULT} unless limit says otherwise): total says how many there are, and while more follow `
+      + 'nextCursor is set and a note says so. Then call again with cursor: nextCursor until it is null before treating the list as complete. '
+      + 'replacedMore: true on a decision means it replaced more records than replaced names; poii_record on the last one named goes on.',
+    inputSchema: {
+      limit: z.number().int().min(1).max(DECISIONS_PAGE_MAX).optional().describe(`Maximum decisions in one answer (default ${DECISIONS_PAGE_DEFAULT})`),
+      cursor: z.string().min(1).max(200).optional().describe('nextCursor of the answer before, for the next page'),
+    },
     annotations: READ_ONLY,
-  }, async () => run('poii_current_decisions', () => get('/v1/decisions/current'), 'list'));
+  }, async ({ limit, cursor }) => run('poii_current_decisions', async () => decisionsAnswer(await get('/v1/decisions/current', { limit, cursor }))));
 
   server.registerTool('poii_search', {
     title: 'Search',

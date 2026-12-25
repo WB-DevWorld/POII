@@ -21,6 +21,7 @@ import { loadApprovals, loadEvidence, toSummaries } from '../records/records.rep
 import { revisionsOf } from '../sources/sources.repository.js';
 import { placesOf } from '../views/as-of.js';
 import { currentDecisionsOf, currentRecordRows, OPEN_QUESTIONS_LIMIT, replacedChain } from '../views/views.service.js';
+import { confirmedSuccessorChain } from '../records/records.repository.js';
 
 /** What a link points at, as stored. */
 export interface ShareTarget {
@@ -161,22 +162,6 @@ async function summariesOf(exec: Exec, workspaceId: string, ids: string[]): Prom
   return new Map((await toSummaries(exec, rows)).map(s => [s.id, s]));
 }
 
-/** Confirmed successors, nearest first (as a record's detail lists them). */
-async function confirmedSuccessorIds(exec: Exec, workspaceId: string, id: string): Promise<string[]> {
-  const chain: string[] = [];
-  const seen = new Set([id]);
-  let current = id;
-  for (;;) {
-    const next = (await exec.select({ id: record.id }).from(record)
-      .where(and(eq(record.workspaceId, workspaceId), eq(record.supersedesRecordId, current), eq(record.reviewState, 'confirmed')))
-      .orderBy(desc(record.recordedAt), desc(record.id)).limit(1))[0];
-    if (!next || seen.has(next.id)) return chain;
-    chain.push(next.id);
-    seen.add(next.id);
-    current = next.id;
-  }
-}
-
 /** Builds the shared item. `includeNeverSend`: show everything; otherwise never-send material is left out and counted. */
 export async function buildSharedItem(
   exec: Exec, workspaceId: string, loaded: LoadedTarget, includeNeverSend: boolean, expiresAt: Date,
@@ -251,7 +236,7 @@ export async function buildSharedItem(
         .from(recordVersion).innerJoin(actor, eq(actor.id, recordVersion.changedByActorId))
         .where(eq(recordVersion.recordId, row.id)).orderBy(asc(recordVersion.versionNo));
       const before = (await replacedChain(exec, workspaceId, row, approvals.at(-1)?.antecedentRecordId ?? null)).map(r => r.id);
-      const after = row.reviewState === 'confirmed' ? await confirmedSuccessorIds(exec, workspaceId, row.id) : [];
+      const after = row.reviewState === 'confirmed' ? (await confirmedSuccessorChain(exec, workspaceId, row.id)).map(r => r.id) : [];
       const visible = await shown([...before, ...after]);
       const related = await summariesOf(exec, workspaceId, [...visible]);
       const pick = (ids: string[]) => ids.filter(id => visible.has(id)).map(id => related.get(id)).filter((s): s is RecordSummary => !!s).map(sharedRecord);

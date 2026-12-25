@@ -183,3 +183,30 @@ test('a 401 from a sign-in AccessLobby ended sends the browser to the AccessLobb
   assert.equal(await signInPath(), '/signin');
   assert.equal(await signInPath({ accessLobbyEnded: true }), '/signin?accesslobby=session_ended');
 });
+
+test('a list given a page at a time is read to its end, unless the caller names a limit', async () => {
+  const rows = Array.from({ length: 230 }, (_, i) => i);
+  const seen: string[] = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '', 'http://api');
+    seen.push(`${url.pathname}${url.search}`);
+    const from = Number(url.searchParams.get('cursor') ?? 0);
+    const to = from + Number(url.searchParams.get('limit') ?? 50);
+    res.writeHead(200, { 'content-type': 'application/json', ...(to < rows.length ? { 'x-poii-next-cursor': String(to) } : {}) });
+    res.end(JSON.stringify(rows.slice(from, to)));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const previous = process.env.API_INTERNAL_URL;
+  process.env.API_INTERNAL_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    assert.deepEqual(await apiJson('/v1/list?projectId=p'), rows);
+    assert.deepEqual(seen.splice(0), ['/v1/list?projectId=p', '/v1/list?projectId=p&limit=100&cursor=50', '/v1/list?projectId=p&limit=100&cursor=150']);
+    assert.deepEqual(await apiJson('/v1/list?cursor=200'), rows.slice(200));
+    assert.deepEqual(await apiJson('/v1/list?limit=2'), [0, 1]);
+    assert.equal(seen.length, 2, 'a named limit is one call');
+  } finally {
+    if (previous) process.env.API_INTERNAL_URL = previous;
+    else delete process.env.API_INTERNAL_URL;
+    await new Promise(resolve => server.close(resolve));
+  }
+});
