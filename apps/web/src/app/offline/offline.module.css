@@ -34,6 +34,7 @@ p.copy.copy {
 
 /* The history of a kept record: its table in a card, so its scroll shadows are drawn on the card's surface. */
 .history.history {
+  --scroll-cover: var(--surface);
   background: var(--scroll-cue), var(--surface);
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line);
