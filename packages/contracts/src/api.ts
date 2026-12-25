@@ -4072,13 +4072,28 @@ export type LabelPageResponse = z.infer<typeof LabelPageResponse>;
 
 // ----- A project's page in one call (owner's page budget, 21 Dec 2026) ------------------------------------------------
 
-export const ProjectSection = z.enum(['overview', 'chats', 'files', 'records', 'connections']);
+export const ProjectSection = z.enum(['overview', 'chats', 'files', 'records', 'timeline', 'connections']);
 export type ProjectSection = z.infer<typeof ProjectSection>;
+/** The most entries of a project's Timeline one answer holds. */
+export const PROJECT_TIMELINE_MAX = 100;
+/**
+ * A project's Timeline: its chats and files by when they were added, and its confirmed decisions by when they were
+ * confirmed, newest first. `current`: whether the decision still counts, or a confirmed record replaced it.
+ */
+export const ProjectTimeline = z.object({
+  items: z.array(z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('source'), at: IsoTime, source: SourceView }),
+    z.object({ kind: z.literal('decision'), at: IsoTime, decision: z.object({ id: Id, title: z.string(), current: z.boolean() }) }),
+  ])),
+  total: z.number().int().nonnegative(),
+});
+export type ProjectTimeline = z.infer<typeof ProjectTimeline>;
 /** How many of each list a project's Overview shows. */
 export const PROJECT_OVERVIEW_ROWS = 3;
 /**
  * `GET /v1/projects/:id/page` query: the section shown, the sources it reads (`sourcesLimit`; Records reads only their
- * count) and, in Files and folders, their page (`offset`).
+ * count) and, in Files and folders, their page (`offset`). In Timeline both page its entries instead, PROJECT_TIMELINE_MAX
+ * at most, and the sources are only counted.
  */
 export const ProjectPageQuery = z.strictObject({
   section: ProjectSection.default('overview'),
@@ -4093,7 +4108,7 @@ export type ProjectPageQuery = z.infer<typeof ProjectPageQuery>;
  * decisions and open questions of the project and how many suggestions wait there; Records: all of them. Every section:
  * the project's sources (`GET /v1/browse?projectId=&scope=all`). Files and folders: its folders. Connections: the import
  * batches (null for someone who may not bring things in), the connected assistants (actors that came through the
- * connector) and the links of the first `linksRead` sources (`GET /v1/links?sourceIds=`).
+ * connector) and the links of the first `linksRead` sources (`GET /v1/links?sourceIds=`). Timeline: its page of entries.
  */
 export const ProjectPageResponse = z.object({
   project: ProjectView,
@@ -4107,6 +4122,7 @@ export const ProjectPageResponse = z.object({
     connectors: z.array(ActorView),
     links: z.array(LinkView),
   }).nullable(),
+  timeline: ProjectTimeline.nullable(),
 });
 export type ProjectPageResponse = z.infer<typeof ProjectPageResponse>;
 

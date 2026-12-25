@@ -17,11 +17,12 @@ import {
 import { shortQuote } from '@/lib/short-quote';
 import { suggestionsHref } from '@/lib/suggestions';
 import { ProjectConnections } from './ProjectConnections';
+import { ProjectTimelineList } from './ProjectTimelineList';
 import s from './project.module.css';
 
 // A project's own page (ADR-0023 §4, step 4): what it is, where it stands, its chats, files and records, and where they
-// come from, in five sections: Overview, Chats, Files and folders, Records, Connections (ProjectConnections.tsx).
-// Timeline comes after launch (the owner's decision of 2026-12-15). The sections are links, each its own address, so
+// come from, in six sections: Overview, Chats, Files and folders, Records, Timeline (ProjectTimelineList.tsx, part of the launch
+// by the owner's decision of 2026-12-25) and Connections (ProjectConnections.tsx). The sections are links, each its own address, so
 // the page works without JavaScript and a section can be linked to. Filing, folders and the rest of organising stay in
 // All files and folders, which every section links to. Each part is a card; a row leads with its words (§6): a stands
 // row with its state in a tag, then the sentence, then the date; a chat or file with its title, then where it came
@@ -43,7 +44,7 @@ const projectPage = cache(async (id: string, section: ProjectSection, offset: nu
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const sourcesLimit = section === 'chats' ? CHATS_READ : section === 'connections' ? ORIGINS_READ : PROJECT_LIST;
   return apiTry<ProjectPageResponse>(`/v1/projects/${encodeURIComponent(id)}/page${query({
-    section, sourcesLimit, offset: section === 'files' && offset ? offset : undefined, linksRead: section === 'connections' ? LINKS_READ : undefined,
+    section, sourcesLimit, offset: (section === 'files' || section === 'timeline') && offset ? offset : undefined, linksRead: section === 'connections' ? LINKS_READ : undefined,
   })}`);
 });
 
@@ -427,6 +428,15 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
             ) : null}
           </section>
         </section>
+      ) : null}
+
+      {section === 'timeline' && page.data.timeline ? (
+        <ProjectTimelineList
+          projectId={project.id}
+          timeline={page.data.timeline}
+          offset={offset}
+          sourceRow={source => <SourceRow key={source.id} source={source} />}
+        />
       ) : null}
 
       {section === 'connections' ? <ProjectConnections projectId={project.id} sources={sources} loaded={page.data.connections} /> : null}

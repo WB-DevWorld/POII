@@ -4,7 +4,7 @@
 // and its section's parts at once.
 import { Controller, Get, Headers, Inject, Param, Query } from '@nestjs/common';
 import {
-  AI_CONTEXT_HEADER, BrowseQuery, ListSuggestionsQuery, PROJECT_OVERVIEW_ROWS, ProjectPageQuery,
+  AI_CONTEXT_HEADER, BrowseQuery, ListSuggestionsQuery, PROJECT_OVERVIEW_ROWS, PROJECT_TIMELINE_MAX, ProjectPageQuery,
   type CurrentDecision, type ProjectPageResponse, type RecordSummary,
 } from '@poii/contracts';
 import { aiContextRequested, aiNotAllowed } from '../../ai/disclosure.js';
@@ -43,16 +43,17 @@ export class ProjectPageController {
     const connections = section === 'connections';
     // The project first: 404 before anything else is read.
     const project = await this.organise.getProject(ctx, id);
-    const [decisions, questions, browsed, folders, waiting, batches, actors] = await Promise.all([
+    const [decisions, questions, browsed, folders, waiting, batches, actors, timeline] = await Promise.all([
       records ? this.views.currentDecisions(ctx, false, { projectId: id }) as Promise<CurrentDecision[]> : null,
       records ? this.views.openQuestions(ctx, false, { projectId: id }) as Promise<RecordSummary[]> : null,
       this.organise.browse(ctx, parse(BrowseQuery, {
-        projectId: id, scope: 'all', limit: section === 'records' ? 1 : q.sourcesLimit, offset: section === 'files' ? q.offset : 0,
+        projectId: id, scope: 'all', limit: section === 'records' || section === 'timeline' ? 1 : q.sourcesLimit, offset: section === 'files' ? q.offset : 0,
       }), false),
       section === 'files' ? this.organise.listFolders(ctx, id) : null,
       section === 'overview' ? this.suggestions.list(ctx, parse(ListSuggestionsQuery, { projectId: id, limit: 1 }), false).then(r => r.total) : null,
       connections && can(ctx.actor, 'propose') ? this.library.listBatches(ctx) : null,
       connections ? this.identity.listActors(ctx) : null,
+      section === 'timeline' ? this.organise.timeline(ctx, id, { limit: Math.min(q.sourcesLimit, PROJECT_TIMELINE_MAX), offset: q.offset }) : null,
     ]);
     const { withheld: _w, ...browse } = browsed;
     const linked = connections ? browse.items.slice(0, q.linksRead).map(i => i.source.id) : [];
@@ -68,6 +69,7 @@ export class ProjectPageController {
       connections: connections
         ? { batches, connectors: (actors ?? []).filter(a => a.details.via === 'connector'), links }
         : null,
+      timeline,
     };
   }
 }

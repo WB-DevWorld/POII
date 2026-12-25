@@ -256,6 +256,19 @@
   border-top: 1px solid var(--line-soft);
 }
 
+/* Timeline: a day's heading over its rows, small and muted, so the rows lead. */
+.day + .day {
+  border-top: 1px solid var(--line-soft);
+}
+
+.day h3 {
+  margin: 0;
+  padding-top: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
 /* A chat, a file or a folder: one link, its tile, its title on one line, where it came from and when, then what
    waits in it. */
 .row {

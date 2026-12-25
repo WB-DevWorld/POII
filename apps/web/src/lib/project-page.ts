@@ -1,10 +1,10 @@
-// A project's page (ADR-0023 §4): Overview, Chats, Files and folders, Records, Connections. Timeline comes after
-// launch (the owner's decision of 2026-12-15). Plain functions, shared by the page and its unit tests. The page keeps
-// its state in the address: the section (`?section=`) and, in Files and folders, the page of the list (`?offset=`).
-// Only known words and numbers are read.
-import type { SourceView } from '@poii/contracts';
+// A project's page (ADR-0023 §4): Overview, Chats, Files and folders, Records, Timeline, Connections. Timeline is
+// part of the launch (the owner's decision of 2026-12-25, in place of "after launch" of 2026-12-15). Plain functions,
+// shared by the page and its unit tests. The page keeps its state in the address: the section (`?section=`) and, in
+// Files and folders and in Timeline, the page of the list (`?offset=`). Only known words and numbers are read.
+import type { ProjectTimeline, SourceView } from '@poii/contracts';
 
-export const PROJECT_SECTIONS = ['overview', 'chats', 'files', 'records', 'connections'] as const;
+export const PROJECT_SECTIONS = ['overview', 'chats', 'files', 'records', 'timeline', 'connections'] as const;
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 
 export const PROJECT_SECTION_LABELS: Record<ProjectSection, string> = {
@@ -12,6 +12,7 @@ export const PROJECT_SECTION_LABELS: Record<ProjectSection, string> = {
   chats: 'Chats',
   files: 'Files and folders',
   records: 'Records',
+  timeline: 'Timeline',
   connections: 'Connections',
 };
 
@@ -43,4 +44,16 @@ export function isChat(source: Pick<SourceView, 'kind'>): boolean {
 export function sourceRowHref(source: Pick<SourceView, 'id' | 'kind'>): string {
   const id = encodeURIComponent(source.id);
   return source.kind === 'chat' ? `/ask/${id}` : `/sources/${id}/read`;
+}
+
+/** The entries of a page of the Timeline by day, in the order they came: `day` is the date part of `at` (UTC, as every date on screen). */
+export function timelineDays(items: ProjectTimeline['items']): { day: string; items: ProjectTimeline['items'] }[] {
+  const days: { day: string; items: ProjectTimeline['items'] }[] = [];
+  for (const item of items) {
+    const day = item.at.slice(0, 10);
+    const last = days[days.length - 1];
+    if (last?.day === day) last.items.push(item);
+    else days.push({ day, items: [item] });
+  }
+  return days;
 }
