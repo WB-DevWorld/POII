@@ -1,7 +1,7 @@
 // Rows that lead with the words (ADR-0023 §6): what a record row and a change row show, worked out from what the API
 // gives. A row opens with what was said or the title, then where and when; kinds and states come after, as tags that
 // keep their codes (ADR-0014 §1). Pure: no API calls, so it runs on the server and in unit tests alike.
-import type { ChangeView, EvidenceView, RecordCurrentFacts, RecordPlace, RecordSummary } from '@poii/contracts';
+import type { ChangeView, EvidenceView, RecordPlace } from '@poii/contracts';
 import { filesHref, pathText } from './files';
 
 /** The one name of the link from a record to the place it was said, on every list and page. */
@@ -114,19 +114,6 @@ export function changeWords(changeKind: ChangeView['changeKind'] | string): stri
       return 'was changed';
   }
 }
-
-type Stands = Pick<RecordSummary, 'lifecycleStatus' | 'observedAtStatus'>;
-
-/** Whether a row shows its stage: "Stage not known" on every row of a list says nothing. The record's page shows it. */
-export const showsStage = (record: Pick<Stands, 'lifecycleStatus'>): boolean => record.lifecycleStatus !== 'unknown';
-
-/**
- * Whether a row shows if a record was seen in practice. "Never checked" says something only once somebody keeps track
- * of the record: its stage was set, or times were given for when it was seen ("not known" and "not applicable" are what
- * a record starts with).
- */
-export const showsStaleness = (record: Stands, label: RecordCurrentFacts['staleness']['label']): boolean =>
-  label !== 'unknown' || showsStage(record) || record.observedAtStatus === 'known' || record.observedAtStatus === 'conflicting';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX = /^[0-9a-f]{12,}$/i;

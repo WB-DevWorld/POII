@@ -12,7 +12,7 @@ import { apiTry, query } from '@/lib/api';
 import { labelOf, lifecycleStatusTerms, recordKindTerms, reviewStateTerms } from '@/lib/labels';
 import { waitingCount } from '@/lib/menu';
 import { addToParam as recordIdParam, first, type SearchParams } from '@/lib/notices';
-import { rowProject, rowQuote, showsStaleness } from '@/lib/rows';
+import { rowProject, rowQuote } from '@/lib/rows';
 import s from './records.module.css';
 
 // Records, and with `?reviewState=candidate` the list of what waits for review (the menu's "Waiting for review").
@@ -248,7 +248,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
               project={rowProject(r.filedIn)}
               testId="decision"
               tags={currentDecisions ? ['stage'] : ['kind', 'stage']}
-              moreTags={r.current && showsStaleness(r, r.current.staleness.label) ? <Staleness label={r.current.staleness.label} /> : null}
+              moreTags={r.current ? <Staleness label={r.current.staleness.label} /> : null}
             >
               {r.current ? <CurrentFacts facts={r.current} quoted /> : null}
             </RecordRow>
