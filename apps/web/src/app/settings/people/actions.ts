@@ -6,15 +6,18 @@
 // password goes to the API in this one request and nowhere else: it is not logged, not returned in the action's state
 // and never put back into the form.
 import { revalidatePath } from 'next/cache';
-import { AI_CAP_MAX_USD, type AiAllowanceView, type CreatedInvitationResponse, type InvitableRole } from '@poii/contracts';
+import { AI_CAP_MAX_USD, type AiAllowanceView, type CreatedInvitationResponse, type CreatedPasswordResetResponse, type InvitableRole } from '@poii/contracts';
 import type { ActionState } from '@/lib/action-state';
 import { allowanceProblem, allowanceSavedWords, parseAllowanceForm } from '@/lib/ai-allowance';
 import { retryAfterOf } from '@/lib/ai-spending';
 import { ApiError, apiJson, toProblem, type Problem } from '@/lib/api';
 import { linkOrigin } from '@/lib/link-origin';
+import { passwordResetLink } from '@/lib/password';
 import { invitationLink } from '@/lib/people';
 
 export type InviteState = { ok: true; id: string; link: string; role: InvitableRole; expiresAt: string } | { ok: false; problem: Problem } | null;
+
+export type PasswordResetState = { ok: true; link: string; expiresAt: string } | { ok: false; problem: Problem } | null;
 
 const ID = /^[0-9a-f-]{36}$/i;
 const PATH = '/settings/people';
@@ -57,6 +60,36 @@ export async function createInvitationAction(_state: InviteState, fd: FormData):
     };
   }
   return { ok: true, id: created.invitation.id, link, role: created.invitation.role, expiresAt: created.invitation.expiresAt };
+}
+
+/**
+ * ADR-0009 Amendment 1: a one-time link for a member to set a new password. The owner's own password goes to the API in
+ * this one request and nowhere else. Nothing listed on the page changes, so it is not loaded again: the link stays in view.
+ */
+export async function createPasswordResetAction(_state: PasswordResetState, fd: FormData): Promise<PasswordResetState> {
+  const actorId = String(fd.get('actorId') ?? '');
+  if (!ID.test(actorId)) return { ok: false, problem: { code: 'invalid_input', message: 'Unknown person.' } };
+  const typed = fd.get('currentPassword');
+  const currentPassword = typeof typed === 'string' ? typed : '';
+  if (!currentPassword) return { ok: false, problem: { code: 'invalid_input', message: 'Enter your password.' } };
+  let created: CreatedPasswordResetResponse;
+  try {
+    // Never with an Idempotency-Key: the answer holds the link's secret, and the API never stores it.
+    created = await apiJson<CreatedPasswordResetResponse>(`/v1/people/${actorId}/password-reset`, { method: 'POST', body: { currentPassword } });
+  } catch (error) {
+    const problem = toProblem(error);
+    if (problem.status === 429) {
+      const wait = error instanceof ApiError ? retryAfterOf(error.body) : null;
+      return { ok: false, problem: { ...problem, message: `Too many attempts; try again ${wait ? `in ${wait} s` : 'in a moment'}.` } };
+    }
+    if (problem.code === 'wrong_password') return { ok: false, problem: { ...problem, message: 'The password is not right.' } };
+    return { ok: false, problem: peopleProblem(problem) };
+  }
+  const link = passwordResetLink(created.path, await linkOrigin());
+  if (!link) {
+    return { ok: false, problem: { code: 'unexpected_reset_path', message: 'The link has an unexpected form, so it is not shown. Make another; it takes this one’s place.' } };
+  }
+  return { ok: true, link, expiresAt: created.expiresAt };
 }
 
 export async function withdrawInvitationAction(_state: ActionState, fd: FormData): Promise<ActionState> {

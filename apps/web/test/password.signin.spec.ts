@@ -43,6 +43,8 @@ test('a member changes their password, then sets a new one with an owner’s lin
   const plain = await browser.newContext({ javaScriptEnabled: false });
   let signedInAt = 0;
   try {
+    await page.goto('/signin');
+    await expect(page.getByTestId('forgot-password')).toBeVisible();
     await signIn(page, login, password);
     signedInAt = Date.now();
     const invited = await api<{ path: string }>(context, origin, 'POST', '/v1/people/invitations', { role: 'viewer' });
@@ -76,11 +78,27 @@ test('a member changes their password, then sets a new one with an owner’s lin
     });
 
     let link = '';
-    await test.step('the owner makes a reset link; its page sends on only POII’s origin and passes the axe check', async () => {
+    await test.step('the owner makes a reset link on People, with their own password; its page sends on only POII’s origin and passes the axe check', async () => {
       const { members } = await api<{ members: { actorId: string; displayName: string; canResetPassword?: boolean }[] }>(context, origin, 'GET', '/v1/people');
       const row = members.find(m => m.displayName === member.name);
       expect(row?.canResetPassword).toBe(true);
-      link = (await api<{ path: string }>(context, origin, 'POST', `/v1/people/${row!.actorId}/password-reset`, { currentPassword: password })).path;
+      await page.goto('/settings/people');
+      const fold = page.locator(`[data-actor-id="${row!.actorId}"]`).getByTestId('member-password-reset');
+      await fold.getByText('Reset password…').click();
+      await fold.getByLabel('Your password').fill('not the password');
+      await fold.getByRole('button', { name: 'Make a reset link', exact: true }).click();
+      await expect(fold.getByTestId('problem')).toContainText('The password is not right.');
+      await expect(fold.getByLabel('Your password')).toHaveValue('');
+      await fold.getByLabel('Your password').fill(password);
+      await fold.getByRole('button', { name: 'Make a reset link', exact: true }).click();
+      await expect(fold.getByTestId('password-reset-link')).toContainText('It will not be shown again.');
+      await expectNoSeriousAxeFindings(page, 'People, a reset link shown', testInfo);
+      link = await fold.getByRole('textbox', { name: `Password reset link for ${member.name}` }).inputValue();
+      expect(new URL(link).origin).toBe(origin);
+      await page.reload();
+      await expect(page.getByTestId('password-reset-link')).toHaveCount(0);
+      await page.goto('/account');
+      await expect(page.getByTestId('change-password-link')).toHaveAttribute('href', '/account/password');
       const response = await page.goto(link);
       expect(response?.headers()['referrer-policy']).toBe('strict-origin');
       await expect(page.getByTestId('reset-password-form')).toBeVisible();

@@ -71,6 +71,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
           <SubmitButton>Sign in</SubmitButton>
         </div>
       </ActionForm>
+      <p className="hint" data-testid="forgot-password">Forgot your password? Ask the owner of this POII for a password reset link.</p>
       {accessLobby?.enabled ? (
         <ActionForm action={accessLobbySignInAction} className="card stack" aria-label="Sign in with AccessLobby" testId="accesslobby-signin-form">
           <input type="hidden" name="next" value={next} />
@@ -92,7 +93,8 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
       <details className="hint">
         <summary className="fold">For the person who set up POII</summary>
         On first start the API creates the owner from <span className="mono">POII_OWNER_LOGIN</span> and{' '}
-        <span className="mono">POII_OWNER_BOOTSTRAP_PASSWORD</span> while no sign-in user exists. Remove the password setting afterwards.
+        <span className="mono">POII_OWNER_BOOTSTRAP_PASSWORD</span> while no sign-in user exists. Remove the password setting afterwards. An owner who
+        forgot the password sets a new one with a command on the server: the owner setup guide, section 9.
       </details>
     </section>
   );

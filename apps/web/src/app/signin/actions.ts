@@ -29,6 +29,9 @@ async function failure(response: Response): Promise<ActionState> {
   const problem = toProblem(new ApiError(response.status, { error: typeof code === 'string' ? code.toLowerCase() : `http_${response.status}`, ...(body as object) }));
   // A failed sign-in is not "signed out", it is a wrong login or password (422: a malformed username). One message for
   // both, so it never says whether the login exists.
+  if (response.status === 401 && problem.code === 'password_just_changed') {
+    return { ok: false, problem: { ...problem, message: 'The password was just changed. Sign in with the new one.' } };
+  }
   if (response.status === 401 || response.status === 422) {
     return { ok: false, problem: { ...problem, message: 'That login and password do not match. Check both, and Caps Lock, then try again.' } };
   }

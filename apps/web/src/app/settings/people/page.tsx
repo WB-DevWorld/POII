@@ -14,12 +14,14 @@ import f from '../family.module.css';
 import { removeMemberAction, withdrawInvitationAction } from './actions';
 import { AiAllowanceFold } from './AiAllowanceFold';
 import { InviteForm } from './InviteForm';
+import { PasswordResetFold } from './PasswordResetFold';
 
 // People (ADR-0016 slice 1), for the owner: invite someone by a one-time link as an approver or a viewer, see who is
 // in, withdraw a link nobody used yet, and remove a person. Removal never deletes what they did. Roles are fixed when
 // a person joins: to change one, remove them and invite them again.
 // ADR-0022: each approver's AI allowance in one line under their role, and a fold "AI allowance…" where the owner allows
 // AI (a daily limit per provider, Most capable or not, with the password) or takes it away (no password). Off by default.
+// ADR-0009 Amendment 1: a fold "Reset password…" makes a one-time link for a member who forgot theirs, where the API says it can.
 
 export const metadata: Metadata = { title: 'People' };
 export const dynamic = 'force-dynamic';
@@ -124,9 +126,10 @@ export default async function PeoplePage() {
                       </p>
                     ) : null}
                   </div>
-                  {m.aiAllowance || (m.role !== 'owner' && !m.removedAt) ? (
+                  {m.aiAllowance || m.canResetPassword || (m.role !== 'owner' && !m.removedAt) ? (
                     <div className={`${f.folds} ${f.pastFace}`}>
                       {m.aiAllowance ? <AiAllowanceFoldFor actorId={m.actorId} name={m.displayName} allowance={m.aiAllowance} /> : null}
+                      {m.canResetPassword ? <PasswordResetFold actorId={m.actorId} name={m.displayName} /> : null}
                       {m.role !== 'owner' && !m.removedAt ? (
                         <details data-testid="member-remove">
                           <summary className="fold">Remove…</summary>
