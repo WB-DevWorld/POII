@@ -1,7 +1,8 @@
 // ADR-0020 §9: /ask, "Ask POII". The message box Home has (components/ai/MessageBox: "Look in", the model and "How
 // POII answers" behind the box's button, with, under "Ask once", the approval's scope (§7: this chat, the task, the
 // provider and model, the material, its spending limit and its end), and "Find only, no AI" under it), then the
-// person's chats, newest first, with a link to every chat. `?source=` asks about one source ("Ask POII about this source", the reading
+// person's chats, newest first, with a link to every chat. On a phone, with scripting on, the box is docked at the foot of
+// the screen (ADR-0023 §2; ask.module.css, AskDock); without scripting it stays in the form, under the mode. `?source=` asks about one source ("Ask POII about this source", the reading
 // view); with `?revision=` and `?select=` it pins that passage ("Ask about this passage", the selection bar).
 //
 // A server page: the only scripts are the form's (draft saving, and Enter to send). Without JavaScript the form posts and
@@ -17,9 +18,11 @@ import {
   CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_SCOPE_MAX_CHATS, CHAT_WORK_TURN_LIMIT_MAX_USD, CHAT_WORK_TURN_LIMIT_USD, type AiUsageResponse, type BrowseResponse, type ChatView, type FolderView, type SourceDetail,
   type SourceSpanView,
 } from '@poii/contracts';
+import { AskDock } from '@/components/ai/AskDock';
 import { AskHowFields } from '@/components/ai/AskHowFields';
 import { AskModeFields, AskWorkFields } from '@/components/ai/AskWorkFields';
 import { FindOnlyChip, LookIn, MessageBox } from '@/components/ai/MessageBox';
+import { Icon } from '@/components/Icon';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { DraftForm } from '@/app/offline/DraftForm';
@@ -168,14 +171,18 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
           <h2 id="ask-new-heading" className="visually-hidden">Ask a question</h2>
           <div className={offerWork ? s.recordsPart : undefined}>
           {scoped ? (
-            <p data-testid="ask-scope" data-code="source">
-              <strong>{labelOf(chatScopeTerms, 'source')}:</strong> <a href={`/sources/${encodeURIComponent(scoped.id)}/read`}>{scoped.title}</a>. POII
-              draws only on it and the records that quote it. <a href={askHref()}>Ask about the whole workspace instead</a>
+            <p className={s.scoped} data-testid="ask-scope" data-code="source">
+              <Icon name="document" />
+              <span>
+                <span className={s.scopedOn}>{labelOf(chatScopeTerms, 'source')}:</span>{' '}
+                <a href={`/sources/${encodeURIComponent(scoped.id)}/read`}>{scoped.title}</a>. POII draws only on it and the records that quote it.
+              </span>
+              <a href={askHref()}>Ask about the whole workspace instead</a>
             </p>
           ) : null}
           {pinned ? (
             <>
-              <p>The passage you selected, from revision {pinned.revisionNo}, goes with your question:</p>
+              <p className={s.pinnedLead}>The passage you selected, from revision {pinned.revisionNo}, goes with your question:</p>
               <blockquote className={s.pinned} data-testid="ask-pinned">
                 {pinned.text}
               </blockquote>
@@ -202,6 +209,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
               fieldId="ask-new-message"
               maxLength={ASK_MESSAGE_MAX}
               placeholder="What do you need back?"
+              dock="ask"
               lookIn={
                 scoped ? null : (
                   <LookIn id="ask-look-in" testId="ask-look-in" describedBy="ask-look-in-hint">
@@ -291,6 +299,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
               </p>
             )}
           </DraftForm>
+          <AskDock />
         </section>
       ) : (
         <p className="notice" role="status" data-testid="ask-read-only">
@@ -306,6 +315,8 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
               {chats.data.map(chat => (
                 <li key={chat.id} data-testid="ask-chat">
                   <a className={s.chatLink} href={chatHref(chat.id)}>
+                    <span className={s.chatTile}><Icon name="chat" /></span>
+                    <span className={s.chatWords}>
                     <span className={s.chatTitle}>{chat.title}</span>
                     <span className={s.chatMeta}>
                       <span data-code={chat.scope.kind}>{labelOf(chatScopeTerms, chat.scope.kind)}</span> ·{' '}
@@ -313,6 +324,7 @@ export default async function AskPage({ searchParams }: { searchParams: SearchPa
                       {all && chat.createdByDisplayName ? ` · ${chat.createdByDisplayName}` : ''}
                       {chat.archivedAt ? ' · archived' : ''}
                       {chat.aiAllowedRequested ? '' : ' · never send to AI'}
+                    </span>
                     </span>
                   </a>
                 </li>

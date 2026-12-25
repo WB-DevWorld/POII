@@ -9,6 +9,7 @@ import type { ChatDetail, ChatRoundCheckView, ChatRoundChoiceView } from '@poii/
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskWorkReads } from '@/components/ai/AskWorkReads';
 import { AskWorkRequest } from '@/components/ai/AskWorkRequest';
+import { Crumbs } from '@/components/Crumbs';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { chatHref, isId, sentHref, turnAnchor, turnPageBefore, turnParam } from '@/lib/ai-ask';
 import { formatUsd } from '@/lib/ai-spending';
@@ -49,9 +50,7 @@ export default async function RoundCheckPage({ params, searchParams }: { params:
   ]);
   const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo!, chat.data.turnCount) : undefined }, turnAnchor(turnNo!)) : '/ask';
   const crumbs = (
-    <p className="crumbs">
-      <a href="/ask">Ask POII</a> / {chat?.ok ? <a href={back}>{chat.data.title}</a> : <span>A chat</span>}
-    </p>
+    <Crumbs trail={[{ href: '/ask', label: 'Ask POII' }, ...(chat?.ok ? [{ href: back, label: chat.data.title }] : [])]} />
   );
   if (!valid || !check?.ok) {
     return (
@@ -112,7 +111,7 @@ export default async function RoundCheckPage({ params, searchParams }: { params:
 
       <section className={`card ${c.part}`} aria-labelledby="ask-round-cost-heading">
         <h2 id="ask-round-cost-heading">What it has cost, and may still cost</h2>
-        <dl className="meta" data-testid="ask-round-facts">
+        <dl className={c.rows} data-testid="ask-round-facts">
           <div>
             <dt>So far</dt>
             <dd>{formatUsd(v.spentUsd)} of at most {formatUsd(v.turnLimitUsd)} for this question; {formatUsd(left)} left.</dd>

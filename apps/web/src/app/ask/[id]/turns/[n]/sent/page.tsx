@@ -14,6 +14,7 @@ import type { Metadata } from 'next';
 import type { AiUsageResponse, ChatDetail, ChatTurnView } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { AskWorkSent } from '@/components/ai/AskWorkSent';
+import { Crumbs } from '@/components/Crumbs';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { leftNowWords, outcomeLead, requestNote, unavailableWords } from '@/app/ai/logic';
@@ -42,9 +43,7 @@ export default async function TurnSentPage({ params }: { params: Params }) {
   // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
   const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';
   const crumbs = (
-    <p className="crumbs">
-      <a href="/ask">Ask POII</a> / {chat?.ok ? <a href={back}>{chat.data.title}</a> : <span>A chat</span>} / <span>What was sent</span>
-    </p>
+    <Crumbs trail={[{ href: '/ask', label: 'Ask POII' }, ...(chat?.ok ? [{ href: back, label: chat.data.title }] : [])]} />
   );
   // What was sent comes with the question itself, in the page's one round of calls (owner's page budget).
   const view = turn?.ok ? turn.data.sent : null;

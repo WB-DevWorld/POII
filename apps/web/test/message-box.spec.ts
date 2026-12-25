@@ -70,13 +70,14 @@ for (const size of SIZES) {
       // At the usual text size the phone docks the box on Home and in a chat; doubled, the window is too low for that.
       expect([homeDocked, chatDocked]).toEqual(size.text === 16 ? [true, true] : [false, false]);
       if (chatDocked) {
-        // The evidence as a sheet from the foot (its top at 40% of the screen at most) lies over the docked box: the box
+        // The evidence as a sheet from the foot (84% of the screen, its top under the page's head row) lies over the docked box: the box
         // is not drawn and Tab skips it while the sheet is open, and it is back, Send in view, when the sheet closes.
         await page.getByTestId('ask-evidence-open').click();
         const sheet = page.getByTestId('ask-evidence');
         await expect(sheet).toBeVisible();
         const top = (await sheet.boundingBox())!.y;
-        expect(top, 'the sheet starts no higher than 40% of the screen').toBeGreaterThanOrEqual(size.viewport.height * 0.4 - 1);
+        const head = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+        expect(top, "the sheet starts under the page's head row").toBeGreaterThanOrEqual(head.y + head.height - 0.5);
         await expect(page.getByTestId('ask-message')).toBeHidden();
         await page.goto(chatPath);
         await sendInView(page, 'ask-message-form', `a chat on ${size.name}, the sheet closed again`);

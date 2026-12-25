@@ -9,7 +9,7 @@ import {
   modelChoices, modelsLeftOut, offersTopModel, sentSinceDrawn, shortModelName,
   turnPageBefore, evidenceHref, evidenceParam, evidenceTurn,
   formKeyOf, howChoice, howChoices, itemName, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
-  pinnedOf, placeHref, placeName, previewHref, readingParam, removedWords, replacedConsent, scopeHref, sentHref, startingHow, taskOfMode, turnAnchor, turnParam,
+  pinnedOf, howLine, placeHref, placeName, placeWordsOf, previewHref, readingParam, removedWords, replacedConsent, scopeHref, sentHref, startingHow, taskOfMode, turnAnchor, turnParam,
   type HowContext,
 } from '../src/lib/ai-ask';
 import { enterSends } from '../src/lib/ai-ask-enter';
@@ -261,6 +261,25 @@ test('ADR-0025 §3: a cited passage of a file, and a turn\'s passage item, also 
   assert.equal(itemName(item), 'Harbour report, revision 1, page 3');
   // Once gone, nothing of where it was.
   assert.equal(placeName({ ...passage, available: false, place: { kind: 'page', from: 3, to: 3 } }), 'No longer available');
+});
+
+test('a place in two parts: its title, then its version or its revision and part, which together are its name', () => {
+  const passage: ChatCitationView = {
+    citationNo: 1, itemKey: 'M1', label: 'source', recordId: null, recordVersionNo: null, sourceId: SOURCE, revisionId: REVISION, revisionNo: 1, startChar: 5, endChar: 30,
+    title: 'Harbour report', quote: 'Ship it', available: true, place: { kind: 'page', from: 3, to: 3 },
+  };
+  assert.deepEqual(placeWordsOf(passage), { title: 'Harbour report', detail: 'revision 1, page 3' });
+  assert.deepEqual(placeWordsOf({ ...passage, recordId: CHAT, recordVersionNo: 3, title: 'Ship on Friday', place: undefined }), { title: 'Ship on Friday', detail: 'version 3' });
+  // Once gone, nothing of where it was.
+  assert.deepEqual(placeWordsOf({ ...passage, available: false }), { title: 'No longer available', detail: '' });
+});
+
+test('the line under the message box says in one sentence what the chosen way does', () => {
+  assert.equal(howLine('approve'), 'You approve sending to AI once for this chat.');
+  assert.equal(howLine('every_request'), 'Nothing is sent to AI until you have checked it.');
+  assert.equal(howLine('consent', 'once'), 'Sending to AI is approved for this chat.');
+  assert.equal(howLine('consent', 'standing'), 'Your standing approval covers this.');
+  assert.equal(howLine('without_ai'), 'Find only, no AI: nothing is sent to AI.');
 });
 
 const counts = (over: Partial<ChatTurnView['counts']> = {}): ChatTurnView['counts'] => ({

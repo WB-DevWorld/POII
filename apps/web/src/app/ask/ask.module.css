@@ -31,10 +31,57 @@
   margin-top: 0;
 }
 
+/* What a chat started from a file is about: one sunken line over the box (the prototype's `.well`). */
+.scoped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.625rem;
+  margin: 0 0 var(--space-3);
+  padding: 0.625rem var(--space-4);
+  border-radius: 0.875rem;
+  background: var(--surface-2);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.page .scoped {
+  max-width: none;
+}
+
+.scoped > :global(.icon) {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--muted);
+}
+
+.scoped > span {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.scoped > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.scopedOn {
+  color: var(--muted);
+}
+
+.pinnedLead {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 .pinned {
-  margin: var(--space-2) 0;
-  padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--line-strong);
+  margin: 0 0 var(--space-4);
+  padding: 0.875rem var(--space-4);
+  border: 0;
+  border-radius: 0.875rem;
   background: var(--surface-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -98,29 +145,128 @@
   margin-top: var(--space-3);
 }
 
-/* The person's chats, newest first. */
+/* How a new chat works: two radio buttons as one switch, the one checked raised, in bold and with its dot, and the line
+   of the one checked under them. */
+.modes {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+
+.modes > legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.modeSwitch {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), auto));
+  gap: 0.25rem;
+  max-width: 27rem;
+  margin-top: var(--space-1);
+  padding: 0.25rem;
+  border-radius: 0.875rem;
+  background: var(--surface-2);
+}
+
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: var(--target);
+  margin: 0;
+  padding: 0 0.625rem;
+  border: 1px solid transparent;
+  border-radius: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.mode input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+}
+
+.mode:has(input:checked) {
+  border-color: var(--line);
+  background: var(--surface);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+
+.page .modeWords {
+  max-width: none;
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.modes:has(input[value="records"]:checked) .modeLine[data-mode="model"],
+.modes:has(input[value="model"]:checked) .modeLine[data-mode="records"] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .mode:has(input:checked) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* The person's chats, newest first: rows as the prototype's, a tile with the picture of a chat, the title, then its facts
+   in one small line. The row is the link. */
 .chats {
   list-style: none;
   padding: 0;
   margin: var(--space-2) 0;
 }
 
-.chats > li {
-  border-bottom: 1px solid var(--line);
+.chats > li + li {
+  border-top: 1px solid var(--line-soft);
 }
 
 .chatLink {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
   min-height: var(--target);
-  padding: var(--space-2) 0;
+  padding: 0.75rem 0;
   text-decoration: none;
   color: var(--fg);
 }
 
+.chatTile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.chatTile > :global(.icon) {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.chatWords {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
 .chatTitle {
-  display: block;
-  font-weight: 600;
-  color: var(--accent);
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -129,19 +275,38 @@
 }
 
 .chatMeta {
-  display: block;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+/* ----- a new chat on a phone: its message box docked at the foot of the screen (ADR-0023 §2) -------------------------
+   As a chat's is ([id]/chat.module.css, which says why each part is so): only while scripting is on (AskDock keeps the
+   box above the on-screen keyboard), and only on an upright phone. Only the box is docked: the mode and the parts of
+   "Work with a model" stay in the page. Without scripting the box is in the form, under the mode. */
+@media (scripting: enabled) and (width < 43.75em) and (height >= 30em) {
+  :global(html):has(.modeForm) {
+    --ask-dock-room: 13.5rem;
+    scroll-padding-bottom: calc(var(--ask-dock-room) + env(safe-area-inset-bottom) + var(--space-2));
+  }
+
+  :global(.app-shell):has(.modeForm) {
+    padding-bottom: calc(var(--ask-dock-room) + env(safe-area-inset-bottom));
+  }
+
+  .modeForm [data-dock="ask"] {
+    position: fixed;
+    z-index: 9; /* under any sheet (20) and the menu's drawer */
+    inset: auto 0 var(--ask-keyboard, 0px) 0;
+    max-height: min(calc(var(--ask-dock-room) + env(safe-area-inset-bottom)), calc(100dvh - var(--ask-keyboard, 0px) - var(--space-7)));
+    padding: var(--space-5) var(--gutter-end) calc(var(--space-2) + env(safe-area-inset-bottom)) var(--gutter-start);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
+  }
 }
 
 /* The chat: one turn after another, each a section with its question and its answer, straight on the page (the
    prototype's chat: no card around a turn). */
-.facts {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  margin: var(--space-1) 0 var(--space-3);
-}
-
 .turns {
   list-style: none;
   padding: 0;
@@ -149,7 +314,7 @@
 }
 
 .turn {
-  margin: var(--space-6) 0;
+  margin: 0 0 2rem;
   scroll-margin-top: var(--space-4);
 }
 
@@ -172,7 +337,8 @@
   line-height: 1.55;
 }
 
-.asked {
+.turn .asked {
+  max-width: none;
   margin: var(--space-1) 0 0;
   color: var(--muted);
   font-size: var(--text-sm);
@@ -182,12 +348,60 @@
 .answer {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  margin-top: var(--space-5);
+  gap: 1.375rem;
+  margin-top: 1.75rem;
 }
 
 .answer > :is(p, div, ol, ul, details, section, form) {
   margin-block: 0;
+}
+
+/* What is behind an answer, in one quiet row of small folds and links; one that is open takes the whole width. */
+.quietRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.quietRow > details {
+  flex: 0 1 auto;
+  min-width: 0;
+  border-top: 0;
+}
+
+.quietRow > details[open] {
+  flex: 1 0 100%;
+  color: var(--fg);
+}
+
+.quietRow > details > summary {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.quietRow > details > summary:hover,
+.quietLink:hover {
+  color: var(--fg);
+}
+
+.quietRow > :global(.hint) {
+  flex: 1 1 100%;
+  margin: var(--space-2) 0;
+}
+
+.quietLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 /* The answer's head: the POII mark, "POII", then with what and when it was answered, in small words. */
@@ -218,7 +432,7 @@
 }
 
 .answer > .coverage {
-  margin: calc(var(--space-2) * -1) 0 0;
+  margin: -1rem 0 0;
 }
 
 /* The statements: a block each, its label first, then its words at 16.5 px and 1.65 (ADR-0023 §3), the words it
@@ -257,18 +471,21 @@
   overflow-wrap: anywhere;
 }
 
-/* A citation: a number in an accent bubble, inside a 44 px target that is the link itself (ADR-0023 §3). Inline at
-   the end of the words, it makes its own line as tall as the target: nothing lies over it, and it over nothing. */
+/* A citation: a number in an accent bubble, inside a 44 px target that is the link itself (ADR-0023 §3). The chips end
+   their statement, so the target grows from the bubble to the right and down, where no words are; upwards it stops short
+   of the line above. Its margins give the height back, so the lines of a statement keep one distance. */
 .cites {
   white-space: nowrap;
 }
 
 .cite {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
+  justify-content: flex-start;
   min-width: var(--target);
   min-height: var(--target);
+  margin-block: -0.375rem calc(1.625rem - var(--target));
+  padding-block-start: 0.25rem;
   vertical-align: middle;
   text-decoration: none;
 }
@@ -342,6 +559,10 @@
 @media (width < 43.75em) {
   .quote {
     font-size: 1.375rem;
+  }
+
+  .prose {
+    font-size: 1rem;
   }
 }
 

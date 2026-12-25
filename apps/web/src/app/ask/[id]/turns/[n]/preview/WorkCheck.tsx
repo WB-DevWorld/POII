@@ -64,7 +64,7 @@ export function WorkCheck({ p, chatId, back, work, how, canGrant, mayUseAi, rese
 
       <section className={`card ${c.part}`} aria-labelledby="ask-work-check-scope-heading" data-testid="ask-work-check-scope">
         <h2 id="ask-work-check-scope-heading">What the model may ask to read</h2>
-        <dl className="meta">
+        <dl className={c.rows}>
           <div>
             <dt>Files and folders</dt>
             <dd data-code={work?.scope.scope.files.kind}>{work ? filesScopeWords(work) : 'Only what you attach'}</dd>
@@ -92,7 +92,7 @@ export function WorkCheck({ p, chatId, back, work, how, canGrant, mayUseAi, rese
 
       <section className={`card ${c.part}`} aria-labelledby="ask-work-check-facts-heading">
         <h2 id="ask-work-check-facts-heading">The model and the limits</h2>
-        <dl className="meta" data-testid="ask-preview-facts">
+        <dl className={c.rows} data-testid="ask-preview-facts">
           <div>
             <dt>Task</dt>
             <dd data-code={p.task} title={codeTitle(aiTaskTerms, p.task)}>{labelOf(aiTaskTerms, p.task)}</dd>

@@ -133,6 +133,23 @@ export function howChoice(how: AskHow, consentMode?: 'once' | 'standing', mode: 
 }
 
 /**
+ * The one quiet line under the message box (the prototype's): the way chosen in a few words. Its whole meaning, and the
+ * most a question may hold, stand in "How POII answers", behind the box's button.
+ */
+export function howLine(how: AskHow, consentMode?: 'once' | 'standing'): string {
+  switch (how) {
+    case 'consent':
+      return consentMode === 'standing' ? 'Your standing approval covers this.' : 'Sending to AI is approved for this chat.';
+    case 'approve':
+      return 'You approve sending to AI once for this chat.';
+    case 'every_request':
+      return 'Nothing is sent to AI until you have checked it.';
+    case 'without_ai':
+      return 'Find only, no AI: nothing is sent to AI.';
+  }
+}
+
+/**
  * ADR-0019 §2 and ADR-0020 §7: the approvals `actorId` gave that are in force and may cover `chatId`: Ask once for this
  * chat, and standing approvals for the whole workspace that name Ask POII. Another person's approval never covers
  * anyone else's request.
@@ -593,10 +610,21 @@ export function placeHref(p: Pick<ChatCitationView, 'recordId' | 'sourceId' | 'r
  * cited. ADR-0025 §3: a passage of a file also names where it lies, in the words the Reader and a record's evidence use
  * ("Harbour report, revision 1, page 3").
  */
-export function placeName(p: Pick<ChatCitationView, 'recordId' | 'recordVersionNo' | 'revisionNo' | 'title' | 'available' | 'place'>): string {
-  if (!p.available || !p.title) return 'No longer available';
-  if (p.recordId) return p.recordVersionNo ? `${p.title}, version ${p.recordVersionNo}` : p.title;
-  return `${p.revisionNo ? `${p.title}, revision ${p.revisionNo}` : p.title}${placeSuffix(p)}`;
+export function placeName(p: Named): string {
+  const { title, detail } = placeWordsOf(p);
+  return detail ? `${title}, ${detail}` : title;
+}
+
+type Named = Pick<ChatCitationView, 'recordId' | 'recordVersionNo' | 'revisionNo' | 'title' | 'available' | 'place'>;
+
+/**
+ * placeName in its two parts, for a row or a heading that leads with the title and says the rest quietly under it: "Meeting
+ * notes" and "revision 2, page 3"; "Ship on Friday" and "version 3".
+ */
+export function placeWordsOf(p: Named): { title: string; detail: string } {
+  if (!p.available || !p.title) return { title: 'No longer available', detail: '' };
+  if (p.recordId) return { title: p.title, detail: p.recordVersionNo ? `version ${p.recordVersionNo}` : '' };
+  return { title: p.title, detail: `${p.revisionNo ? `, revision ${p.revisionNo}` : ''}${placeSuffix(p)}`.replace(/^, /, '') };
 }
 
 /** An item's name, as a citation's. */
@@ -861,6 +889,9 @@ export type NumberedPlace = {
   key: string;
   href: string | null;
   name: string;
+  /** `name` in its two parts (placeWordsOf). */
+  title: string;
+  detail: string;
   label: ChatCitationLabel;
   quote: string | null;
   /** The statements that cite it, by number. */
@@ -894,7 +925,7 @@ export function numberedPlaces(statements: ReadonlyArray<{ statementNo: number; 
         continue;
       }
       byKey.set(key, {
-        no: byKey.size + 1, key, href: placeHref(c), name: placeName(c), label: c.label, quote: c.quote, statements: [st.statementNo],
+        no: byKey.size + 1, key, href: placeHref(c), name: placeName(c), ...placeWordsOf(c), label: c.label, quote: c.quote, statements: [st.statementNo],
         recordId: c.recordId, sourceId: c.sourceId, revisionId: c.revisionId, startChar: c.startChar, endChar: c.endChar,
       });
     }

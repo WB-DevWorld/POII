@@ -16,8 +16,9 @@
 // (AskDock); without scripting it sits at the end of the chat. On a tablet and a desktop it stays at the foot of the
 // chat's column as the chat scrolls (chat.module.css, no script).
 //
-// The prototype's chat: the page opens with a row, not a big title: "Ask POII" › the chat's title, and "Saved in POII",
-// which opens the chat in the reading view. A citation's numbered chip opens the panel at that place (`cite`). The
+// The prototype's chat: the page opens with one quiet row, not a big title: "Ask POII" › the chat's title, "Saved in
+// POII", which opens the chat in the reading view, and on a phone and a tablet the way to the evidence, which an answer's
+// "N sources" opens too. A citation's numbered chip opens the panel at that place (`cite`). The
 // approval in force is one quiet line under the message box.
 //
 // ADR-0024 §13, a chat of "Work with a model": its scope in one line at the top ("Looks in: … · change", and "Stop
@@ -31,7 +32,7 @@ import {
   AI_CONSENT_DEFAULT_CEILING_USD, AI_CONSENT_EXPIRY_HOURS, AI_CONSENT_MAX_CEILING_USD, CHAT_ATTACH_FILE_JOB, CHAT_ATTACHMENT_MAX_BYTES,
   CHAT_ATTACHMENTS_PER_MESSAGE, CHAT_INSTRUCTIONS_MAX_CHARS, CHAT_MAX_TURNS, type AiConsentView, type AiSentView,
   type AiUsageResponse, type ChatDetail, type ChatTurnPreviewResponse, type ChatTurnView, type CurrentDecision, type JobView,
-  type ReadingView,
+  type ReadingView, type RecordDetail,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskCheckField } from '@/components/ai/AskCheckField';
@@ -39,6 +40,7 @@ import { AskDock } from '@/components/ai/AskDock';
 import { AskHowFields, type ApprovalFacts } from '@/components/ai/AskHowFields';
 import { AskWorkFields } from '@/components/ai/AskWorkFields';
 import { MessageBox } from '@/components/ai/MessageBox';
+import { Icon } from '@/components/Icon';
 import { markedText } from '@/components/MarkedText';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
@@ -194,7 +196,13 @@ export default async function ChatPage({ params, searchParams }: { params: Param
   const status = ai ? setup.status : null;
   const consents = ai ? setup.consents : null;
   // The spending left comes with the menu's own call when it is there (lib/frame).
-  const usage = ai ? (frame?.ok && frame.data.aiUsage ? ({ ok: true, data: frame.data.aiUsage } as const) : await apiTry<AiUsageResponse>('/v1/ai/usage')) : null;
+  // Where the place shown is a record, the passage that record rests on is read with it: at most one call more, in the
+  // same second round, and none where the address already asked for more in the first (owner's page budget: six calls).
+  const mayAskMore = !readingJobs && !checkPreview && !againRead;
+  const [usage, focusRecord] = await Promise.all([
+    ai ? (frame?.ok && frame.data.aiUsage ? ({ ok: true, data: frame.data.aiUsage } as const) : apiTry<AiUsageResponse>('/v1/ai/usage')) : null,
+    mayAskMore && focus?.recordId && focus.href ? apiTry<RecordDetail>(`/v1/records/${encodeURIComponent(focus.recordId)}`) : null,
+  ]);
   // The source a source chat is about is named in the chat itself (owner's page budget).
   const scopeSource = scopeSourceId ? ({ ok: true, data: chat.scopeSource } as const) : null;
   // A mark's state: as its record says, and Replaced too for a confirmed decision an approval replaced.
@@ -338,22 +346,31 @@ export default async function ChatPage({ params, searchParams }: { params: Param
     <section className={e.chatPage} data-testid="ask-chat-page" data-chat={chat.id}>
       <div className={e.layout}>
       <div className={e.column}>
-      {/* The head as a row (the prototype's chat): the way back, the chat's title as the page's h1 at the size of the
-          words around it, and "Saved in POII", which opens the chat in the reading view. */}
+      {/* The head as one quiet row (the prototype's chat): the way back, the chat's title as the page's h1 at the size of
+          the words around it, "Saved in POII", which opens the chat in the reading view, and, where the evidence is not
+          beside the chat (a phone and a tablet), the way to open it. Then where the chat looks and its model, in small. */}
       <div className={e.head}>
         <p className={`crumbs ${e.crumb}`}>
-          <a href="/ask">Ask POII</a>
+          <a href="/ask">
+            <Icon name="right" />
+            <span className={e.crumbWords}>Ask POII</span>
+          </a>
           <span className={e.crumbSep} aria-hidden="true">›</span>
         </p>
-        <h1 className={e.title}>{chat.title}</h1>
+        <h1 className={e.title} title={chat.title}>{chat.title}</h1>
         <a className={e.saved} href={chatReadingHref(chat.id)} data-testid="ask-reading-link">
           <span className="tag ok">
-            <span aria-hidden="true">✓ </span>Saved in POII
+            <span aria-hidden="true">✓ </span>Saved<span className={e.savedIn}> in POII</span>
           </span>
           <span className="visually-hidden">: open it in the reading view</span>
         </a>
+        <a className={e.opener} href={evidenceHref(chat.id, { before, view: evidenceView, turn: shownTurn?.turnNo })} data-testid="ask-evidence-open">
+          <Icon name="panel" />
+          <span className={e.openerWords}>Show the evidence</span>
+          <span className="visually-hidden">: where it was said, marks, what was sent</span>
+        </a>
       </div>
-      <p className={s.facts} data-testid="ask-chat-facts">
+      <p className={e.facts} data-testid="ask-chat-facts">
         {isWork ? (
           <span data-code="model" title={codeTitle(chatModeTerms, 'model')}>{labelOf(chatModeTerms, 'model')}</span>
         ) : (
@@ -371,6 +388,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         {chat.provider && chat.tier ? ` · ${providerLabel(chat.provider)} · ${tierLabel(chat.tier)}` : ''}
         {chat.aiAllowedRequested ? '' : ' · never send to AI'}
       </p>
+      <div className={e.inner}>
       {work ? (
         <div className={s.scopeLine} data-testid="ask-work-scope-line" data-files={work.scope.scope.files.kind} data-chats={work.scope.scope.chats.kind}>
           <span>{scopeLine(work)}</span>
@@ -386,13 +404,6 @@ export default async function ChatPage({ params, searchParams }: { params: Param
           ) : null}
         </div>
       ) : null}
-      {/* A phone and a tablet: the evidence opens over the chat. A desktop shows it beside the chat, always. */}
-      <p className={e.opener}>
-        <a className={e.ghost} href={evidenceHref(chat.id, { before, view: evidenceView, turn: shownTurn?.turnNo })} data-testid="ask-evidence-open">
-          Show the evidence: where it was said, marks, what was sent
-        </a>
-      </p>
-
       <PageNotice notice={sp.notice} />
       {first(sp.withdrawn) ? (
         <p className="notice ok" role="status" data-testid="ask-withdrawn">
@@ -488,7 +499,6 @@ export default async function ChatPage({ params, searchParams }: { params: Param
               dock="chat"
               ways={choices}
               consentMode={covering?.mode}
-              mode={chat.mode}
               models={{ fixed: modelInfo?.model ? shortModelName(modelInfo.model) : null }}
               menuOpen={howOpen}
               menu={
@@ -538,6 +548,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         <ChatCheck chatId={chat.id} turnNo={checkNo} preview={checkPreview} usage={usage} cancelHref={chatHref(chat.id, {}, turnAnchor(checkNo))} />
       ) : null}
       </div>
+      </div>
 
       <ChatEvidence
         chatId={chat.id}
@@ -552,6 +563,7 @@ export default async function ChatPage({ params, searchParams }: { params: Param
         places={places}
         focus={focus}
         focusContext={focusContext}
+        focusRecord={focusRecord?.ok ? focusRecord.data : null}
         closeHref={closeHref}
       />
       </div>

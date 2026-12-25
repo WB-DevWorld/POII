@@ -166,22 +166,27 @@ export function AskWorkFields({ idPrefix, lookIn, chats, attach, instructions, t
   );
 }
 
-/** The mode line of a new chat (ADR-0024 §13): two plain choices with one line each. */
+/**
+ * The mode of a new chat (ADR-0024 §13): two plain choices side by side, drawn as one switch over the message box, and in
+ * one line under them what the chosen one does. Radio buttons, so it works without JavaScript; the stylesheet shows the
+ * line of the one checked (ask.module.css, .modes), and both where a browser has no :has().
+ */
 export function AskModeFields({ idPrefix, checked }: { idPrefix: string; checked: 'records' | 'model' }) {
   const id = (name: string) => `${idPrefix}-${name}`;
+  const modes = ['records', 'model'] as const;
   return (
-    <fieldset className={s.how} data-testid="ask-mode">
+    <fieldset className={s.modes} data-testid="ask-mode">
       <legend>How this chat works</legend>
-      {(['records', 'model'] as const).map(mode => (
-        <div key={mode}>
-          <label className={s.choice} htmlFor={id(`mode-${mode}`)}>
+      <div className={s.modeSwitch}>
+        {modes.map(mode => (
+          <label key={mode} className={s.mode} htmlFor={id(`mode-${mode}`)}>
             <input
               type="radio"
               id={id(`mode-${mode}`)}
               name="mode"
               value={mode}
               defaultChecked={mode === checked}
-              aria-describedby={id(`mode-${mode}-line`)}
+              aria-describedby={`${id(`mode-${mode}-line`)} ${id('mode-kept')}`}
               data-testid="ask-mode-choice"
               data-mode={mode}
             />
@@ -189,12 +194,16 @@ export function AskModeFields({ idPrefix, checked }: { idPrefix: string; checked
               {labelOf(chatModeTerms, mode)}
             </span>
           </label>
-          <p className={s.meaning} id={id(`mode-${mode}-line`)}>
-            {MODE_LINES[mode]}
-          </p>
-        </div>
-      ))}
-      <p className="hint">A chat keeps the way it works from its start; to change it, start a new chat.</p>
+        ))}
+      </div>
+      <p className={s.modeWords}>
+        {modes.map(mode => (
+          <span key={mode} className={s.modeLine} id={id(`mode-${mode}-line`)} data-mode={mode}>
+            {MODE_LINES[mode]}{' '}
+          </span>
+        ))}
+        <span id={id('mode-kept')}>A chat keeps this choice.</span>
+      </p>
     </fieldset>
   );
 }

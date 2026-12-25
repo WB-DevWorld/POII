@@ -5,6 +5,7 @@
 // Everything is text, never HTML: what a source, a file or an answer says is data.
 import type { ChatWorkMessage } from '@poii/contracts';
 import s from '@/app/ask/ask.module.css';
+import x from '@/components/ai/ExactText.module.css';
 
 type Tool = { name: string; description: string; parameters: Record<string, unknown> };
 
@@ -45,7 +46,7 @@ export function AskWorkRequest({ head, messages, tense, idPrefix, firstNo = 1 }:
               <section key={tool.name} aria-labelledby={`${idPrefix}-tool-${tool.name}`}>
                 <h3 id={`${idPrefix}-tool-${tool.name}`} className="mono">{tool.name}</h3>
                 <p className={s.statementText}>{tool.description}</p>
-                <pre className="source" role="region" aria-label={`What ${tool.name} takes`} tabIndex={0}>
+                <pre className={`source ${x.text}`} role="region" aria-label={`What ${tool.name} takes`} tabIndex={0}>
                   {JSON.stringify(tool.parameters, null, 2)}
                 </pre>
               </section>
@@ -53,7 +54,7 @@ export function AskWorkRequest({ head, messages, tense, idPrefix, firstNo = 1 }:
           </details>
           <details className={s.more}>
             <summary>The instructions POII sends first ({head.instructions.length.toLocaleString('en-US')} characters)</summary>
-            <pre className="source" role="region" aria-label="The instructions that are sent first" tabIndex={0} data-testid="ask-work-request-instructions">
+            <pre className={`source ${x.text}`} role="region" aria-label="The instructions that are sent first" tabIndex={0} data-testid="ask-work-request-instructions">
               {head.instructions}
             </pre>
           </details>
@@ -69,7 +70,7 @@ export function AskWorkRequest({ head, messages, tense, idPrefix, firstNo = 1 }:
               {head ? ` of ${total}` : ''}: {heading(message)}
             </h3>
             {message.kind === 'user' || message.kind === 'assistant' ? (
-              <pre className="source" role="region" aria-label={`Message ${no}, the text that ${tense}`} tabIndex={0}>
+              <pre className={`source ${x.text}`} role="region" aria-label={`Message ${no}, the text that ${tense}`} tabIndex={0}>
                 {message.text}
               </pre>
             ) : message.kind === 'reply' ? (
@@ -82,7 +83,7 @@ export function AskWorkRequest({ head, messages, tense, idPrefix, firstNo = 1 }:
                 {message.results.map((result, j) => (
                   <pre
                     key={`${result.callId}-${j}`}
-                    className="source"
+                    className={`source ${x.text}`}
                     role="region"
                     aria-label={`Message ${no}, the result of read ${j + 1}, the text that ${tense}`}
                     tabIndex={0}
