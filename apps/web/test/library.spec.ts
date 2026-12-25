@@ -97,7 +97,7 @@ test('an export is uploaded, read, chosen item by item, imported as never-send a
   await page.getByTestId('start-review').click();
   await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?review=/);
   await expect(page.getByTestId('review-bar')).toContainText('0 of 2 done');
-  await expect(page.getByTestId('reader-summary')).toContainText('Never sent to AI');
+  await expect(page.getByTestId('reader-never-send')).toHaveText('Never sent to AI');
   await page.getByTestId('review-bar').getByRole('button', { name: 'Done with this one, next conversation' }).click();
   await expect(page.getByTestId('review-bar')).toContainText('1 of 2 done');
   await page.getByTestId('review-bar').getByRole('button', { name: 'Done reviewing' }).click();

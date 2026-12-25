@@ -52,7 +52,7 @@ export default async function ItemPage({ params }: { params: Params }) {
   if (!preview.ok) {
     return (
       <section className={s.library}>
-        <nav className={r.crumbs} aria-label="Where this item is">
+        <nav className={`crumbs ${r.crumbs}`} aria-label="Where this item is">
           <a href="/imports/library">Bring in</a> <span aria-hidden="true">›</span> <a href={here}>{name}</a>
         </nav>
         <h1>An item of an upload</h1>
@@ -82,16 +82,20 @@ export default async function ItemPage({ params }: { params: Params }) {
   return (
     <div className={r.reader} data-testid="library-item" data-import-status={item.importStatus}>
       <header className={r.head}>
-        <nav className={r.crumbs} aria-label="Where this item is" data-testid="item-crumbs">
+        <nav className={`crumbs ${r.crumbs}`} aria-label="Where this item is" data-testid="item-crumbs">
           <a href="/imports/library">Bring in</a> <span aria-hidden="true">›</span> <a href={here}>{name}</a>{' '}
           <span aria-hidden="true">›</span> <span aria-current="page">{where}</span>
         </nav>
-        <h1>{item.title}</h1>
-        <p className="lede" data-testid="page-purpose">
+        <div className={r.headRow}>
+          <div className={r.headText}>
+            <h1>{item.title}</h1>
+            <p className={r.lead} data-testid="page-purpose">
           {conversation
             ? 'One conversation from an export, to read before you decide whether it comes into POII.'
             : 'One document from an upload, to read before you decide whether it comes into POII.'}
-        </p>
+            </p>
+          </div>
+        </div>
         <div className={s.well} role="status" data-testid="item-status">
           <span className={`tag ${STATUS_TONE[item.importStatus]}`.trim()} data-code={item.importStatus} title={codeTitle(importItemStatusTerms, item.importStatus)}>
             {labelOf(importItemStatusTerms, item.importStatus)}
@@ -117,13 +121,7 @@ export default async function ItemPage({ params }: { params: Params }) {
             <span />
           )}
         </nav>
-        <p className={r.meta} data-testid="item-meta">
-          {conversation
-            ? `${plural(item.messageCount ?? 0, 'message', 'messages')}${item.createdAt ? ` · started ${formatDay(item.createdAt)}` : ''}`
-            : `Document · ${item.fileName}`}
-          {project ? ` · project “${project}” in the export` : ''}
-        </p>
-        <p className={s.tags}>
+        <p className={r.headTags}>
           <span className="tag" data-code={item.existingState} title={codeTitle(importStateTerms, item.existingState)}>
             {labelOf(importStateTerms, item.existingState)}
           </span>
@@ -135,6 +133,18 @@ export default async function ItemPage({ params }: { params: Params }) {
           >
             {decided ? `Chosen: ${labelOf(importDecisionTerms, item.decision)}` : labelOf(importDecisionTerms, item.decision)}
           </span>
+        </p>
+      </header>
+
+      <ItemText text={text} layout={layout} blocks={blocks} parts={parts} label={conversation ? 'The conversation' : 'The document'} />
+
+      {/* Under the text, as in the Reader: what else is known of it. */}
+      <footer className={r.about}>
+        <p className={r.meta} data-testid="item-meta">
+          {conversation
+            ? `${plural(item.messageCount ?? 0, 'message', 'messages')}${item.createdAt ? ` · started ${formatDay(item.createdAt)}` : ''}`
+            : `Document · ${item.fileName}`}
+          {project ? ` · project “${project}” in the export` : ''}
         </p>
         <p className={r.meta} data-testid="item-state">
           {importStateTerms[item.existingState]?.meaning}
@@ -154,9 +164,7 @@ export default async function ItemPage({ params }: { params: Params }) {
             ['Written above the messages', note],
           ]}
         />
-      </header>
-
-      <ItemText text={text} layout={layout} blocks={blocks} parts={parts} label={conversation ? 'The conversation' : 'The document'} />
+      </footer>
 
       <ActionForm action={decideOneAction} aria-label="Choose what to do with this item" className={s.actbar} testId="decide-one">
         <input type="hidden" name="batchId" value={batchId} />
