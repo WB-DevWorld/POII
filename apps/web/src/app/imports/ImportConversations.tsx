@@ -93,7 +93,7 @@ export function ImportConversations({ children }: { children?: ReactNode }) {
       <div className="card">
         <h2>A few conversations from an export file</h2>
         <label htmlFor="import-file">Export file (conversations.json)</label>
-        <FilePick words="Or drop the file here.">
+        <FilePick words="Choose the file, or drop it on the box.">
           <input id="import-file" type="file" accept=".json,application/json" ref={input} onChange={e => choose(e.currentTarget.files)} disabled={pending} data-testid="import-file" />
         </FilePick>
         {children}

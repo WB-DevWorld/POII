@@ -84,7 +84,7 @@ export function ExportUploader({ accept }: { accept: string }) {
   return (
     <div className={`card ${styles.uploader}`} data-testid="export-uploader">
       <label htmlFor="export-files">Choose the export, or the files</label>
-      <FilePick words="Or drop them here. Large files go up in parts.">
+      <FilePick words="Choose them, or drop them on the box. Large files go up in parts.">
         <input
           id="export-files"
           type="file"

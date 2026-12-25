@@ -133,7 +133,7 @@ export function FileSendField({
 
   return (
     <>
-      <FilePick words="Or drop a file here.">
+      <FilePick words="Choose a file, or drop one on the box.">
         <input ref={input} id={id} name={name} type="file" accept={accept} onChange={choose} aria-describedby={describedBy} />
       </FilePick>
       {said ? (

@@ -731,7 +731,7 @@ a.detailsLink[aria-current='true'] {
 
 /* The title in the serif, as the prototype's evidence pane has it. */
 .detailsTitle {
-  margin: 0 0 var(--space-3);
+  margin: var(--space-2) 0 var(--space-3);
   font-size: var(--text-2xl);
   line-height: 1.15;
 }
@@ -928,18 +928,13 @@ a.where,
   }
 
   .row[data-selected] {
-    margin-inline: calc(-1 * var(--space-2));
     padding-inline: var(--space-2);
   }
 
   .row > .detailsLink {
     width: var(--target);
-    margin-inline: calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+    margin-left: calc(-1 * var(--space-2));
     padding: 0;
-  }
-
-  .row[data-selected] > .detailsLink {
-    margin-right: 0;
   }
 
   /* Close shares the handle's line. */

@@ -1,17 +1,8 @@
-/* A file field as a drop zone (components/FilePick.tsx). The field and the words share one grid cell: the field is the
-   box itself, its button at the top, and the words sit under the button without taking the pointer from it. */
-.zone {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.zone > * {
-  grid-area: 1 / 1;
-}
-
+/* A file field as a drop zone (components/FilePick.tsx): the field itself is the dashed box, taller where there is a mouse
+   to drop with, and the words under it say so. */
 .zone input[type='file'] {
-  height: 100%;
-  padding: var(--space-4);
+  display: block;
+  padding: var(--space-3);
   border: 1.5px dashed var(--line-strong);
   border-radius: var(--radius-card);
   background: var(--bg);
@@ -21,17 +12,19 @@
   border-color: var(--accent);
 }
 
-.zone .words {
+.words {
   display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .zone .words {
+  .zone input[type='file'] {
+    padding: 1.75rem var(--space-5);
+  }
+
+  .words {
     display: block;
-    margin: 0;
-    padding: calc(var(--space-4) + var(--control-height) + var(--space-3)) var(--space-4) var(--space-4) calc(var(--space-4) + 2px);
+    margin: var(--space-2) 0 0;
     color: var(--muted);
     font-size: var(--text-sm);
-    pointer-events: none;
   }
 }
