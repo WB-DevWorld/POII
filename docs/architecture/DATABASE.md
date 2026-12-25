@@ -1,6 +1,6 @@
 # Database
 
-PostgreSQL 17, one database for each environment. The schema is `apps/api/src/db/schema/`; the migrations are `apps/api/drizzle/`. **VERIFIED** on 2026-12-24: migrations 0000 to 0029, applied to an empty database, make the 77 tables below and `poii_migrations`, which records them. No PostgreSQL extension is needed.
+PostgreSQL 17, one database for each environment. The schema is `apps/api/src/db/schema/`; the migrations are `apps/api/drizzle/`. **VERIFIED** on 2026-12-24: migrations 0000 to 0029, applied to an empty database, make 77 of the tables below and `poii_migrations`, which records them; 0030 adds `auth_two_factor`. No PostgreSQL extension is needed.
 
 ## The core
 
@@ -27,7 +27,7 @@ A **source** is original material. A **record** is a fact, requirement, decision
 | --- | --- |
 | Workspace and record (`index.ts`) | `instance_info`, `workspace`, `actor`, `source`, `source_revision`, `source_revision_part`, `source_passage`, `source_tombstone`, `source_arrival`, `record`, `record_version`, `record_evidence`, `approval`, `audit_event`, `idempotency_key`, `export_run` |
 | People (`people.ts`) | `workspace_member`, `invitation`, `member_ai_allowance`, `member_ai_cap` |
-| Sign-in (`auth.ts`, `identity.ts`) | `auth_user`, `auth_session`, `auth_account`, `auth_verification`, `identity_link`, `accesslobby_session`, `owner_token` |
+| Sign-in (`auth.ts`, `identity.ts`) | `auth_user`, `auth_session`, `auth_account`, `auth_verification`, `auth_two_factor`, `identity_link`, `accesslobby_session`, `owner_token` |
 | Connector (`connector.ts`) | `auth_oauth_client`, `auth_oauth_resource`, `auth_oauth_client_resource`, `auth_oauth_refresh_token`, `auth_oauth_access_token`, `auth_oauth_consent`, `auth_oauth_client_assertion`, `connector_grant` |
 | Saved chats (`capture.ts`) | `capture_connection`, `capture_chat`, `capture_message` |
 | Files and organising (`organise.ts`, `labels.ts`, `suggestions.ts`, `recognition.ts`) | `project`, `folder`, `source_project`, `folder_source`, `organise_rule`, `person_setting`, `label`, `label_assignment`, `organise_suggestion`, `organise_passage_done`, `source_identifier`, `source_link` |

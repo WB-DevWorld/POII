@@ -13,6 +13,7 @@
 // ADR-0015 §13: with POII_CONNECTOR_ENABLED=true, the oauth-provider plugin (modules/connector/connector-oauth.ts) makes
 // the same instance an OAuth 2.1 authorisation server for the connector; its authorize, token and revoke endpoints (and
 // register, with open registration) join the HTTP allowlist, and only they accept a Basic client authentication header.
+// ADR-0009 Amendment 1: a person may turn on a second step for their password sign-in (second-step.auth-plugin.ts).
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { betterAuth } from 'better-auth';
@@ -36,6 +37,7 @@ import { bootstrapOwnerWorkspace, isLoopbackUrl } from './local-owner.identity.j
 import { ACCESSLOBBY_AUTH_PATHS, accessLobbyPlugin } from './accesslobby-oidc.auth-plugin.js';
 import { AccessLobbyClient } from './accesslobby-oidc.identity.js';
 import { AccessLobbySessions } from './accesslobby-oidc.auth-sessions.js';
+import { SECOND_STEP_AUTH_PATHS, secondStepPlugins } from './second-step.auth-plugin.js';
 // ADR-0015 §13 connector
 import { CLIENT_AUTHENTICATION_PATHS, connectorAuthPaths, connectorOAuthPlugin } from '../modules/connector/connector-oauth.js';
 
@@ -66,7 +68,7 @@ export const CLIENT_IP_HEADER = 'x-poii-client-ip';
 /** Better Auth endpoints reachable over HTTP. Everything else it ships answers 404; sign-up answers 403. */
 export const HTTP_AUTH_PATHS: ReadonlySet<string> = new Set([
   '/sign-in/username', '/sign-out', '/get-session', '/list-sessions', '/revoke-session', '/revoke-sessions',
-  '/revoke-other-sessions', '/change-password', '/ok',
+  '/revoke-other-sessions', '/change-password', '/ok', ...SECOND_STEP_AUTH_PATHS,
 ]);
 
 const unauthenticated = (message = 'Sign in first') => new AppError(401, 'unauthenticated', message);
@@ -156,7 +158,12 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
       disableCSRFCheck: false,
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
     },
-    plugins: [username(), ...(accessLobby ? [accessLobby] : []), ...(connector ? [connector] : [])],
+    // The connector comes after the second step: it continues only with a session that is still there then.
+    plugins: [
+      username(),
+      ...secondStepPlugins({ db, secret: settings.auth.sessionSecret!, audit: hooks.audit, log: hooks.log }),
+      ...(accessLobby ? [accessLobby] : []), ...(connector ? [connector] : []),
+    ],
     hooks: {
       before: createAuthMiddleware(async ctx => {
         // Server-side auth.api calls (the bootstrap) carry no request and are trusted.
@@ -179,7 +186,9 @@ function createAuth(db: Db, settings: SignInSettings, hooks: {
       }),
       after: createAuthMiddleware(async ctx => {
         if (!ctx.request || isAPIError(ctx.context.returned)) return;
-        const action = AUDITED[ctx.path];
+        // The right password of a person with a second step is not a sign-in yet; the code completes it (second-step.auth-plugin.ts).
+        const asked = ctx.path === '/sign-in/username' && (ctx.context.newSession?.user as { twoFactorEnabled?: boolean } | undefined)?.twoFactorEnabled === true;
+        const action = asked ? 'auth.second_step_asked' : AUDITED[ctx.path];
         const userId = ctx.context.newSession?.user.id ?? ctx.context.session?.user.id;
         if (!action || !userId) return;
         await hooks.audit(userId, action).catch(error => hooks.log({ event: 'identity.audit_failed', action, message: String(error) }));
@@ -252,7 +261,7 @@ export class BetterAuthIdentity implements IdentityPort {
       hasOwnerUser: () => this.hasOwnerUser(),
       isOwnerUser: userId => this.isOwnerUser(userId),
       sessionVerdict: userId => this.sessionVerdict(userId),
-      audit: (userId, action) => this.auditUser(userId, action),
+      audit: (userId, action, details) => this.auditUser(userId, action, details),
       auditOwner: (action, details, userId) => this.auditOwner(action, details, userId), // #17
       log: this.log,
       accessLobbySessions: this.accessLobbySessions,
@@ -508,12 +517,12 @@ export class BetterAuthIdentity implements IdentityPort {
     }
   }
 
-  private async auditUser(userId: string, action: string): Promise<void> {
+  private async auditUser(userId: string, action: string, details: Record<string, unknown> = {}): Promise<void> {
     const row = (await this.db.orm.select({ actor }).from(authUser)
       .innerJoin(actor, eq(actor.id, authUser.actorId)).where(eq(authUser.id, userId)).limit(1))[0];
     if (!row) return;
     await this.db.orm.insert(auditEvent).values({
-      id: newId(), workspaceId: row.actor.workspaceId, actorId: row.actor.id, action, targetType: 'actor', targetId: row.actor.id, details: {},
+      id: newId(), workspaceId: row.actor.workspaceId, actorId: row.actor.id, action, targetType: 'actor', targetId: row.actor.id, details,
     });
   }
 }

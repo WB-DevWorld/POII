@@ -71,7 +71,7 @@ Names only. Values never go into this repository, an issue, a pull request or a 
 | Setting | Where it lives today | On the new server |
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | Dokploy only | a new one: the database is new |
-| `POII_SESSION_SECRET` | Dokploy only | a new one, never the other environment's |
+| `POII_SESSION_SECRET` | Dokploy only | a new one, never the other environment's; where an existing database is kept, see [second-step-lost.md](second-step-lost.md) |
 | `WEB_BASE_URL` | Dokploy; not secret | the same `https://` host as before |
 | `API_IMAGE`, `WEB_IMAGE`, `GIT_SHA` | Dokploy; the manifests | the manifest's `api`, `web` and `sourceSha` (step 6) |
 | `POII_IDENTITY_ADAPTER`, `POII_OWNER_LOGIN` | Dokploy; not secret | as before: staging uses local sign-in (`local-signin`); the login only if it was not the default |

@@ -49,6 +49,7 @@ export const MAX_REPORTS_PER_DOCUMENT = 50;
 export const PAGE_ROUTES = [
   '/',
   '/account',
+  '/account/second-step',
   '/ai/check/[sourceId]',
   '/ai/organise',
   '/ai/sent/[previewId]',
@@ -110,6 +111,7 @@ export type PageRoute = (typeof PAGE_ROUTES)[number];
  */
 export const NOT_TIMED_PAGES = [
   '/signin',
+  '/signin/second-step',
   '/invitations/[secret]',
   '/s/[secret]',
   '/offline',

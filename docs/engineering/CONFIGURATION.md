@@ -12,7 +12,7 @@ Every setting POII reads. **VERIFIED** against the code on 2026-12-24; a test ke
 | `POSTGRES_PASSWORD` | none | Required | Password of the database |
 | `WEB_BASE_URL` | `http://localhost:3000` | Required | Public address of the web app. Decides cookies and HSTS |
 | `API_INTERNAL_URL` | `http://localhost:3001` | Fixed | Where the web server finds the API |
-| `POII_SESSION_SECRET` | none | Required | Signs sessions; 32 characters or more. Needed for password sign-in. Changing it signs everyone out |
+| `POII_SESSION_SECRET` | none | Required | Signs sessions; 32 characters or more. Needed for password sign-in. Changing it signs everyone out, and makes every [second step](../runbooks/second-step-lost.md) unreadable |
 | `API_IMAGE`, `WEB_IMAGE`, `GIT_SHA` | — | Required | Set by the deploy workflow |
 
 `POII_IDENTITY_ADAPTER` must be `local-signin` on any server. The default, `local-owner`, signs every visitor in as the owner. POII refuses it on a public address unless `POII_ALLOW_LOCAL_OWNER_REMOTE=true`. **Never set that on a server.**

@@ -2009,6 +2009,31 @@ export const SignInResponse = z.object({
 });
 export type SignInResponse = z.infer<typeof SignInResponse>;
 
+// ADR-0009 Amendment 1: a second step at password sign-in (Better Auth's two-factor plugin, POII's rules around it).
+
+/** The API's cookie between a right password and its code (`__Secure-` as for the session cookie). It is no session. */
+export const AUTH_SECOND_STEP_COOKIE = 'poii.two_factor';
+export const AUTH_SECOND_STEP_COOKIE_SECURE = '__Secure-poii.two_factor';
+
+/** `POST /v1/auth/sign-in/username` for a person with a second step: no session yet, a code is still needed. */
+export const SignInSecondStepResponse = z.object({ twoFactorRedirect: z.literal(true), twoFactorMethods: z.array(z.string()) });
+export type SignInSecondStepResponse = z.infer<typeof SignInSecondStepResponse>;
+
+/** `POST /v1/auth/two-factor/enable`: a new key, not in force until one right code (`verify-totp`). */
+export const SecondStepStartRequest = z.object({ password: z.string().min(1).max(128) });
+export type SecondStepStartRequest = z.infer<typeof SecondStepStartRequest>;
+/** The key (inside `totpURI`) and the recovery codes, in this response only. */
+export const SecondStepStartResponse = z.object({ method: z.literal('totp'), totpURI: z.string(), backupCodes: z.array(z.string()) });
+export type SecondStepStartResponse = z.infer<typeof SecondStepStartResponse>;
+
+/** `POST /v1/auth/two-factor/verify-totp` (six digits) and `/verify-backup-code` (a recovery code). */
+export const SecondStepCodeRequest = z.object({ code: z.string().min(1).max(64) });
+export type SecondStepCodeRequest = z.infer<typeof SecondStepCodeRequest>;
+
+/** `POST /v1/auth/two-factor/disable`: the password and a code from the app or a recovery code. */
+export const SecondStepOffRequest = z.object({ password: z.string().min(1).max(128), code: z.string().min(1).max(64) });
+export type SecondStepOffRequest = z.infer<typeof SecondStepOffRequest>;
+
 /** `POST /v1/auth/change-password`; POII always revokes the other sessions. */
 export const ChangePasswordRequest = z.object({
   currentPassword: z.string().min(1).max(128),

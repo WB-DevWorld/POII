@@ -185,6 +185,9 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   { name: 'Undoing a rule', path: s => `/rules?undo=${s.ruleId}#confirm-${s.ruleId}` },
   { name: 'Glossary', path: '/glossary' },
   { name: 'Account', path: '/account' },
+  // ADR-0009 Amendment 1. Under local-owner (as here) the page that says there is no sign-in to add a step to;
+  // second-step.signin.spec.ts checks every state of both pages with sign-in on, at sizes too.
+  { name: 'Second step', path: '/account/second-step' },
   { name: 'Settings', path: '/settings' },
   { name: 'People', path: '/settings/people' },
   // ADR-0015 §11: the limits and what was spent. Under local-owner (as here) the owner gets the "needs sign-in" note.
@@ -197,6 +200,7 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   // page that says so; connector-settings.signin.spec.ts checks it with the connector on, its lists filled, at sizes too.
   { name: 'Assistants', path: '/settings/connector' },
   { name: 'Sign in', path: '/signin', menu: false },
+  { name: 'Sign in, second step', path: '/signin/second-step', menu: false },
   // What the service worker shows when POII cannot be reached (ADR-0015 §10): kept on the device, so no menu.
   { name: 'The offline page', path: '/offline', menu: false },
   // The copies a device keeps for reading offline, as the service worker fetches them (offline.spec.ts): no menu either.

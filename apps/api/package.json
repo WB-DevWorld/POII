@@ -14,6 +14,7 @@
     "test": "node --import tsx --test test/*.test.ts",
     "backup:run": "tsx src/backup-cli.ts",
     "backup:age": "tsx src/backup-age-cli.ts",
+    "second-step:off": "tsx src/ops/sign-in-second-step-off.ts",
     "passages:backfill": "tsx src/ops/passages-backfill.ts",
     "synthetic:workspace": "tsx src/ops/synthetic-workspace.ts",
     "search:speed": "tsx src/ops/search-speed.ts",

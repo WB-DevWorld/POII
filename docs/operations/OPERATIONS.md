@@ -83,7 +83,7 @@ There is no on-call rota. The owner is the only person who can change servers an
 ### A secret has leaked
 
 1. Replace it where it was issued. Removing it from Git does not help.
-2. By kind: **AI key**, at the provider. **Owner token or share link**, revoke it in POII; it stops at the next request. **`POII_SESSION_SECRET`**, change it; everyone signs in again. **AccessLobby key**, change it; its sessions end. **Database password, bucket key, metrics token**, change both sides. **Bot key**, make a new one on GitHub ([setup](../runbooks/owner-setup.md)). **Private backup key**, make a new pair, and treat every copy of older backups as readable.
+2. By kind: **AI key**, at the provider. **Owner token or share link**, revoke it in POII; it stops at the next request. **`POII_SESSION_SECRET`**, change it; everyone signs in again, and whoever had the second step on needs it [turned off](../runbooks/second-step-lost.md) first. **AccessLobby key**, change it; its sessions end. **Database password, bucket key, metrics token**, change both sides. **Bot key**, make a new one on GitHub ([setup](../runbooks/owner-setup.md)). **Private backup key**, make a new pair, and treat every copy of older backups as readable.
 3. Look in the audit log for what was done with it.
 4. If personal data may have been seen, the owner decides whom to tell. The law may set a short time limit.
 
