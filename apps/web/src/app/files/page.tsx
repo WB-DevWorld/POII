@@ -4,6 +4,7 @@ import type { BrowseResponse, FilesPageResponse, FolderView, ProjectView, Record
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { FileListTag } from '@/components/FileParts';
 import { Icon } from '@/components/Icon';
+import { PageHead } from '@/components/PageHead';
 import { PageNotice } from '@/components/PageNotice';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SuggestionList } from '@/components/Suggestions';
@@ -41,7 +42,7 @@ import s from './files.module.css';
 // Everything is rendered on the server from the address (lib/files.ts), so it works without JavaScript. Device
 // classes (ADR-0015 §7), by window media queries in files.module.css: from 1600 px the three panes sit side by side;
 // below that a file's details show only when chosen, as a sheet at the right edge (a bottom sheet on a phone). From
-// 1100 px the tree sits beside the list; under it, above. On a phone the tree is a bottom sheet, opened from a chip
+// 700 px the tree sits beside the list. On a phone the tree is a bottom sheet, opened from a chip
 // that names the place (a link to #projects, so it opens without JavaScript).
 //
 // Organising suggestions (ADR-0021 §10), dashed and apart from records waiting for review: each source in the list
@@ -146,7 +147,7 @@ function Tool({ label, testId, children, open = false, quiet = false }: {
 }
 
 /**
- * Which files the list shows (`?archived=`): links styled as chips, so they work without JavaScript. Left out, Active.
+ * Which files the list shows (`?archived=`): links in a segmented switch (ADR-0023 §3), so they work without JavaScript. Left out, Active.
  * Each says how many files it shows here (the owner's decision 30): "Active N", "Archived N", "All N".
  */
 const ARCHIVED_CHOICES: { code: FilesArchived; label: string }[] = [
@@ -246,25 +247,24 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
 
   return (
     <section className={s.files}>
-      <header className={s.head}>
-        <div className={s.titleRow}>
-          <h1>Files and folders</h1>
-          {/* The main action is bringing something in (Home's three ways); "Add a source" is the quiet one beside it. While a
-              file is being chosen for a record, neither: the person is choosing among what is already here. */}
-          {picking ? null : (
-            <div className={s.actions}>
+      {/* The main action is bringing something in (Home's three ways); "Add a source" is the quiet one beside it. While a
+          file is being chosen for a record, neither: the person is choosing among what is already here. */}
+      <PageHead
+        title="Files and folders"
+        actions={
+          picking ? null : (
+            <>
               <a className="button secondary" href="/sources/new" data-testid="add-source">Add a source</a>
               <a className="button" href="/home#way-bring" data-testid="files-bring-in">
                 <Icon name="import" />
                 Bring in
               </a>
-            </div>
-          )}
-        </div>
-        <p className={s.note} data-testid="page-purpose">
-          Every conversation and document POII keeps for you, newest first, with the projects and folders you file them in.
-        </p>
-      </header>
+            </>
+          )
+        }
+      >
+        Every conversation and document POII keeps for you, newest first, with the projects and folders you file them in.
+      </PageHead>
       <PageNotice notice={sp.notice} />
       {picking ? (
         <p className="notice" role="status" data-testid="picking-source">
@@ -413,7 +413,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
             {archivedNote ? <p className={s.note} data-testid="archived-note">{archivedNote}</p> : null}
           </div>
 
-          {/* Above the list (A3, A4): which files (active, archived or all, as chips), the title filter, and one menu for
+          {/* Above the list (A3, A4): which files (active, archived or all, as one switch), the title filter, and one menu for
               the place: "This folder" (New folder, Rename, Move, Remove) or "This project" (New folder). In an archived
               project only the ways to browse it stay: no new folders, no renaming, moving or removing. */}
           <div className={s.controls}>
@@ -421,7 +421,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
               {ARCHIVED_CHOICES.map(({ code, label }) => (
                 <a
                   key={label}
-                  className="chip"
+                  className={s.choice}
                   href={filesHref({ ...place, archived: code, item: undefined, offset: undefined })}
                   aria-current={shown === code ? 'true' : undefined}
                   data-code={code}
@@ -619,6 +619,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                         <FileListTag reading={source.currentRevision.reading} testId="files-row-reading" />
                       </span>
                     ) : null}
+                    {/* The word from a tablet up, three dots on a phone; the name is the same on both. */}
                     <a
                       className={`button secondary ${s.detailsLink}`}
                       href={`${filesHref({ ...place, item: source.id })}#details`}
@@ -626,7 +627,8 @@ export default async function FilesPage({ searchParams }: { searchParams: Search
                       aria-label={`Details: ${source.title}`}
                       data-testid="files-details-link"
                     >
-                      Details
+                      <span className={s.detailsWord}>Details</span>
+                      <Icon name="more" />
                     </a>
                   </li>
                 );
@@ -754,15 +756,42 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
         </span>
       </p>
       <dl className={s.facts}>
-        <dt>From</dt>
-        <dd data-testid="details-from">{whereFrom(source)}</dd>
-        <dt>Kept since</dt>
-        <dd>{formatDay(source.createdAt)}</dd>
-        <dt>Original</dt>
-        <dd>Kept unchanged{source.revisionCount > 1 ? `, with ${source.revisionCount} versions` : ''}</dd>
-        <dt>AI</dt>
-        <dd>{source.aiAllowed ? 'Sent to AI only when you ask' : 'Never sent to AI'}</dd>
+        <div>
+          <dt>From</dt>
+          <dd data-testid="details-from">{whereFrom(source)}</dd>
+        </div>
+        <div>
+          <dt>Kept since</dt>
+          <dd>{formatDay(source.createdAt)}</dd>
+        </div>
+        <div>
+          <dt>Original</dt>
+          <dd>Kept unchanged{source.revisionCount > 1 ? `, with ${source.revisionCount} versions` : ''}</dd>
+        </div>
+        <div>
+          <dt>AI</dt>
+          <dd>{source.aiAllowed ? 'Sent to AI only when you ask' : 'Never sent to AI'}</dd>
+        </div>
+        <div>
+          <dt>Marked in it</dt>
+          <dd data-testid="details-marked">
+            {markedText(source)}
+            {source.recordCount ? null : ' Open it to read and mark what matters.'}
+          </dd>
+        </div>
       </dl>
+
+      <div className={s.open}>
+        {/* Open to read is the main action of the details; beside the list (from 1600 px) it is quiet, so the page keeps
+            one main action. "All details" opens the Reader's Details panel, which leads on to the controls that change
+            the file ("Manage this source"). */}
+        <a className={`button ${s.openRead}`} href={read} data-testid="details-open">
+          Open to read
+        </a>
+        <a className="button secondary" href={`${read}?details=1#reader-details`} data-testid="details-all">
+          All details
+        </a>
+      </div>
 
       <h3 className={s.detailsHeading}>Where it is filed</h3>
       {filing.projects.length ? (
@@ -830,24 +859,6 @@ function Details({ item, place, projects, foldersOf, archived, suggestions, name
       )}
 
       <Suggested source={source} place={place} suggestions={suggestions} names={names} canConfirm={canConfirm} />
-
-      <h3 className={s.detailsHeading}>Marked in it</h3>
-      <p className={s.marked} data-testid="details-marked">
-        {markedText(source)}
-        {source.recordCount ? null : ' Open it to read and mark what matters.'}
-      </p>
-
-      <div className={s.open}>
-        {/* Open to read is the main action of the details; beside the list (from 1600 px) it is quiet, so the page keeps
-            one main action. "All details" opens the Reader's Details panel, which leads on to the controls that change
-            the file ("Manage this source"). */}
-        <a className={`button ${s.openRead}`} href={read} data-testid="details-open">
-          Open to read
-        </a>
-        <a className="button secondary" href={`${read}?details=1#reader-details`} data-testid="details-all">
-          All details
-        </a>
-      </div>
 
       {projects.length ? (
         <ActionForm action={fileSourceAction} className={s.fileForm} aria-label="File it in a project or folder" testId="file-source">
