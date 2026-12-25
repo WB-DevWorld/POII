@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { startFileBringInAction } from '@/app/actions';
 import { sendFile, UploadProblem, type UploadProgress } from '@/lib/uploader';
 import { keptFileKind } from '@/lib/upload';
+import { FilePick } from './FilePick';
 import f from './FileSendField.module.css';
 
 // ADR-0025 §9 and ADR-0017: the file field of "Add a source" and "Add a revision". Without JavaScript it is a plain file
@@ -132,7 +133,9 @@ export function FileSendField({
 
   return (
     <>
-      <input ref={input} id={id} name={name} type="file" accept={accept} onChange={choose} aria-describedby={describedBy} />
+      <FilePick words="Choose a file, or drop one on the box.">
+        <input ref={input} id={id} name={name} type="file" accept={accept} onChange={choose} aria-describedby={describedBy} />
+      </FilePick>
       {said ? (
         <div className={f.sending} data-testid="file-send">
           {progress && !said.problem ? (

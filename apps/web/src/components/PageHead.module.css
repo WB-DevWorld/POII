@@ -1,0 +1,40 @@
+/* The head of a page (components/PageHead.tsx), after the prototype's project page. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4) var(--space-5);
+  margin: 0 0 var(--space-5);
+}
+
+.words {
+  flex: 1 1 26rem;
+  min-width: 0;
+}
+
+.words h1,
+.words p {
+  margin-bottom: 0;
+}
+
+.words p {
+  margin-top: var(--space-1);
+}
+
+/* Beside the sentence, or under it where the row is too narrow. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.actions :global(.icon) {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+@media (width >= 43.75em) {
+  .head {
+    margin-bottom: var(--space-6);
+  }
+}

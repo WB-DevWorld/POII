@@ -5,8 +5,8 @@
 
 .sending progress {
   width: 100%;
-  max-width: 28rem;
-  height: 0.75rem;
+  height: 0.5rem;
+  accent-color: var(--accent);
 }
 
 .status {

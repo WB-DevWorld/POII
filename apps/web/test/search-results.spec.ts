@@ -266,7 +266,7 @@ test.describe('without JavaScript', () => {
     await expect(page.getByTestId('record-title')).toHaveText(seed.decisionTitle);
   });
 
-  test('kept: the words found are marked in each snippet and nothing else is; new: bold and underlined, not by colour', async ({ page }) => {
+  test('kept: the words found are marked in each snippet and nothing else is; new: bold and underlined, never by colour alone; the yellow marker only in a passage', async ({ page }) => {
     await page.goto(results(word));
     const snippet = page.getByTestId('source-hits').locator('> li').filter({ hasText: seed.mainTitle }).locator('.headline');
     await expect(snippet).toContainText(QUOTED);
@@ -280,8 +280,24 @@ test.describe('without JavaScript', () => {
     });
     expect(look.weight).toBeGreaterThanOrEqual(700);
     expect(look.line).toContain('underline');
-    expect(look.background).toBe('rgba(0, 0, 0, 0)');
-    expect(look.sameColour).toBe(true);
+    // A passage is a source quoted, so its words found also take the marker (ADR-0023 §3).
+    const marker = await page.evaluate(() => {
+      const probe = document.createElement('mark');
+      document.body.append(probe);
+      const colour = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return colour;
+    });
+    expect(look.background).toBe(marker);
+    // A record's sentence is not a quote: its words are bold and underlined in the text's own colour, with no marker.
+    const title = await page.getByTestId('record-hit').locator('mark').first().evaluate(mark => {
+      const style = getComputedStyle(mark);
+      return { weight: Number(style.fontWeight), line: style.textDecorationLine, background: style.backgroundColor, sameColour: style.color === getComputedStyle(mark.parentElement!).color };
+    });
+    expect(title.weight).toBeGreaterThanOrEqual(700);
+    expect(title.line).toContain('underline');
+    expect(title.background).toBe('rgba(0, 0, 0, 0)');
+    expect(title.sameColour).toBe(true);
   });
 
   // ----- new with the New look -----------------------------------------------------------------------------------
@@ -377,6 +393,11 @@ test.describe('without JavaScript', () => {
     await page.goto(results(word));
     const scope = page.getByTestId('search-scope');
     await expect(scope.locator('.tag[data-code="without_ai"]')).toHaveText('Find only, no AI');
+    // One quiet line that opens without JavaScript, so the results start on the first screen.
+    const covers = page.getByTestId('search-covers');
+    await expect(covers).not.toHaveAttribute('open');
+    await covers.locator('summary').click();
+    await expect(page.getByTestId('search-scope-in')).toBeVisible();
     await expect(scope).toContainText('This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.');
     // The same question can be asked in a chat instead.
     await expect(scope.getByRole('link', { name: 'Ask this in a chat instead' })).toHaveAttribute('href', '/ask');
@@ -431,6 +452,8 @@ test.describe('without JavaScript', () => {
     await expect(page.getByTestId('jump-row')).toHaveCount(1);
     await expect(page.getByTestId('jump-hit')).toHaveText(seed.shelfName);
     await expect(page.getByTestId('jump-hit').locator('mark')).toHaveText(['shelf', runId]);
+    // The spaces round a marked word are drawn: the link holds plain text, not flex items, which drop them.
+    expect(await page.getByTestId('jump-hit').evaluate(link => getComputedStyle(link).display)).not.toContain('flex');
     for (const id of ['source-hits', 'record-hits']) await expect(page.getByTestId(id)).toHaveCount(0);
     // A word after a minus sign leaves out the names that hold it.
     await page.goto(results(`${q} -kiln`));
@@ -528,7 +551,7 @@ async function expectOrder(page: Page, what: string) {
   if (!(await first.count())) return;
   const scope = (await page.getByTestId('search-scope').boundingBox())!;
   const list = (await first.boundingBox())!;
-  // At every width what the search covers is a box above the results, in the same column (the New look).
+  // At every width what the search covers is a line above the results, in the same column (the New look).
   expect(scope.y + scope.height, `${what}: what the search covers is above the results`).toBeLessThanOrEqual(list.y);
   expect(Math.abs(scope.x - list.x), `${what}: in the same column as the results`).toBeLessThanOrEqual(1);
 }

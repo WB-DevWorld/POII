@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { BrowseResponse, FolderView, ProjectView, SearchPageRecord, SearchPageResponse } from '@poii/contracts';
+import { PageHead } from '@/components/PageHead';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
 import { apiTry, query } from '@/lib/api';
@@ -17,7 +18,8 @@ export const metadata: Metadata = { title: 'Search results' };
 
 // The search results page (ADR-0023 §4 to §6). One page for both ways in: the search field of the menu and "Find
 // only, no AI" both load `/search?q=`, a plain GET form, so it works without JavaScript. The field is repeated here
-// with what was searched, and what the search covers comes next, above the results. Results come in three groups:
+// with what was searched, and what the search covers comes next, above the results: one quiet line that opens (a
+// native disclosure), so the results start on the first screen. Results come in three groups:
 // "Jump to" (projects, folders and files whose names hold the words), "What was said" (passages, each leading with the
 // words found) and "Records" (each as its sentence, with the quote it came from and the way back to where it was said).
 //
@@ -75,10 +77,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
 
   return (
     <section className={s.page}>
-      <h1>Search results</h1>
-      <p className="lede" data-testid="page-purpose">
+      <PageHead title="Search results">
         Find the words you remember in what was said and in your records, and open each result where it was said.
-      </p>
+      </PageHead>
       <form method="get" action="/search" role="search" className={`search-form ${s.form}`} aria-label="Search sources and records">
         <label htmlFor="q" className="visually-hidden">Search</label>
         <input id="q" name="q" type="search" defaultValue={q} placeholder='Words or "a phrase"' maxLength={QUERY_MAX} aria-describedby="q-help" />
@@ -89,19 +90,22 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
       </p>
 
       <section className={s.scope} aria-label="What this search covers" data-testid="search-scope">
-        <p>
-          <span className="tag" data-code="without_ai">
-            Find only, no AI
-          </span>{' '}
-          This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.
-        </p>
-        <p data-testid="search-scope-in">
-          <strong>{result?.ok ? 'Searched:' : 'Search looks in:'}</strong> the newest version of every source, and every record. Records awaiting review and
-          rejected records are included, and so are archived sources and sources marked “never send to AI”.
-        </p>
-        <p data-testid="search-scope-out">
-          <strong>{result?.ok ? 'Left out:' : 'It leaves out:'}</strong> deleted sources, and earlier versions of a source.
-        </p>
+        <details className={s.covers} data-testid="search-covers">
+          <summary className={`fold ${s.coversLine}`}>
+            <span className="tag" data-code="without_ai">
+              Find only, no AI
+            </span>
+            What it looks in
+          </summary>
+          <p>This search runs inside POII: nothing is sent to an AI provider, and it costs nothing.</p>
+          <p data-testid="search-scope-in">
+            <strong>{result?.ok ? 'Searched:' : 'Search looks in:'}</strong> the newest version of every source, and every record. Records awaiting review
+            and rejected records are included, and so are archived sources and sources marked “never send to AI”.
+          </p>
+          <p data-testid="search-scope-out">
+            <strong>{result?.ok ? 'Left out:' : 'It leaves out:'}</strong> deleted sources, and earlier versions of a source.
+          </p>
+        </details>
         <p className={s.ask}>
           <a href="/ask" data-testid="search-ask">
             Ask this in a chat instead
@@ -122,7 +126,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
       {result && !result.ok ? null : (
         <div className={s.results}>
           {!q ? (
-            <div className={`card ${s.empty}`} data-testid="search-empty">
+            <div className="card empty" data-testid="search-empty">
               <h2>Nothing searched yet</h2>
               <p>Type a word or two you remember from what was said, then choose Search.</p>
               <p>
@@ -132,7 +136,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
           ) : null}
 
           {result?.ok && hits.length === 0 && jump.length === 0 ? (
-            <div className={`card ${s.empty}`} data-testid="search-none">
+            <div className="card empty" data-testid="search-none">
               <h2>Nothing found for “{q}”.</h2>
               <p>
                 POII looks for the words as they were written, and for close forms such as a plural, not for what they mean. Try fewer words or another
