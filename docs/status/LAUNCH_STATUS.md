@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-25 11:34 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-25 11:49 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -23,7 +23,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 25 December 11:34 UTC |
+| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 25 December 11:49 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -60,7 +60,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 25 December 11:34 UTC |
+| Pull request | State at 25 December 11:49 UTC |
 | --- | --- |
 | #433 a refused AccessLobby sign-in says why and offers a different account | Its tests passed; it waits only for the owner's approval on GitHub, because it changes sign-in |
 | #438 the approved additions for after the launch, in the plan and marked as not built | Documents only, but it changes the build plan, so it needs the owner's approval; not urgent. Its tests passed |
@@ -148,7 +148,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-25 08:49 UTC: No change for POII. The PIM team merged a change of its own (07260a5). All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 09:04 UTC: No other team asks anything new of POII, and no team's production changed. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 09:19 UTC: AccessLobby plans up to three short staging installs today, from about 09:45 UTC; nobody is signed out, and POII needs no change. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 09:34 UTC: AccessLobby merged a change that can tell apps when someone's access changes (f6164eb8); it is switched off and POII needs nothing for it. No other team asks anything new of POII. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
@@ -160,3 +159,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-25 11:04 UTC: No other team asks anything new of POII, and no team's production changed. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 11:19 UTC: No change. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 11:34 UTC: No other team asks anything new of POII, and no team's production changed. ERPNext merged a document only (1592f74). All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
+- 2026-12-25 11:49 UTC: No change. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
