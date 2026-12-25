@@ -223,8 +223,8 @@ export const MENU_SEARCH_ID = 'menu-search';
 export type MenuLink = {
   href: string;
   label: string;
-  /** The start of a long label, all the menu's one line shows of it (lib/menu-line); left out when it shows all of it. */
-  shown?: string;
+  /** How much of a long label the menu's one line shows (lib/menu-line); left out when it shows all of it. */
+  cut?: number;
 };
 
 /** How many projects and how many recent items the menu lists before "All projects" and "All files and folders". */

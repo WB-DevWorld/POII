@@ -58,12 +58,12 @@ function NavLink({ item, current, testId, short = false, describedBy, icon }: { 
  * the title shows it. The cut is by characters, never by the width of the box, so a name in view stays whole when the
  * reader spaces the text out (WCAG 1.4.12): it wraps.
  */
-function LineName({ link: { label, shown } }: { link: MenuLink }) {
-  if (!shown) return <span className="nav-label">{label}</span>;
+function LineName({ link: { label, cut } }: { link: MenuLink }) {
+  if (!cut) return <span className="nav-label">{label}</span>;
   return (
     <span className="nav-label nav-cut" title={label}>
-      {shown}
-      <span className="visually-hidden">{label.slice(shown.length)}</span>
+      {label.slice(0, cut)}
+      <span className="visually-hidden">{label.slice(cut)}</span>
     </span>
   );
 }
