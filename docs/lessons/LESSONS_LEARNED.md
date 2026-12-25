@@ -38,6 +38,7 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
   - [L-26](#l-26) A restore is only known when it has been timed at full size
   - [L-58](#l-58) A restore brings back what people deleted
   - [L-59](#l-59) Rehearse the rollback with the newer data in place
+  - [L-65](#l-65) A release that stops halfway takes the old version with it
 - **Data and API**
   - [L-27](#l-27) When two settings meet, the stricter one wins
   - [L-28](#l-28) Build the protection before the ability
@@ -348,6 +349,15 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 - **What happened:** The previous version ran well on the newer database. Its backup said "succeeded" and left out every table and column it did not know. Some of those files could be restored in neither version.
 - **Why:** Migrations were planned so that the old version keeps working. "Working" had been tested for pages, not for backups.
 - **Do this:** Before a release that adds tables, go back one version on a copy, make a backup there and restore it. A backup must refuse what it does not recognise.
+
+<a id="l-65"></a>
+
+### L-65 · A release that stops halfway takes the old version with it
+
+- **From:** T8 · [DonLoft 38](https://github.com/WB-DevWorld/DonLoft/blob/main/docs/knowledge/LESSONS_LEARNED.md) and the storefront, on [issue 446](https://github.com/WB-DevWorld/POII/issues/446), then tried here on 2026-12-25
+- **What happened:** DonLoft saw that Docker Compose takes the old API away before a one-time step of the release has run. We copied the shape of our own Compose file with empty containers and let the migration fail. The old API and web app were already gone, and the new ones never started. While a migration runs, POII is away too.
+- **Why:** Compose replaces every changed container first and waits for the one-time step only before it starts the new ones. The file reads as if the old version stayed until the migration was done.
+- **Do this:** Rehearse the failure of each step of a release, not only the release. Have the way back ready before you start: here, the previous image digests. Time long migrations on a full-size copy first.
 
 ## Data and API
 

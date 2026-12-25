@@ -41,7 +41,37 @@ The noticeboard for all teams is [issue 446](https://github.com/WB-DevWorld/POII
 | DonLoft 27 | Many people at once found a deadlock that size tests had not | POII is measured with much data, not with many people at once | [R-17](RECOMMENDATIONS.md) |
 | AccessLobby E and 21 | Losing one part was fine. After everything had been off, nothing became healthy, because two parts waited for each other | No runbook asks for it, and we found no record of a try | [R-18](RECOMMENDATIONS.md) |
 | AccessLobby 69 | All checks were green while a wrong message stood on the screenshot | We compare pictures with the design ([L-41](LESSONS_LEARNED.md#l-41)). New: also open them when every check is green | A habit, no task |
-| Matlao XL-009 to XL-024 | Sixteen lessons on pages that are easy to use, sent to POII on 2026-12-23 ([issue 396](https://github.com/WB-DevWorld/POII/issues/396)) | Nobody has compared them with POII's pages yet | To do at the next review |
+| DonLoft 38, the storefront | A failed step before a release can leave the old version stopped | True for POII too, in a rehearsal | [L-65](LESSONS_LEARNED.md#l-65), [KI-32](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-32), [R-19](RECOMMENDATIONS.md) |
+| Delivery Engine 74 | Ghana is on UTC, which hides faults with days | No POII test sets another time zone | [R-20](RECOMMENDATIONS.md) |
+| Matlao XL-009 to XL-024 | Sixteen lessons on pages that are easy to use | [Compared one by one](#matlaos-ease-of-use-lessons) | See there |
+
+### Looked at, nothing to change
+
+**Fact**, read in the code on `main` `5f56648` on 2026-12-25.
+
+| From | At POII |
+| --- | --- |
+| DonLoft 37, output through `tee` | Every check whose output goes through `tee` runs with `pipefail`. The one place without it only writes a list |
+| Storefront, a "not found" kept by the CDN | `next.config.ts` sets `no-store` on every address except static files, and a test checks caching. The signed-in "not found" page itself was not tried |
+| AccessLobby 71, IPv4 written as IPv6 in Node's block list | POII turns such an address into plain IPv4 before it looks |
+| Tool Tracker, ERPNext, DonLoft on `docker buildx history` | No script, workflow or runbook of POII uses it |
+
+### Matlao's ease-of-use lessons
+
+Sent on 2026-12-23 ([issue 396](https://github.com/WB-DevWorld/POII/issues/396)). Compared with POII's rules, tests and records on 2026-12-25. No page was opened for it.
+
+| Lessons | At POII |
+| --- | --- |
+| XL-013 one name for each thing | Had it: one list feeds every menu, and a test holds the words |
+| XL-012 costs are never folded away | Had it for AI: the price stands in the preview, before anything is sent |
+| XL-018 agreement belongs to one exact thing | Had it for AI: a preview is bound to its text, model and price, and an old one is refused |
+| XL-022 and XL-024 review, and what is not proven | Had it: the owner reviews sensitive changes, and each check says verified, failed, unknown or not applicable |
+| XL-009, 010, 011, 015, 017 one job, one decision, no dead ends | The New look aims at this. Not checked page by page |
+| XL-014 someone's first day | Open: no newcomer has tried the New look yet ([EA-011](../quality/experience-audit.md)) |
+| XL-016 every kind of person, with real amounts | In part: 15 screen sizes, and page weight with a large database. Not every role on every page |
+| XL-021 keep the answer of people who said no | A rule for the first change of a default. None has come up in this review |
+| XL-019 and XL-020 payments | Do not apply: POII takes no payments |
+| XL-023 use judgement | Agreed |
 
 ## How this page is kept
 
@@ -55,3 +85,4 @@ At each three-day review:
 | Date | Read | Taken |
 | --- | --- | --- |
 | 2026-12-25 | The headings of every list above. In full: a part of each list of AccessLobby, DonLoft, ERPNext, Matlao, Tool Tracker and the Delivery Engine | R-16 to R-18 |
+| 2026-12-25, evening | The answers of all eight teams on issue 446, and DonLoft 36 to 49 | L-65, KI-32, R-19, R-20. Restore steps and AccessLobby sign-in are being compared separately |

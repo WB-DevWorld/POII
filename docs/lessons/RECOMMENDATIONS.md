@@ -14,6 +14,7 @@ All of this is **recommendation**. It is a list to choose from and not a plan: [
 | R-06 | **Done** 2026-12-24 ([#405](https://github.com/WB-DevWorld/POII/pull/405), [#408](https://github.com/WB-DevWorld/POII/pull/408)). ~~Merge the two saving fixes~~. The rare case that is left: merge [#444](https://github.com/WB-DevWorld/POII/pull/444) | People may lose trust in what is saved | Merging thread | [KI-28](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-28) |
 | R-14 | Set up a second place that can open and merge pull requests | One computer offline stops everything | Owner, with an agent | [KI-30](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-30), [L-62](LESSONS_LEARNED.md#l-62) |
 | R-15 | Merge the backup check ([#441](https://github.com/WB-DevWorld/POII/pull/441)) before the release that adds tables ([#442](https://github.com/WB-DevWorld/POII/pull/442)) | It helps only if the version you go back to already has it | Owner, merging thread | [KI-29](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-29), [L-59](LESSONS_LEARNED.md#l-59) |
+| R-19 | Before the release that adds tables ([#442](https://github.com/WB-DevWorld/POII/pull/442)), run its migrations on a copy with real amounts of data, and have the previous image digests ready | If a migration fails, no version runs until someone goes back | Merging thread | [KI-32](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-32), [L-65](LESSONS_LEARNED.md#l-65) |
 
 ## For POII, in the first month after
 
@@ -29,6 +30,7 @@ All of this is **recommendation**. It is a list to choose from and not a plan: [
 | R-16 | Run the main journeys, offline included, in WebKit as well as Chromium | Medium | [DonLoft 28](FROM_OTHER_TEAMS.md) |
 | R-17 | Test many people using one workspace at the same moment, on a throwaway copy | Medium | [DonLoft 27](FROM_OTHER_TEAMS.md) |
 | R-18 | When production is set up, stop everything and start it again, and write down what happens | Small | [AccessLobby 21](FROM_OTHER_TEAMS.md) |
+| R-20 | Run one set of date tests in a time zone other than UTC | Small | [Delivery Engine 74](FROM_OTHER_TEAMS.md) |
 
 ## For POII, later
 
