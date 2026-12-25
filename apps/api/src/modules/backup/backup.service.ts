@@ -371,6 +371,12 @@ export class BackupService {
     for (const list of [rows.actors, rows.sources, rows.tombstones, rows.records, rows.auditEvents, rows.exportRuns, rows.arrivals]) {
       if (list.some(r => r.workspaceId !== target)) throw badRequest('invalid_backup', 'Every row must belong to the backed-up workspace');
     }
+    // Each revision carries the SHA-256 of its text, and its original is that text's bytes: both are checked before writing.
+    for (const r of rows.revisions) {
+      if (sha256Hex(r.contentText) !== r.contentSha256 || sha256Hex(Buffer.from(r.originalBase64, 'base64')) !== r.contentSha256) {
+        throw badRequest('invalid_backup', `Revision ${r.id} does not match its own SHA-256. Nothing was restored`);
+      }
+    }
     const zero: Counts = { sources: 0, revisions: 0, records: 0, approvals: 0, evidence: 0, versions: 0, actors: 0, tombstones: 0, auditEvents: 0 };
 
     const result = await this.db.orm.transaction(async tx => {
