@@ -2,6 +2,7 @@
    The whole card is the link's target; its name is the title alone. */
 .ways {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   margin: var(--space-6) 0 var(--space-4);
   padding: 0;
@@ -41,6 +42,7 @@
   flex: 1;
   gap: var(--space-1);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .title {
@@ -74,4 +76,20 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
+}
+
+/* A narrow window, or text at twice its size on a phone: the words take the room, the tile stands over them. */
+@media (width < 20em) {
+  .way {
+    flex-wrap: wrap;
+    padding: var(--space-4);
+  }
+
+  .words {
+    flex-basis: 100%;
+  }
+
+  .go {
+    display: none;
+  }
 }
