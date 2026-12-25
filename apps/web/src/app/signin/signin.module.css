@@ -1,0 +1,21 @@
+/* The sign-in page has no menu, and the mark stands centred over it: so the page is one centred column, with its title
+   and opening words centred over the cards, which keep their own words at the start of the line. */
+.column h1,
+.column > :global(.lede) {
+  margin-inline: auto;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.column > :global(.lede) {
+  margin-bottom: var(--space-5);
+}
+
+/* A form begins with hidden fields, so its first label is not its first child: no extra room above it. */
+.column form > label:first-of-type {
+  margin-top: 0;
+}
+
+.column > details {
+  margin-top: var(--space-4);
+}
