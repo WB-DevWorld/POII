@@ -1,6 +1,6 @@
 # Database
 
-PostgreSQL 17, one database for each environment. The schema is `apps/api/src/db/schema/`; the migrations are `apps/api/drizzle/`. **VERIFIED** on 2026-12-24: migrations 0000 to 0029, applied to an empty database, make the 77 tables below and `poii_migrations`, which records them. No PostgreSQL extension is needed.
+PostgreSQL 17, one database for each environment. The schema is `apps/api/src/db/schema/`; the migrations are `apps/api/drizzle/`. **VERIFIED** on 2026-12-25: migrations 0000 to 0030, applied to an empty database, make the 77 tables below and `poii_migrations`, which records them. No PostgreSQL extension is needed.
 
 ## The core
 

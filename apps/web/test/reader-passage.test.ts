@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ReadingBlock, ReadingLayout } from '@poii/contracts';
 import { readerPassageHref, renderLines, spanHref, type Span } from '../src/lib/offsets';
-import { passageExact, passageNotes, passageRequest, passageWhere, placePassage } from '../src/lib/reader-passage';
+import { STATED_NAME_MAX } from '@poii/contracts/reader';
+import {
+  passageExact, passageNotes, passageRequest, passageWhere, placePassage, writtenSpeakerName, type WrittenNameView,
+} from '../src/lib/reader-passage';
 import { readingPages } from '../src/lib/reading';
 
 // The API's own layout code, so the placing is checked against the layouts the Reader really gets. A pure file with
@@ -289,4 +292,29 @@ test('a long conversation: the passage opens the page it starts on, and one runn
   assert.equal(place(text, span, {}, budget, 5).placed.page, 2);
   // The parts on both pages are the passage, nothing lost at the cut.
   assert.equal(words(text, over.pieces).join(''), text.slice(span.start, span.end));
+});
+
+test('the written name of a marked passage: only the source’s own, only of one whole message, never cut', () => {
+  const view = (speaker: string, over: { whole?: boolean; format?: WrittenNameView['format']; kind?: WrittenNameView['source']['kind']; origin?: Record<string, unknown> } = {}): WrittenNameView => ({
+    source: { kind: over.kind ?? 'paste', origin: over.origin ?? {} }, format: over.format ?? 'conversation_import',
+    opened: { message: { index: 1, role: 'user', speaker, at: null, whole: over.whole ?? true } },
+  });
+  // As the layout really reads it out of a pasted chat.
+  const block = readingLayout(conversation([['user', ['The sale moves to Sunday.']]])).blocks.find(b => b.type === 'message');
+  assert.ok(block?.type === 'message');
+  assert.equal(writtenSpeakerName(view(block.speaker)), 'Sam');
+  assert.equal(writtenSpeakerName(view('Mira · site office', { kind: 'upload', origin: { fileName: 'chat.md' } })), 'Mira · site office');
+
+  assert.equal(writtenSpeakerName({ ...view('Mira'), opened: null }), null, 'nothing picked');
+  assert.equal(writtenSpeakerName({ ...view('Mira'), opened: { message: null } }), null, 'not in a message');
+  assert.equal(writtenSpeakerName(view('Mira', { whole: false })), null, 'it runs on into another message');
+  // Lines POII wrote itself name no one.
+  assert.equal(writtenSpeakerName(view('Account user (ChatGPT export)', { kind: 'import', origin: { importedFrom: 'chatgpt-export' } })), null);
+  assert.equal(writtenSpeakerName(view('the person, as retold by Claude', { kind: 'import', origin: { importedFrom: 'capture' } })), null);
+  assert.equal(writtenSpeakerName(view('user prompt', { format: 'claude_code_hook' })), null);
+  assert.equal(writtenSpeakerName(view('Owner', { kind: 'chat' })), null);
+  // What the API would refuse is not offered.
+  assert.equal(writtenSpeakerName(view('x'.repeat(STATED_NAME_MAX)))?.length, STATED_NAME_MAX);
+  assert.equal(writtenSpeakerName(view('x'.repeat(STATED_NAME_MAX + 1))), null);
+  for (const bad of ['  ', 'Mira\tTobin']) assert.equal(writtenSpeakerName(view(bad)), null);
 });

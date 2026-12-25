@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import {
   ActorKind, AnchorResult, Authority, EvidenceRole, FileLeftOutKind, FilePartKind, FilePartState, FileReadReason, FileReadState,
-  LifecycleStatus, Locator, Place, RecordKind, ReviewState, StatedRole, StatementMode, TimeStatus,
+  LifecycleStatus, Locator, Place, RecordKind, ReviewState, StatedName, StatedRole, StatementMode, TimeStatus,
 } from './vocabulary.js';
 
 export const Id = z.uuid();
@@ -521,6 +521,8 @@ export const CreateRecordRequest = RecordTimes.extend({
   lifecycleStatus: LifecycleStatus.default('unknown'),
   statedByActorId: Id.nullable().optional(),
   statedRole: StatedRole.default('unknown'),
+  /** The name as written in the source (`StatedName`). Optional; the server never fills it in. */
+  statedName: StatedName.nullable().optional(),
   statementMode: StatementMode,
   supersedesRecordId: Id.optional(),
   evidence: z.array(EvidenceInput).min(1),
@@ -541,6 +543,8 @@ export const UpdateRecordRequest = RecordTimes.extend({
   lifecycleStatus: LifecycleStatus.optional(),
   statedByActorId: Id.nullable().optional(),
   statedRole: StatedRole.optional(),
+  /** Null takes the written name away; left out, it stays. */
+  statedName: StatedName.nullable().optional(),
   statementMode: StatementMode.optional(),
   note: z.string().max(2000).optional(),
 });
@@ -598,6 +602,11 @@ export const RecordSummary = z.object({
   statedRole: StatedRole,
   statementMode: StatementMode,
   statedByDisplayName: z.string().nullable(),
+  /**
+   * The name as written in the source (`StatedName`), never an identity POII checked; null when none was given. The API
+   * always sends it; it is missing only from a copy stored before it existed.
+   */
+  statedName: z.string().nullable().optional(),
   recordedAt: IsoTime,
   effectiveAt: IsoTime.nullable(),
   effectiveAtStatus: TimeStatus,
@@ -2856,7 +2865,7 @@ export const SearchPageSource = z.object({
 export type SearchPageSource = z.infer<typeof SearchPageSource>;
 /** What a record row of the search page shows of the record, beyond the hit itself. */
 export const SearchPageRecord = RecordSummary.pick({
-  id: true, statedByDisplayName: true, recordedAt: true, aiAllowed: true, supersededByReviewState: true,
+  id: true, statedByDisplayName: true, statedName: true, recordedAt: true, aiAllowed: true, supersededByReviewState: true,
 }).extend({
   /** The passage it rests on: the first evidence marked primary, else the first; null when it quotes nothing. */
   primaryEvidence: EvidenceView.nullable(),

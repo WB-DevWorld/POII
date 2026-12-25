@@ -213,3 +213,14 @@ test('context pack Markdown: a place named after a file\'s own words stays on on
     }
   }
 });
+
+test('context pack: a written name is optional, one line, and explained only when a record carries one', () => {
+  const sources = [evidence(1, sAllowed, sAllowed, { sourceAiAllowed: true })];
+  const named = buildContextPack(input('ai', { records: [rec(10, true, sources, { statedByDisplayName: null, statedRole: 'unknown', statedName: 'Mira  of\u2028the depot' })] }));
+  assert.equal(named.records[0]!.attribution.statedName, 'Mira  of\u2028the depot', 'the JSON keeps it as recorded');
+  assert.equal(named.json.formatVersion, 1);
+  assert.ok(named.markdown.includes('\n- Name as written in the source: "Mira of the depot" (not a checked identity)\n'));
+  assert.ok(named.markdown.includes('POII did not check who that is.\n\n## Sources'));
+  const withheld = buildContextPack(input('ai', { records: [rec(11, false, [evidence(2, sNever, sNever, { sourceAiAllowed: false })], { statedName: 'Ilse' })] }));
+  assert.equal(`${withheld.markdown}${JSON.stringify(withheld.json)}`.includes('Ilse'), false);
+});

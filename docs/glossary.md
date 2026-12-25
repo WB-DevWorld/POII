@@ -18,6 +18,7 @@ This page lists every label with its code. `apps/web/test/labels.test.ts` fails 
 | Awaiting review | candidate (`reviewState: "candidate"`) | Saved, not yet confirmed by a person with authority. |
 | Confirm, confirmed by | confirm, approval | A person with authority agrees the record is right; name, authority and time are recorded. |
 | Who said it | attribution (`statedBy`, `statedRole`, `statementMode`) | Where a statement came from. Never the same as confirming it. |
+| Name as written in the source | `statedName` | The name the source gives whoever said it, copied as text. Not a checked identity: it links to no person in POII and gives no authority. |
 | Stage | lifecycle status (`lifecycleStatus`) | Where the thing the record describes stands: proposed, decided, implemented, seen in practice. |
 | Replace, replaced by, replacement | supersede, superseded by, successor (`supersedesRecordId`) | A new record takes over from an earlier one once confirmed; the earlier one is kept but stops being current. |
 | True from | effective time (`effectiveAt`) | When the statement started to hold. |

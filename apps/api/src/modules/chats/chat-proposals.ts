@@ -152,7 +152,8 @@ export type OwnProposalPlace = { kind: 'citation'; turnNo: number; itemKey: stri
  * (the person, `owner` or `third_party`, `paraphrased`) and what each span cited, for `chat.proposal_saved`.
  * - A person only (`403 forbidden` for tokens and the connector).
  * - Stated by the caller: a `statedByActorId` naming anyone else, a `statedRole` other than the caller's (`unknown`, the
- *   request's default, counts as not given) or a `statementMode` other than `paraphrased` is `400 attribution_mismatch`.
+ *   request's default, counts as not given), a `statementMode` other than `paraphrased` or a `statedName` (the name
+ *   someone has in a source; these are the caller's own words) is `400 attribution_mismatch`.
  * - Every span lies within a checked passage citation of this chat (the source, the revision cited, inside its
  *   characters), or within one of the caller's own messages in it (at the revision that added it, or any later one: each
  *   starts with it byte for byte). Anything else is `400 chat_proposal_evidence`.
@@ -161,8 +162,8 @@ export type OwnProposalPlace = { kind: 'citation'; turnNo: number; itemKey: stri
  */
 export async function ownChatProposal(
   tx: Exec, ctx: RequestContext, chatId: string,
-  input: { statedByActorId?: string | null; statedRole: StatedRole; statementMode: StatementMode; evidence: Evidence[] },
-): Promise<{ attribution: { statedByActorId: string; statedRole: StatedRole; statementMode: StatementMode }; places: OwnProposalPlace[] }> {
+  input: { statedByActorId?: string | null; statedRole: StatedRole; statementMode: StatementMode; statedName?: string | null; evidence: Evidence[] },
+): Promise<{ attribution: { statedByActorId: string; statedRole: StatedRole; statementMode: StatementMode; statedName: null }; places: OwnProposalPlace[] }> {
   if (ctx.actor.kind !== 'person') throw personOnly();
   const role: StatedRole = roleOf(ctx.actor) === 'owner' ? 'owner' : 'third_party';
   if (input.statementMode !== 'paraphrased') {
@@ -173,6 +174,10 @@ export async function ownChatProposal(
   }
   if (input.statedRole !== 'unknown' && input.statedRole !== role) {
     throw badRequest('attribution_mismatch', `A proposal of your own from a chat is stated in your role: statedRole ${role}`, { statedRole: role });
+  }
+
+  if (input.statedName) {
+    throw badRequest('attribution_mismatch', 'A proposal of your own from a chat is stated by you: it carries no name written in a source');
   }
 
   const locked = await lockSources(tx, ctx, input.evidence.filter(e => e.sourceId !== chatId).map(e => e.sourceId));
@@ -225,7 +230,7 @@ export async function ownChatProposal(
     }
     places.push({ kind: 'citation', turnNo: allowed.turnNo, itemKey: allowed.itemKey });
   }
-  return { attribution: { statedByActorId: ctx.actor.id, statedRole: role, statementMode: 'paraphrased' }, places };
+  return { attribution: { statedByActorId: ctx.actor.id, statedRole: role, statementMode: 'paraphrased', statedName: null }, places };
 }
 
 /** After the record is written: the chat's own note of it. Ids, turn numbers and keys only. */

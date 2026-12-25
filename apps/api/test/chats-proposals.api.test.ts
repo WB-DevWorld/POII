@@ -360,6 +360,7 @@ describe('Ask POII, proposals (integration, MOCKED provider responses)', { skip:
     }
     for (const extra of [
       { statementMode: 'quoted' }, { statementMode: 'ai_extracted' }, { statedRole: 'third_party' }, { statedByActorId: approver.id },
+      { statedName: 'Mira' },
     ]) {
       refused(await owner.post('/v1/records', body([inCitation], extra)), 400, 'attribution_mismatch');
     }

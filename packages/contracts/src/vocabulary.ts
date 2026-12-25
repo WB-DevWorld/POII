@@ -1,6 +1,7 @@
 // Shared vocabulary between the API, the web app and external clients.
 // Enumerations here mirror BUILD-BASELINE.md §5 and ADR-0005. Changing meaning is a gated change.
 import { z } from 'zod';
+import { STATED_NAME_MAX } from './reader/passage.js';
 
 export const CONTRACT_VERSION = 'poii.v0';
 
@@ -25,6 +26,16 @@ export const ActorKind = z.enum(actorKinds);
 export const Authority = z.enum(authorities);
 export const EvidenceRole = z.enum(evidenceRoles);
 export const AnchorResult = z.enum(anchorResults);
+
+export { STATED_NAME_MAX };
+/**
+ * The name of who said it, exactly as the source writes it ("Mira" in a chat's own line). Text from the source, never an
+ * identity POII checked: it names no actor, gives no role or authority, and is shown as "as written in the source". One
+ * line, and never only white space; nothing is trimmed or changed.
+ */
+export const StatedName = z.string().min(1).max(STATED_NAME_MAX)
+  .refine(name => name.trim() !== '', 'a written name cannot be blank')
+  .refine(name => !/[\p{Cc}\u2028\u2029]/u.test(name), 'a written name is one line of text');
 
 export type RecordKind = z.infer<typeof RecordKind>;
 export type ReviewState = z.infer<typeof ReviewState>;

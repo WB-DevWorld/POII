@@ -62,6 +62,7 @@ export async function toSummaries(exec: Exec, rows: RecordRow[]): Promise<Record
     statedRole: r.statedRole,
     statementMode: r.statementMode,
     statedByDisplayName: r.statedByActorId ? names.get(r.statedByActorId) ?? null : null,
+    statedName: r.statedName,
     recordedAt: iso(r.recordedAt),
     effectiveAt: iso(r.effectiveAt),
     effectiveAtStatus: r.effectiveAtStatus,
