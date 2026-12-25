@@ -40,6 +40,7 @@
 .words {
   display: grid;
   flex: 1;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -61,6 +62,17 @@
 .text {
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+/* Very large text on a phone: the room goes to the words. */
+@media (width < 20em) {
+  .way {
+    padding: var(--space-3);
+  }
+
+  .tile {
+    display: none;
+  }
 }
 
 .go {
