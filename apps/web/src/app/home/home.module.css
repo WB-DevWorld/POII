@@ -102,6 +102,14 @@
   font-size: var(--text-md);
 }
 
+/* The first sample's button, and the second's beside it (under it on a phone), drawn as a link. */
+.samples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+}
+
 .waysHint {
   font-size: var(--text-sm);
 }
@@ -449,14 +457,13 @@
   gap: var(--space-3);
 }
 
-/* "New here? Try the two-minute sample conversation", once there is something to read: one quiet line, its button
-   drawn as a link (still a 44 px target). */
+/* "New here? Try the two-minute sample conversation", once there is something to read: one quiet line, its buttons
+   drawn as links (still 44 px targets). */
 .newHere {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0 var(--space-2);
-  max-width: var(--measure);
   margin: 0;
   color: var(--fg-2);
   font-size: var(--text-sm);
@@ -464,7 +471,9 @@
 
 /* Stronger than the global button.secondary and its hover (0,1,1 and 0,2,1), so the link look holds. */
 .newHere .quietButton,
-.newHere .quietButton:hover {
+.newHere .quietButton:hover,
+.samples .quietButton,
+.samples .quietButton:hover {
   min-height: var(--target);
   padding: 0;
   border: 0;
@@ -472,6 +481,7 @@
   box-shadow: none;
   color: var(--accent);
   font: inherit;
+  text-align: start;
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }

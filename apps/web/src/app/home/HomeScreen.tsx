@@ -22,6 +22,7 @@ import { first, type SearchParams } from '@/lib/notices';
 import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { type Replacement, replacementIn } from '@/lib/picture';
+import { BACKUP_SAMPLE_VALUE } from '@/lib/sample';
 import { OrganisingWaiting } from './OrganisingWaiting';
 import { HomeDock } from './HomeDock';
 import { ExportNewsRow, StoppedList } from './HomeLists';
@@ -216,7 +217,10 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
           <h2 id="way-sample">Try a sample first</h2>
           <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" testId="start-sample">
             <p className={s.hint}>Not ready with your own? Try it on a short, made-up conversation first. The originals never change.</p>
-            <SubmitButton className="secondary">Try a sample conversation</SubmitButton>
+            <div className={s.samples}>
+              <SubmitButton className="secondary">Try a sample conversation</SubmitButton>
+              <OtherSample />
+            </div>
           </ActionForm>
         </section>
       </div>
@@ -473,6 +477,7 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
           <ActionForm action={createSampleAction} aria-label="Try POII on a sample conversation" className={s.newHere} testId="start-new-here">
             <span>New here?</span>
             <SubmitButton className={`secondary ${s.quietButton}`}>Try the two-minute sample conversation</SubmitButton>
+            <OtherSample />
             <span>The originals never change.</span>
           </ActionForm>
         ) : null}
@@ -487,6 +492,15 @@ export async function HomeScreen({ searchParams }: { searchParams: SearchParams 
         </p>
       </div>
     </section>
+  );
+}
+
+/** The second sample, about a backup time, beside the first (the plant sale): the same form, a quieter button. */
+function OtherSample() {
+  return (
+    <SubmitButton className={`secondary ${s.quietButton}`} name="sample" value={BACKUP_SAMPLE_VALUE}>
+      Another sample: choosing a backup time
+    </SubmitButton>
   );
 }
 
