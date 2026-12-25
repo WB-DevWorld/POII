@@ -256,7 +256,7 @@ test('intent and observed: lifecycle status set on the record page shows on the 
   await page.getByRole('button', { name: 'Set stage', exact: true }).click();
   await page.waitForURL(/notice=status/, { timeout: SUBMIT_TIMEOUT_MS });
   await expect(statusTag(page)).toHaveAttribute('data-code', 'observed');
-  await expect(page.getByTestId('time-observed')).toContainText('2026-06-02 14:07 UTC');
+  await expect(page.getByTestId('time-observed')).toContainText('2 Jun 2026, 14:07 UTC');
   await expect.poll(() => historyCodes(page)).toEqual(['status', 'status', 'status', 'create']);
   await confirmHere(page);
   await expect(statusTag(page)).toHaveAttribute('data-code', 'observed');
@@ -325,7 +325,7 @@ test('price conflict: both prices stay visible with their sources, and which one
   const emailId = await createCandidate(page, sourceId, {
     needle: PRICE_EMAIL, title: emailTitle, kind: 'fact', statedBy: `Harbor Supply orders desk ${runId}`, effective: { at: '2026-07-08T00:00' },
   });
-  await expect(page.getByTestId('time-effective')).toContainText('2026-07-08 00:00 UTC');
+  await expect(page.getByTestId('time-effective')).toContainText('8 Jul 2026, 00:00 UTC');
   await confirmHere(page);
 
   // Price two: the catalogue page without a date. The missing date is explicit, and the record stays a candidate.
@@ -344,7 +344,7 @@ test('price conflict: both prices stay visible with their sources, and which one
   await expect(page.getByTestId('attribution-block')).toContainText(jonas);
   await expect(page.getByTestId('attribution-block')).toContainText('Someone else');
   await expect(statusTag(page)).toHaveAttribute('data-code', 'decided');
-  await expect(page.getByTestId('time-effective')).toContainText('2026-07-15 00:00 UTC');
+  await expect(page.getByTestId('time-effective')).toContainText('15 Jul 2026, 00:00 UTC');
 
   // Each price opens its own span of the source.
   for (const [id, needle] of [[emailId, PRICE_EMAIL], [catalogueId, PRICE_CATALOGUE]] as const) {

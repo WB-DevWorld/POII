@@ -135,7 +135,7 @@ test('manual journey: source → candidates → confirm → supersede → curren
   await expect(page.getByTestId('review-state').first()).toHaveAttribute('data-code', 'candidate');
   await expect(page.getByTestId('approval-block')).toContainText('Not confirmed');
   await expect(page.getByTestId('attribution-block')).toContainText(`Mara ${runId}`);
-  await expect(page.getByTestId('time-effective')).toContainText('2026-03-04 16:02 UTC');
+  await expect(page.getByTestId('time-effective')).toContainText('4 Mar 2026, 16:02 UTC');
   await expect(page.getByTestId('time-observed')).toContainText('not known');
 
   // Evidence opens the Reader at the exact span.
