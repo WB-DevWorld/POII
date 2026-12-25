@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-25 22:35 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-25 22:49 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -15,6 +15,23 @@ The newest copy is on the branch [`claude/project-thread-58023b`](https://github
 | Release-one code | Mostly merged; four items wait in #442, and the New look is being completed page by page | 18 pull requests open; the owner's word of 24 December 21:35 UTC on merging pending pull requests ended at 05:35 UTC on 25 December; the general request to merge finished, tested work goes on, and protected ones need the owner's review. They go in one small group at a time, with a staging check after each. The machine that does the merging was offline from 23:51 UTC on 23 December and was back from 09:11 UTC on 24 December. Its session is paused since 00:13 UTC on 25 December, so merging waits until it is reached again. The owner has approved all the gated launch pull requests on GitHub (24 December 10:18 UTC) |
 | Sign-in through AccessLobby | On, on staging | The owner's checks with a real account; a production client. Password sign-in does not depend on it |
 
+## For other teams, at a glance
+
+**Nothing in the opening of the shops waits for POII, and POII is part of no shop order, payment or product flow.** Checked on 25 December, 22:49 UTC: the CETECH shop's [requests to teams](https://github.com/WB-DevWorld/Complicated-Storefront/blob/main/docs/plan/REQUESTS-TO-TEAMS.md) and [opening day](https://github.com/WB-DevWorld/Complicated-Storefront/blob/main/docs/plan/OPENING-DAY.md) name nothing from POII. POII's own launch is separate and needs none of the shops. The one thing shared is the older production Dokploy; see "Taking turns" below.
+
+The POII team does all the work in this repository; "next step" names who else must act.
+
+| Part | Status | Evidence | Depends on | Next step |
+| --- | --- | --- | --- | --- |
+| Web app, API, MCP server and database, as on `main` | Integrated, and live on staging. Automatic tests passed. Speed behind sign-in is not measured | CI and staging deploy of `5f56648`; `/health/version` | Nothing | Merge the waiting pull requests |
+| Sign-in through AccessLobby | Integrated on staging; testing. The owner's sign-in, sign-out and a refused account worked; renewal is not tested | "What POII needs from other teams", below | AccessLobby; a production client comes after POII is live. Password sign-in works without it | The owner's checks (item 2 in the owner's list) |
+| The four release-one items | Implemented, not on staging | Draft pull request #442, checks run there | #426, #439 and #441 | The owner's approval |
+| The rest of the New look | Implemented on three branches, not on staging | "In progress", below | The laptop that opens pull requests | Open them, full tests on GitHub, the owner's approval |
+| Optional features, each off by default | Implemented, not merged; not needed for the launch | "In progress", below | Release-one items first | After those |
+| Production: server settings, secrets, first deploy, backup and restore drill, alerts | Blocked: not set up, nothing verified there | [Production steps](https://github.com/WB-DevWorld/POII/blob/main/docs/runbooks/production-deploy.md), [going back and restoring](https://github.com/WB-DevWorld/POII/blob/main/docs/runbooks/rollback-and-restore.md) | The owner; a free slot on the older Dokploy | The owner's set-up (item 6) |
+
+**Where to read more:** the [knowledge index](https://github.com/WB-DevWorld/POII/blob/main/PROJECT_KNOWLEDGE_INDEX.md), the [lessons](https://github.com/WB-DevWorld/POII/blob/main/docs/lessons/LESSONS_LEARNED.md) and the teams' shared page, [issue 446](https://github.com/WB-DevWorld/POII/issues/446). **To ask POII for something:** open an issue in this repository or write it in your own status file.
+
 ## What POII owns
 
 The POII web app, API, MCP server and database: sources, records, decisions with their evidence, search, Ask POII and context packs. See `OWNERSHIP.md`.
@@ -23,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 25 December 22:35 UTC |
+| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 25 December 22:49 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -60,7 +77,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 25 December 22:35 UTC |
+| Pull request | State at 25 December 22:49 UTC |
 | --- | --- |
 | #433 a refused AccessLobby sign-in says why and offers a different account | Its tests passed; it waits only for the owner's approval on GitHub, because it changes sign-in |
 | #438 the approved additions for after the launch, in the plan and marked as not built | Documents only, but it changes the build plan, so it needs the owner's approval; not urgent. Its tests passed |
@@ -68,6 +85,8 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 | #444 a mark sent again after a lost answer makes no second record, also at the edge of a ten-minute window | Needs no approval by the automatic risk check. Its tests passed (25 December, 00:19 UTC); it is merged when the machine that does the merging is reachable again |
 | #445 weekly small library updates (NestJS 12.7.6 and the backup encryption library), opened by Dependabot on 25 December | Needs no approval by the automatic risk check. Its full tests passed (seen 25 December, 15:49 UTC); it is not merged and waits for the machine that does the merging |
 | Lessons learned, the 3-day review of 25 December (documents only; branch `claude/lessons-review-179823056130345`, `04d137b`) | Written and pushed; no pull request is open yet. It waits for the machine that does the merging |
+| Restore steps: into a new, empty database beside the one in use, and what to do when a release has a migration (documents only; branch `claude/restore-beside-old`, `0db07e0`) | Written and pushed, after the other teams' warnings on issue 446; no pull request is open yet. It waits for the laptop, then for its checks and the owner's approval, and should be on `main` before production's restore drill |
+| Three more tests for AccessLobby sign-in (tests only; branch `claude/accesslobby-real-service-cases`, `7f88c03`) | For two cases the Tool Tracker team met: signing in right after signing out everywhere, and working past the time limit. By its thread's report no fault was found in POII and the tests pass. No pull request is open yet; it waits for the laptop |
 | #439 quotes record text safely in Markdown packs | Planned to go in before the launch; its tests passed (25 December, 00:04 UTC), and it waits for the owner's approval |
 | #441 refuses a backup, and marks it failed, when the database is newer than the running version | It must be on staging before the release-one set is merged; its tests passed (25 December, 00:04 UTC), and it waits for the owner's approval |
 | #440 at most 100 MB of logs per container, and POII comes back by itself after a Docker crash | Needs the owner's approval; its tests passed (23:49 UTC). It goes in on its own, after the others |
@@ -81,7 +100,7 @@ New features the owner asked for on 23 December, each switched off by default an
 | 1. Approval on GitHub and in the chat of six tested pull requests: #426, saving chats part 1 (head `6a54bef`); #433, the clearer sign-in refusal (`7c368ac`); #439, quoting record text in packs (`b9af4a9`); #441, the backup guard (`c7a41c7`); #443, the new source of the base images (`f17cd93`); #438, the plan for after the launch (`c0c17c7`, not urgent). They can go in together | They change protected parts, and the release policy asks for the owner's review | The rest of the release-one set is tested on top of them as a draft; its final version can only be made after #426, #439 and #441 are merged |
 | 2. The AccessLobby sign-in checks on staging: a new sign-in, a renewal 15 to 30 minutes later, a sign-out, and Disconnect | They need the owner's own account | Can start now: AccessLobby's install that signed everyone out on staging once is done (25 December 07:29 UTC). Everything else goes on; the result then goes to AccessLobby on their issue 343 |
 | 3. Approval of #440 (head `0d36bd5`), the restart setting and log limits, whose tests passed. It may go in before production if the owner approves | It changes how the servers run; tonight's crash on another server is the reason | It is planned to go in on its own, after the others |
-| 4. Waking the laptop that does the merging, with the Claude app running on it | It cannot be reached since about 00:13 UTC on 25 December, and only the owner can wake it. #444, #445, the ten new pieces and the New look branches wait for it | Building and testing go on elsewhere; nothing is merged meanwhile |
+| 4. Waking the laptop that does the merging, with the Claude app running on it | It cannot be reached since about 00:13 UTC on 25 December, and only the owner can wake it. #444, #445, the ten new pieces, the New look branches and three small branches (lessons, restore steps, sign-in tests) wait for it | Building and testing go on elsewhere; nothing is merged meanwhile |
 | 5. POII's launch date | It is a business decision. 28 December is an estimate | All work goes on as fast as it can |
 | 6. The production set-up and the activation approval (`docs/runbooks/production-deploy.md`) | It needs the owner's access, secrets and approval. The Dokploy maintenance it waited for finished on 24 December at 18:49 UTC | The written steps are ready; staging gets every merged change |
 
@@ -151,7 +170,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-25 19:49 UTC: No change here. Three shop repositories moved (Matlao 0f777e5, Bridge 7f0f21b, the new CETECH shop dbec57b), all about orders and delivery days; none touches POII. All finished work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 20:04 UTC: Other teams' work reviewed (116th): nothing new asked of POII. Matlao plans several builds on the shared staging server tonight and tomorrow, one at a time (their note on issue 367, 19:53 UTC); POII does not run there, but its staging sign-in uses AccessLobby, which does. That sign-in service answered at 20:04 UTC. No change here: the laptop that opens and merges pull requests is still not reachable (since about 00:13 UTC), and the local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 20:19 UTC: No change here. The Bridge released 0.28.1 (c15affb), meant for the shops' opening. All finished POII work waits for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC) and for the owner's approvals. The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 20:34 UTC: Other teams' work reviewed (117th): nothing new asked of POII. POII's 3-day lessons review is written and pushed (documents only), and waits like the rest for the laptop that opens and merges pull requests (not reachable since about 00:13 UTC). The local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
@@ -163,3 +181,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-25 22:04 UTC: Other teams' work reviewed (120th): nothing new asked of POII. ERPNext's version for the shops' opening passed its full tests by their page (21:49 UTC); the time of its production update is still not confirmed. No change here: the laptop that opens and merges pull requests is still not reachable (since about 00:13 UTC), and the local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 22:19 UTC: The owner decided at 22:15 UTC that lists hide the tag "Stage not known"; the second and third New look branches are being changed for it. POII opened [issue 446](https://github.com/WB-DevWorld/POII/issues/446), at the owner's request, where all teams share lessons (nothing needed before the opening). The laptop that opens and merges pull requests is still not reachable, and the local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-25 22:35 UTC: Other teams' work reviewed (121st): no work asked of POII. The CETECH shop, ERPNext, Matlao, Medusa, DonLoft, Tool-Tracker, Delivery Engine and AccessLobby teams have all answered on [issue 446](https://github.com/WB-DevWorld/POII/issues/446) and use it as their shared page for lessons. Several of them warn that a database backup should be restored into a new, empty database, never over the one in use. The second and third New look branches hide "Stage not known" in lists and have new heads (f7ed2a4, 88b63be); the affected tests passed, by the threads' reports. The laptop that opens and merges pull requests is still not reachable, and the local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
+- 2026-12-25 22:49 UTC: New section "For other teams, at a glance": what is ready, tested, blocked and next, and that nothing in the shops' opening waits for POII. Two new branches wait for the laptop: restore steps into a new database (0db07e0) and three more sign-in tests (7f88c03). AccessLobby leaves its turn on the shared staging server until after 01:00 UTC. The laptop that opens and merges pull requests is still not reachable, and the local copy of this file is behind (last: 00:04 UTC). POII staging is healthy on 5f56648.
