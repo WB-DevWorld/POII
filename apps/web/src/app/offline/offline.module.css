@@ -1,6 +1,7 @@
 /* Offline reading (ADR-0015 §10): the line on a kept copy, text kept as it was written, the list of what is kept and
    the small mark on an item page. */
-.copy {
+p.copy.copy {
+  max-width: none;
   font-size: var(--text-sm);
 }
 
@@ -16,17 +17,36 @@
 .items {
   list-style: none;
   padding: 0;
-  margin: var(--space-3) 0;
-  display: grid;
-  gap: var(--space-2);
+  margin: var(--space-2) 0;
 }
 
+/* Rows, as in every card: the title leads, what it is and since when it is kept under it, a soft line between. */
 .items li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  align-items: baseline;
+  display: grid;
+  gap: 0;
+  padding: var(--space-1) 0 var(--space-3);
   overflow-wrap: anywhere;
+}
+
+.items li + li {
+  border-top: 1px solid var(--line-soft);
+}
+
+/* The history of a kept record: its table in a card, so its scroll shadows are drawn on the card's surface. */
+.history.history {
+  background: var(--scroll-cue), var(--surface);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.history table {
+  margin: 0;
+}
+
+.history tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 /* Each kept item's link is a control: 44 px tall (ADR-0023 §3), its words centred in that height. */

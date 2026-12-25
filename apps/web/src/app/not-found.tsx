@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { primaryNav, searchNav } from '@/lib/navigation';
+import s from './problem.module.css';
 
 // Shown for an address POII does not have. It replaces Next's built-in page, whose inline styles the
 // Content-Security-Policy refuses (ADR-0015 §8), keeps that page's words, and offers the ways back in, under the
@@ -13,7 +14,7 @@ const files = primaryNav[3]!;
 
 export default function NotFound() {
   return (
-    <section className="card empty" data-testid="not-found">
+    <section className={`card empty ${s.calm}`} data-testid="not-found">
       <h1>This page could not be found.</h1>
       <p>
         The address may be mistyped, or what it pointed to was deleted. Nothing you saved is affected. Check the address, or start again

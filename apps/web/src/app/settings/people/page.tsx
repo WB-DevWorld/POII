@@ -10,6 +10,7 @@ import { apiTry } from '@/lib/api';
 import { formatDay, formatTime } from '@/lib/format';
 import { aiAllowanceStateTerms, codeTitle, labelOf, memberRoleTerms } from '@/lib/labels';
 import { initials, orderMembers } from '@/lib/people';
+import f from '../family.module.css';
 import { removeMemberAction, withdrawInvitationAction } from './actions';
 import { AiAllowanceFold } from './AiAllowanceFold';
 import { InviteForm } from './InviteForm';
@@ -75,7 +76,7 @@ export default async function PeoplePage() {
                         </p>
                       </div>
                     </div>
-                    <div className={r.more}>
+                    <div className={`${f.folds} ${f.pastTile}`}>
                       {/* A quiet fold first, like "Remove…": the red button is for the confirming step only. */}
                       <details data-testid="invitation-withdraw">
                         <summary className="fold">Withdraw…</summary>
@@ -100,7 +101,7 @@ export default async function PeoplePage() {
             <ul className={r.rows} aria-labelledby="members-title" data-testid="member-list">
               {members.map(m => (
                 <li key={m.actorId} className={r.row} data-actor-id={m.actorId} data-removed={m.removedAt ? '' : undefined}>
-                  <div className={r.head}>
+                  <div className={`${r.head} ${f.top}`}>
                     <span className={r.avatar} data-initials={initials(m.displayName)} aria-hidden="true" />
                     <div className={r.text}>
                       <p className={r.title} data-testid="member-name">{m.displayName}</p>
@@ -118,13 +119,13 @@ export default async function PeoplePage() {
                       ) : null}
                     </div>
                     {m.removedAt ? (
-                      <p className={r.tags}>
+                      <p className={`${r.tags} ${f.tags}`}>
                         <span className="tag danger" data-code="removed">Removed {formatDay(m.removedAt)}</span>
                       </p>
                     ) : null}
                   </div>
                   {m.aiAllowance || (m.role !== 'owner' && !m.removedAt) ? (
-                    <div className={r.more}>
+                    <div className={`${f.folds} ${f.pastFace}`}>
                       {m.aiAllowance ? <AiAllowanceFoldFor actorId={m.actorId} name={m.displayName} allowance={m.aiAllowance} /> : null}
                       {m.role !== 'owner' && !m.removedAt ? (
                         <details data-testid="member-remove">

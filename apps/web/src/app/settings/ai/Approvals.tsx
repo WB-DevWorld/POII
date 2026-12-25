@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import type { AiConsentsResponse, AiConsentView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import r from '@/components/SettingsRows.module.css';
 import { consentModelsWords, consentSubjectWords, consentTimeWords, consentUseWords, STANDING_NEEDS_SIGNIN } from '@/lib/ai-consent';
 import { pricesAsOf, providerLabel, SIGNIN_SETTING } from '@/lib/ai-spending';
 import type { Problem } from '@/lib/api';
@@ -15,6 +16,7 @@ import { formatTime } from '@/lib/format';
 import {
   aiConsentEndReasonTerms, aiConsentModeTerms, aiConsentRenewalTerms, aiConsentStateTerms, codeTitle, labelOf,
 } from '@/lib/labels';
+import f from '../family.module.css';
 import { withdrawConsentAction } from './actions';
 
 type Props = {
@@ -32,7 +34,7 @@ export function Approvals({ consents, actorId, mayManage, aiEnabled, standingFor
   const inForce = list.filter(c => c.state === 'in_force');
   const ended = list.filter(c => c.state !== 'in_force');
   return (
-    <section id="approvals" data-testid="ai-approvals" aria-labelledby="approvals-heading">
+    <section className="card" id="approvals" data-testid="ai-approvals" aria-labelledby="approvals-heading">
       <h2 id="approvals-heading">Your AI approvals</h2>
       <p>
         An approval lets POII send to an AI provider and spend within a stated scope without asking you each time: &ldquo;Ask once&rdquo;
@@ -52,9 +54,9 @@ export function Approvals({ consents, actorId, mayManage, aiEnabled, standingFor
       ) : null}
       {!consents.ok ? <ProblemNotice problem={consents.problem} title="The approvals could not be loaded." /> : null}
 
-      <h3>In force</h3>
+      <h3 className={f.part}>In force</h3>
       {inForce.length ? (
-        <ul className="plain" data-testid="ai-approvals-in-force">
+        <ul className={r.rows} data-testid="ai-approvals-in-force">
           {inForce.map(c => (
             <ApprovalCard key={c.id} consent={c} actorId={actorId} />
           ))}
@@ -90,8 +92,8 @@ export function Approvals({ consents, actorId, mayManage, aiEnabled, standingFor
 
       {ended.length ? (
         <>
-          <h3>Ended</h3>
-          <ul className="plain" data-testid="ai-approvals-ended">
+          <h3 className={f.part}>Ended</h3>
+          <ul className={r.rows} data-testid="ai-approvals-ended">
             {ended.map(c => (
               <ApprovalCard key={c.id} consent={c} actorId={actorId} />
             ))}
@@ -116,8 +118,8 @@ export function ApprovalCard({ consent, actorId, detail = false }: { consent: Ai
   const end = consent.state === 'in_force' ? null : endWords(consent);
   const Wrapper = detail ? 'div' : 'li';
   return (
-    <Wrapper className="card" data-testid="ai-approval" data-consent={consent.id} data-state={consent.state} data-mode={consent.mode}>
-      <p>
+    <Wrapper className={detail ? 'card' : `${r.row} ${f.approval}`} data-testid="ai-approval" data-consent={consent.id} data-state={consent.state} data-mode={consent.mode}>
+      <p className={f.lead}>
         <strong>{sourceHref ? <a href={`${sourceHref}/ai`}>{subject}</a> : subject}</strong> ·{' '}
         <span data-code={consent.mode} title={codeTitle(aiConsentModeTerms, consent.mode)}>{labelOf(aiConsentModeTerms, consent.mode)}</span> ·{' '}
         {providerLabel(consent.provider)}

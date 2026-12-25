@@ -19,6 +19,7 @@ import { formatDay, formatTime } from '@/lib/format';
 import { aiAllowanceStateTerms, codeTitle, labelOf } from '@/lib/labels';
 import { currentMe } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
+import f from '../family.module.css';
 import { Approvals } from './Approvals';
 import { CapChangeForm } from './CapChangeForm';
 import { StandingForm } from './StandingForm';
@@ -69,7 +70,7 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
         dollars. When a call would go over either, POII sends nothing and says so; adding records by hand keeps working.
       </p>
       {me && !me.aiEnabled ? (
-        <p className="notice" role="status" data-testid="ai-off">
+        <p className={`notice ${f.wide}`} role="status" data-testid="ai-off">
           AI is off on this POII, so nothing is sent to an AI provider and nothing is spent. The limits below apply once it is
           switched on.
         </p>
@@ -117,7 +118,7 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
       {mine?.ok && mine.data.allowance ? <MyAllowance allowance={mine.data.allowance} /> : null}
 
       {status.ok ? (
-        <section data-testid="ai-models-section">
+        <section className={`card ${f.models}`} data-testid="ai-models-section">
           <h2 id="ai-models-heading">Models and prices</h2>
           <p>
             Each provider has three models: Quick, Standard and Most capable. Each task uses its own, and a person may choose
@@ -175,6 +176,12 @@ export default async function AiSpendingPage({ searchParams }: { searchParams: S
   );
 }
 
+/** "25 Dec 2026" for a day ("2026-12-25"), "December 2026" for a month ("2026-12"): days and months are in UTC. */
+function dateWords(period: string): string {
+  if (!/^\d{4}-\d{2}$/.test(period)) return formatDay(period);
+  return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${period}-01T00:00:00Z`));
+}
+
 function CapRow({
   period,
   cap,
@@ -196,15 +203,15 @@ function CapRow({
       <div className={r.head}>
         <div className={r.text}>
           <p className={r.title}>{label}</p>
-          {when ? <p className={`${r.meta} mono`}>{when}</p> : null}
+          {when ? <p className={r.meta}>{dateWords(when)}</p> : null}
         </div>
       </div>
-      <dl className={r.figures}>
+      <dl className={`${f.figures} ${f.five}`}>
         <div>
           <dt>Limit</dt>
           <dd data-testid="cap-limit">
             {cap ? formatUsd(cap.capUsd) : '—'}
-            {cap ? <span className="hint" data-code={cap.source}> {capSourceWords(cap, changedBy)}</span> : null}
+            {cap ? <span className={`hint ${f.under}`} data-code={cap.source}> {capSourceWords(cap, changedBy)}</span> : null}
           </dd>
         </div>
         <div>
@@ -246,7 +253,7 @@ function MyAllowance({ allowance }: { allowance: AiAllowanceView }) {
           {allowance.providers.map(p => (
             <li key={p.provider} className={r.row} data-provider={p.provider}>
               <p className={r.title}>{providerLabel(p.provider)}</p>
-              <dl className={r.figures}>
+              <dl className={f.figures}>
                 <div>
                   <dt>Your daily limit</dt>
                   <dd data-testid="my-ai-limit">{formatLimit(p.dailyCapUsd)}</dd>
@@ -270,7 +277,7 @@ function MyAllowance({ allowance }: { allowance: AiAllowanceView }) {
       ) : null}
       {on ? (
         <p className="hint">
-          Today is {allowance.day} (UTC); your limits start again {formatTime(allowance.dayResetsAt)}. What AI drafts waits for
+          Today is {formatDay(allowance.day)} (UTC); your limits start again {formatTime(allowance.dayResetsAt)}. What AI drafts waits for
           review until someone confirms it.
         </p>
       ) : null}
@@ -292,7 +299,7 @@ function OrganiseCost({ cost, problem }: { cost: AiOrganiseCostResponse | null; 
       ]
     : [];
   return (
-    <section data-testid="ai-organise-cost" aria-labelledby="organise-cost-heading">
+    <section className="card" data-testid="ai-organise-cost" aria-labelledby="organise-cost-heading">
       <h2 id="organise-cost-heading">Organising: cost per 100 conversations</h2>
       <p>
         What organising with AI cost for every 100 conversations it was sent, as a guide to what organising more will cost. Only
