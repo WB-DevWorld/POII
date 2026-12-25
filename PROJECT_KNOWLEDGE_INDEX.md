@@ -120,7 +120,7 @@ The records are in [docs/adr/](docs/adr/). [docs/governance/DECISIONS.md](docs/g
 
 ## Lessons
 
-[LESSONS_LEARNED.md](LESSONS_LEARNED.md) explains how lessons are kept and how to add one. The lessons themselves are in [docs/lessons/](docs/lessons/README.md): [the numbered list](docs/lessons/LESSONS_LEARNED.md) and [what we would do differently](docs/lessons/WHAT_WE_WOULD_DO_DIFFERENTLY.md).
+[LESSONS_LEARNED.md](LESSONS_LEARNED.md) explains how lessons are kept and how to add one. The lessons themselves are in [docs/lessons/](docs/lessons/README.md): [the numbered list](docs/lessons/LESSONS_LEARNED.md) and [what we would do differently](docs/lessons/WHAT_WE_WOULD_DO_DIFFERENTLY.md). [FROM_OTHER_TEAMS.md](docs/lessons/FROM_OTHER_TEAMS.md) leads to the lessons of the owner's other projects.
 
 ## Where a usual document name lives here
 

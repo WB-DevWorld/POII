@@ -31,6 +31,8 @@ The owner made this a standing requirement on 2026-12-24: documentation is maint
 | --- | --- |
 | Something went wrong, or a surprise with a reason | [docs/lessons/LESSONS_LEARNED.md](docs/lessons/LESSONS_LEARNED.md), as [LESSONS_LEARNED.md](LESSONS_LEARNED.md) describes |
 | A fault or gap that stays open | [KNOWN_ISSUES_AND_TECHNICAL_DEBT.md](docs/lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md) |
+| A lesson that could cost another team money, data or a day | The same, and a comment on [issue 446](https://github.com/WB-DevWorld/POII/issues/446) the same day, or an issue in that team's repository |
+| Something another team wrote that helps POII | [FROM_OTHER_TEAMS.md](docs/lessons/FROM_OTHER_TEAMS.md) |
 | A symptom and its cure | [TROUBLESHOOTING.md](docs/engineering/TROUBLESHOOTING.md) |
 | What a server did | [LIVE-ENVIRONMENT-FACTS.md](LIVE-ENVIRONMENT-FACTS.md), with the time |
 | What was run for a change | [CURRENT-WORK.md](CURRENT-WORK.md) |
@@ -53,7 +55,7 @@ They run in the required `verify` check, so a pull request that adds a setting, 
 | When | What | By |
 | --- | --- | --- |
 | Every pull request | The rule above. The template asks for it | The author |
-| Every three days | New lessons, fixed issues, changed facts ([steps](docs/lessons/README.md#keeping-it-current)) | The scheduled lessons review |
+| Every three days | New lessons, fixed issues, changed facts, what the other teams learned ([steps](docs/lessons/README.md#keeping-it-current)) | The scheduled lessons review |
 | Once a month | [OPERATIONS.md](docs/operations/OPERATIONS.md), [RISKS.md](docs/governance/RISKS.md), [STANDARDS.md](docs/governance/STANDARDS.md), and the status in [OVERVIEW.md](docs/project/OVERVIEW.md) | **RECOMMENDED**: the owner names someone |
 | After an outage, a restore or a first production step | The runbook that was used, while it is fresh | Whoever did it |
 

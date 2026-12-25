@@ -14,6 +14,7 @@ This folder is for people and agents who did not take part in building POII. It 
 | [KNOWN_ISSUES_AND_TECHNICAL_DEBT.md](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md) | What is broken, unproven, unfinished or out of date? |
 | [RECOMMENDATIONS.md](RECOMMENDATIONS.md) | What should happen next, in what order? |
 | [AI_AGENT_GUIDE.md](AI_AGENT_GUIDE.md) | How does an agent work here without repeating our mistakes? |
+| [FROM_OTHER_TEAMS.md](FROM_OTHER_TEAMS.md) | Where do the other teams write their lessons, and what does POII take from them? |
 
 ## How to read the labels
 
@@ -52,11 +53,12 @@ Where a cause could not be confirmed, the text says so.
 
 ## Keeping it current
 
-The owner asked for a review every three days. Each one reads what is new since the last row above, then:
+A lesson is written in the change that taught it, on the same day. The owner also asked for a review every three days, which catches what was missed. Each one reads what is new since the last row above, then:
 
 1. adds a row to the table above, with the date and the commit;
 2. adds new lessons at the end of LESSONS_LEARNED.md. Numbers are never reused or changed, because other projects cite them;
 3. moves anything fixed out of KNOWN_ISSUES_AND_TECHNICAL_DEBT.md, with the pull request that fixed it;
-4. corrects older text that turned out to be wrong, and says that it was corrected.
+4. corrects older text that turned out to be wrong, and says that it was corrected;
+5. reads what the other teams added, and tells them what could help them ([how](FROM_OTHER_TEAMS.md#how-this-page-is-kept)).
 
 If nothing worth recording happened, no change is made.

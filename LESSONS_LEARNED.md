@@ -2,7 +2,7 @@
 
 The lessons themselves are in **[docs/lessons/LESSONS_LEARNED.md](docs/lessons/LESSONS_LEARNED.md)**, numbered from L-01. This page says how that record is kept. It is not a second list.
 
-The record is continuous. It is reviewed every three days, and anyone may add to it with the change that taught the lesson. Other projects cite the numbers, for example `POII L-17`, so a number never changes and is never reused.
+The record is continuous. A lesson is added with the change that taught it, on the same day, by whoever made it. A review every three days catches what was missed. Other projects cite the numbers, for example `POII L-17`, so a number never changes and is never reused.
 
 ## If you read only a few
 
@@ -30,12 +30,14 @@ The record is continuous. It is reviewed every three days, and anyone may add to
 1. Check that the list does not have it already. If it does, add your pull request to that entry.
 2. Add the entry at the end of its section with the next free number, and a line in the index at the top of that file.
 3. Write it so that someone who has never seen POII can use it. No names, hosts or quotes.
-4. If something is still broken, add a [known issue](docs/lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md) too.
+4. If it could help another team, tell them the same day ([issue 446](https://github.com/WB-DevWorld/POII/issues/446)).
+5. If something is still broken, add a [known issue](docs/lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md) too.
 
 A lesson is worth writing when it would change what someone does. "We fixed a bug" is not one.
 
 ## Related
 
+- [Lessons from the other teams](docs/lessons/FROM_OTHER_TEAMS.md), and what POII takes from them
 - [What we would do differently](docs/lessons/WHAT_WE_WOULD_DO_DIFFERENTLY.md) if we started again
 - [Project history](docs/lessons/PROJECT_HISTORY.md) and [retrospective](docs/lessons/PROJECT_RETROSPECTIVE.md)
 - [Knowledge transfer](docs/governance/KNOWLEDGE_TRANSFER.md): patterns another project can copy

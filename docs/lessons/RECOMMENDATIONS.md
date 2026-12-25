@@ -26,6 +26,9 @@ All of this is **recommendation**. It is a list to choose from and not a plan: [
 | R-11 | Switch on optional features one at a time, each after one real check on staging | Medium | [KI-09](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-09) |
 | R-12 | Correct the status lines of the decision records | Small | [KI-24](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-24) |
 | R-13 | Decide the open questions on deletion, dependencies, deploy records and build keys | Small, the owner's | [KI-12](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12) to [KI-15](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-15) |
+| R-16 | Run the main journeys, offline included, in WebKit as well as Chromium | Medium | [DonLoft 28](FROM_OTHER_TEAMS.md) |
+| R-17 | Test many people using one workspace at the same moment, on a throwaway copy | Medium | [DonLoft 27](FROM_OTHER_TEAMS.md) |
+| R-18 | When production is set up, stop everything and start it again, and write down what happens | Small | [AccessLobby 21](FROM_OTHER_TEAMS.md) |
 
 ## For POII, later
 

@@ -7,7 +7,8 @@ What an agent needs to know to work well on POII, learned from agents who did no
 1. Read [AGENTS.md](../../AGENTS.md), [BUILD-BASELINE.md](../../BUILD-BASELINE.md), the top entries of [CURRENT-WORK.md](../../CURRENT-WORK.md), and the decision record for the area you will touch.
 2. Read the live state from GitHub: `main`, the open pull requests and their files. Someone may have built it already ([L-51](LESSONS_LEARNED.md#l-51), [L-54](LESSONS_LEARNED.md#l-54)).
 3. Check your tools: a copy of the code, Node 24, pnpm, PostgreSQL 17, and the bot identity if you will open pull requests ([L-53](LESSONS_LEARNED.md#l-53)).
-4. Find out whether your files are gated: [risk-classes.json](../../.github/release-policy/risk-classes.json).
+4. Look for your subject in our [lessons](LESSONS_LEARNED.md) and in [those of the other teams](FROM_OTHER_TEAMS.md).
+5. Find out whether your files are gated: [risk-classes.json](../../.github/release-policy/risk-classes.json).
 
 ## Where things are
 
