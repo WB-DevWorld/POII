@@ -14,6 +14,7 @@
     "test": "node --import tsx --test test/*.test.ts",
     "backup:run": "tsx src/backup-cli.ts",
     "backup:age": "tsx src/backup-age-cli.ts",
+    "password:reset": "tsx src/password-reset-cli.ts",
     "passages:backfill": "tsx src/ops/passages-backfill.ts",
     "synthetic:workspace": "tsx src/ops/synthetic-workspace.ts",
     "search:speed": "tsx src/ops/search-speed.ts",

@@ -340,7 +340,7 @@ test('Home stays one step away whatever the opening screen: the menu leads to /s
 });
 
 test('the sign-in and invitation pages show no menu; every other page does', () => {
-  for (const path of ['/signin', '/signin/accesslobby/signed-out', '/invitations/poii_inv_x', '/s/poii_shr_x']) assert.equal(showsMenu(path), false, path);
+  for (const path of ['/signin', '/signin/accesslobby/signed-out', '/invitations/poii_inv_x', '/reset-password/poii_rst_x', '/s/poii_shr_x']) assert.equal(showsMenu(path), false, path);
   for (const path of ['/', '/start', '/signing', '/files', '/tokens', '/account', '/settings/people', '/invitations', '/sharing', '/sources', '/search', '/s']) {
     assert.equal(showsMenu(path), true, path);
   }

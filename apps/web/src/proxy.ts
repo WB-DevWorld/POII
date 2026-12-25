@@ -7,7 +7,8 @@
 //    and Strict-Transport-Security when WEB_BASE_URL is https (ADR-0015 §8; see lib/security-headers.ts).
 //    Jobs 1 and 2 skip the sign-in pages, as they always have. Job 2 also skips opening an invitation (ADR-0016)
 //    and a shared page (ADR-0016 slice 2). Both hold their secret in the address, so both get Referrer-Policy:
-//    strict-origin, on every answer to their address; a shared page also gets X-Robots-Tag.
+//    strict-origin, on every answer to their address; a shared page also gets X-Robots-Tag. A password reset link
+//    (ADR-0009 Amendment 1) is handled as an invitation is.
 import { NextResponse, type NextRequest } from 'next/server';
 import { OFFLINE_PATH } from '@/lib/offline';
 import { isHttpsBaseUrl, newNonce, pagePolicy, STRICT_TRANSPORT_SECURITY } from '@/lib/security-headers';
@@ -61,7 +62,7 @@ function secretPage(response: NextResponse, headers: Readonly<Record<string, str
 
 /** The headers of a page whose address holds a secret (an invitation, a shared page), or null for any other. */
 function secretPageHeaders(pathname: string): Readonly<Record<string, string>> | null {
-  if (pathname.startsWith('/invitations/')) return INVITATION_PAGE_HEADERS;
+  if (pathname.startsWith('/invitations/') || pathname.startsWith('/reset-password/')) return INVITATION_PAGE_HEADERS;
   if (pathname.startsWith('/s/')) return SHARED_PAGE_HEADERS;
   return null;
 }
@@ -84,7 +85,8 @@ async function route(request: NextRequest, policy: string): Promise<NextResponse
   if ((request.method === 'GET' || request.method === 'HEAD') && request.nextUrl.pathname === OFFLINE_PATH) return pass(request, policy);
   // An invitation (ADR-0016) is opened by someone who has no session yet, so showing it needs none: the page checks
   // the link itself. Joining posts like any other change, so the cross-site refusal below still applies to it.
-  if (SAFE.has(request.method) && request.nextUrl.pathname.startsWith('/invitations/')) {
+  // The same holds for a password reset link: its person cannot sign in.
+  if (SAFE.has(request.method) && (request.nextUrl.pathname.startsWith('/invitations/') || request.nextUrl.pathname.startsWith('/reset-password/'))) {
     return secretPage(pass(request, policy), INVITATION_PAGE_HEADERS);
   }
   // A shared page (ADR-0016 slice 2) is read by a guest who has no account: the link's secret in the address is the
