@@ -345,6 +345,34 @@ test('a conversation folds each run of messages without marks into one control; 
   expect(saved).toHaveLength(1);
 });
 
+test('a passage that waits for review has a note under its paragraph that says so and leads to its card; a confirmed one has none', async ({ page, request }) => {
+  const content = `Notes probe ${runId}\n\nWe keep one region for now. The office is in Graz.\n\nWe deploy on Thursdays.\n`;
+  const source = await post(request, '/v1/sources', { title: `Notes ${runId}`, kind: 'paste', content });
+  const region = await record(request, source.id, content, 'We keep one region for now.', 'decision');
+  await record(request, source.id, content, 'The office is in Graz.', 'fact');
+  const deploy = await record(request, source.id, content, 'We deploy on Thursdays.', 'question');
+
+  await page.goto(`/sources/${source.id}/read`);
+  const notes = page.getByTestId('waiting-note');
+  await expect(notes).toHaveText(['2 passages here wait for your review.Review it', 'Marked as an open question. It waits for your review.Review it']);
+  // The state is said once: by the note. The tag's name still says both.
+  const tag = page.locator(`[data-testid="mark-tag"][data-evidence="${deploy.evidence[0].id}"]`);
+  await expect(tag).toHaveText('Open question · awaiting review');
+  await expect(tag.getByText('awaiting review')).toBeHidden();
+  await expect(tag).toHaveAccessibleName(/^Open question, awaiting review: /);
+
+  await notes.last().getByRole('link', { name: /^Review it/ }).click();
+  await expect(page).toHaveURL(new RegExp(`mark=${deploy.evidence[0].id}#mark-`));
+  await page.getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByTestId('mark-card').getByTestId('mark-state')).toHaveText('Confirmed');
+  await expect(notes, 'confirmed: nothing waits there any more').toHaveCount(1);
+  await expect(tag.getByText('confirmed')).toBeVisible();
+  // With one of the two left out by a filter, the note speaks of the other.
+  await page.goto(`/sources/${source.id}/read?show=decision`);
+  await expect(notes).toHaveText('Marked as a decision. It waits for your review.Review it');
+  await expect(notes.getByRole('link')).toHaveAttribute('href', new RegExp(`mark=${region.evidence[0].id}`));
+});
+
 test('the counts in the header filter the marks: the list narrows, other marks go quiet in the text, and no text is hidden', async ({ page, request }) => {
   const content = [
     `Filter probe ${runId}`,

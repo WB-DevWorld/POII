@@ -17,11 +17,13 @@ import { CodeTag } from '@/components/Badges';
 import { CandidateForm, CandidateTitle } from '@/components/CandidateForm';
 import { Icon } from '@/components/Icon';
 import { FileFacts, FileState, FileTechnical, FileText } from '@/components/FileParts';
+import { MarkRows, WaitingNote } from '@/components/MarkLines';
+import { MessageHead } from '@/components/MessageHead';
 import { PageNotice } from '@/components/PageNotice';
 import { ReaderDetails } from '@/components/ReaderDetails';
 import { RecordFields } from '@/components/RecordFields';
 import { ReaderKeys, ReaderKeysHint } from '@/components/ReaderKeys';
-import { RawExportView, RawViewsBar, askRawExport, openRawExport, rawLayoutClass, rawTextClass } from '@/components/RawExportViews';
+import { RawExportState, RawExportView, RawViewsBar, askRawExport, openRawExport, rawLayoutClass, rawTextClass } from '@/components/RawExportViews';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { ReviewBar } from '@/components/ReviewBar';
 import { SearchCutNotice } from '@/components/SearchCutNotice';
@@ -35,9 +37,10 @@ import { SuggestionList } from '@/components/Suggestions';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { waitingWords } from '@/lib/connector-capture';
 import { apiTry, query as apiQuery, type Result } from '@/lib/api';
+import { formatBytes } from '@/lib/backup';
 import { fileKindWords, placeWords } from '@/lib/file-parts';
 import { filesHref, readingPlace, rowBadge } from '@/lib/files';
-import { actorName, formatDay, formatTime, midSentence, searchCutAt } from '@/lib/format';
+import { actorName, formatDay, formatTime, messageTime, midSentence, searchCutAt } from '@/lib/format';
 import { LABEL_CHOICES, labelChoicesPath, choiceValue, labelKindGroups, passageHref, plural, readerLabels, wordsOf, type ReaderPassage } from '@/lib/labelling';
 import {
   anchorResultTerms, assignmentMadeByTerms, browseViewTerms, captureFidelityTerms, changeKindTerms, codeTitle, labelKindTerms, labelOf,
@@ -53,12 +56,13 @@ import { askedView, rawViewsOf, viewParam } from '@/lib/raw-views';
 import { readableAgainOf, readableCopyPath } from '@/lib/readable-copy';
 import { replacedStateOf } from '@/lib/replacing';
 import { detailsParam, versionRows, type VersionRow } from '@/lib/reader-details';
-import { initials, panelParam, panelState, sizeWords, type PanelPart } from '@/lib/reader-panel';
+import { initials, panelParam, panelState, type PanelPart } from '@/lib/reader-panel';
 import { passageExact, passageNotes, passageWhere } from '@/lib/reader-passage';
+import { shortQuote } from '@/lib/short-quote';
 import { sharingHref } from '@/lib/share-links';
 import { actorNames } from '@/lib/suggestions';
 import {
-  MAX_PASSAGE, blockHasMark, coveringMark, filterParam, foldRuns, idParam, matchesFilter,
+  MAX_PASSAGE, blockHasMark, importPreamble, waitingIn, coveringMark, filterParam, foldRuns, idParam, matchesFilter,
   type MarkFilter, type PagePart, type Run,
 } from '@/lib/reading';
 import d from '@/components/ReaderDetails.module.css';
@@ -97,9 +101,13 @@ import s from './reading.module.css';
 // as every evidence link gives it (lib/reader-passage.ts): the page it starts on, the passage drawn with the marker,
 // `#span` to scroll to.
 //
-// The New look's Reader (steps 3 to 5, choices 1 and 3): the head sits on the page (crumbs, title, one lead sentence,
-// a line of tags and counts, "Details" and "Ask"), the marks are chips that filter, and the text is straight on the
-// page, each message with an avatar. Beside the text on a desktop is one panel with three parts, "This passage",
+// The New look's Reader (steps 3 to 5, choices 1 and 3): the head sits on the page: one row with where the source is,
+// "Original held", "Details" and "Ask"; then the title, one lead sentence and the ways to read it (Read, Structure, Raw,
+// Side by side). The marks are one row of chips that filter, and the text is straight on the page, each message with an
+// avatar, who wrote it and when on one line, and under a passage that waits for review a quiet note that leads to it.
+// What a reader seldom needs stands under the text (`reader-about`): the counts and the version, whether the raw export
+// is held, the copy kept on this device, how marking works. What POII itself wrote above an imported conversation (its
+// title again, the provider, the origin key) is folded into "About this import", its text and its offsets unchanged. Beside the text on a desktop is one panel with three parts, "This passage",
 // "Marks" and "Details" (lib/reader-panel.ts): each part a link (`?panel=`), so it works without JavaScript. On a
 // tablet the panel is a sheet at the right edge, on a phone a sheet at the bottom; a link opens it and a link closes it.
 
@@ -111,6 +119,12 @@ const PASSAGES_SHOWN = 5;
 const SUGGESTIONS_SHOWN = 10;
 /** How many items the current-picture pane lists under each heading before it leads to the picture. */
 const PICTURE_SHOWN = 3;
+/** How many notes for passages waiting for review a page draws under its text; the marks after them keep their tag alone. */
+const NOTES_SHOWN = 8;
+/** How much of the source's own title ends the path over it; the title under it has all of it. */
+const CRUMB_CHARS = 44;
+/** A path longer than this leaves its last part, the title, to wide windows, so the path stays on one line. */
+const PATH_CHARS = 52;
 
 export const metadata: Metadata = { title: 'Read' };
 
@@ -356,6 +370,10 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       {mark && show ? <input type="hidden" name="readShow" value={show} /> : null}
     </>
   );
+  /** The assistant an export came from, in the lead sentence; null for a conversation that came in another way. */
+  const exporter = view.kind === 'conversation' && view.source.kind === 'import'
+    ? { 'chatgpt-export': 'ChatGPT', 'claude-export': 'Claude' }[String((view.source.origin as { importedFrom?: unknown }).importedFrom)] ?? null
+    : null;
   // The assistant that wrote a conversation's assistant messages, as the importer or the hook recorded it.
   const assistant = (() => {
     const a = (view.source.origin as { attribution?: { assistant?: { actorId?: unknown; actorName?: unknown } } }).attribution?.assistant;
@@ -520,6 +538,38 @@ export default async function ReadPage({ params, searchParams }: { params: Param
   /** The Reader at a version, the panel still open: the newest one needs no `revision`. */
   const versionHref = (v: VersionRow) => `${base}?${v.newest ? '' : `revision=${encodeURIComponent(v.id)}&`}panel=details`;
 
+  /**
+   * Under a message or a paragraph holding passages that wait for review: a quiet note saying so, and "Review it", which
+   * opens the first one's card. The tag in the text then says the kind alone (reading.module.css), so the state is said
+   * once. It says who drafted the record only when the record does (`ai_extracted`), and it is for the marks the filter
+   * keeps. At most NOTES_SHOWN a page, so the page keeps to its budget.
+   */
+  let notes = 0;
+  function waitingNote(block: ReadingBlock) {
+    const waiting = waitingIn(block, view.marks).filter(m => kept(m) && stateOf(m) === 'candidate');
+    const mark = waiting[0];
+    if (!mark || notes >= NOTES_SHOWN) return null;
+    notes++;
+    const kind = midSentence(labelOf(recordKindTerms, mark.record.kind));
+    const whose = canConfirm ? 'your review' : 'review';
+    const words =
+      waiting.length > 1
+        ? `${waiting.length} passages here wait for ${whose}.`
+        : mark.record.statementMode === 'ai_extracted'
+          ? `Marked by AI. ${/^[aeiou]/.test(kind) ? 'An' : 'A'} ${kind} was drafted from these words and waits for ${whose}.`
+          : `Marked as ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}. It waits for ${whose}.`;
+    return (
+      <WaitingNote
+        c={s.waits!}
+        words={words}
+        id={mark.evidenceId}
+        link={href({ mark: '|' }).replaceAll('%7C', '|')}
+        title={mark.record.title}
+        {...(waiting.includes(selected!) ? {} : { act: canConfirm ? 'Review it' : 'Open it' })}
+      />
+    );
+  }
+
   /** A block, or the part of one longer than a page that this page shows (lib/reading.ts readingPages). */
   function renderBlock({ at, block, continued, continues }: PagePart) {
     const key = `b${at}`;
@@ -529,20 +579,14 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       case 'message':
         return (
           <section key={key} className={s.message} data-testid="message" data-role={block.role}>
-            <header className={s.messageHead}>
-              {/* Who wrote it, at a glance (steps 3 to 5): initials for a person, a spark for an assistant. The name says it in words. */}
-              {block.role === 'assistant' ? (
-                <span className={s.avatar} data-assistant="" aria-hidden="true">
-                  <Icon name="spark" />
-                </span>
-              ) : (
-                <span className={s.avatar} aria-hidden="true">{initials(speakerLabel(view, block))}</span>
-              )}
-              <span className={s.speaker}>{speakerLabel(view, block)}</span>
-              <span className={s.when}>{block.at ? formatTime(block.at) : 'time not recorded'}</span>
-            </header>
+            <MessageHead
+              name={speakerLabel(view, block)}
+              letters={block.role === 'assistant' ? undefined : initials(speakerLabel(view, block))}
+              {...(block.at ? { at: block.at, when: messageTime(block.at), full: formatTime(block.at) } : {})}
+            />
             {before}
             <div className={s.flow}>{renderLines(block)}</div>
+            {waitingNote(block)}
             {after}
           </section>
         );
@@ -562,7 +606,8 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             {renderLines(block)}
           </p>
         );
-        return before || after ? <Fragment key={key}>{before}{paragraph}{after}</Fragment> : paragraph;
+        const note = waitingNote(block);
+        return before || after || note ? <Fragment key={key}>{before}{paragraph}{note}{after}</Fragment> : paragraph;
       }
     }
   }
@@ -582,6 +627,24 @@ export default async function ReadPage({ params, searchParams }: { params: Param
       </details>
     );
   }
+
+  // What POII's importer wrote above an imported conversation: its title again and a line of keys (lib/reading.ts).
+  const preamble = sections ? 0 : importPreamble(view, shown, (a, b) => sliceOf(text, a, b));
+  const preambleHeld = shown.slice(0, preamble).some(({ block }) => held.some(([a, b]) => a < block.end && b > block.start));
+
+  // The words Raw highlights: the open mark's, the picked passage's or the linked one's; else those of the marks shown
+  // here. As the text shows them, a line break between two lines, which is how the export spells them too.
+  const wordsAt = (from: number, to: number) =>
+    shown
+      .flatMap(({ block }) => block.ranges)
+      .filter(([a, b]) => a < to && (b > from || (a === b && a > from)))
+      .map(([a, b]) => sliceOf(text, Math.max(a, from), Math.min(b, to)))
+      .join('\n');
+  const openSpan = selected ? { start: selected.startChar, end: selected.endChar } : newSpan ?? (placed && !placed.near ? placed.span : null);
+  const quotedWords =
+    rawViews.view === 'raw' || rawViews.wide
+      ? (openSpan ? [wordsAt(openSpan.start, openSpan.end)] : view.marks.filter(m => kept(m) && stateOf(m) !== 'rejected').map(m => wordsAt(m.startChar, m.endChar))).filter(Boolean)
+      : [];
 
   // Previous and next move through the marks the filter keeps, unless the open mark is one it leaves out.
   // The keys (sketch 11) follow the links the page shows: J and K the next and previous mark (the first and the last
@@ -624,6 +687,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
     },
   };
 
+  const longPath =
+    Math.min(view.source.title.length, CRUMB_CHARS) + (place ? [place.project.name, ...(place.folder?.path.slice(1) ?? [])].join(' › ').length : 0) > PATH_CHARS;
+
   return (
     <div className={s.reader} data-testid="reader">
       {reviewBatch ? (
@@ -634,73 +700,52 @@ export default async function ReadPage({ params, searchParams }: { params: Param
         />
       ) : null}
       <header className={s.head} id="reader-head">
-        <nav className={s.crumbs} aria-label="Where this source is" data-testid="reader-crumbs">
-          {place ? (
-            <>
-              <a href="/files">Files and folders</a> <span aria-hidden="true">›</span>{' '}
-              <a href={filesHref({ project: place.project.id })}>{place.project.name}</a>
-              {place.folder ? (
-                <>
-                  {place.folder.path.slice(1, -1).map((name, i) => (
-                    <span key={i}>
-                      {' '}
-                      <span aria-hidden="true">›</span> {name}
-                    </span>
-                  ))}{' '}
-                  <span aria-hidden="true">›</span> <a href={placeHref ?? '/files'}>{place.folder.name}</a>
-                </>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <a href="/files">Files and folders</a> <span aria-hidden="true">›</span>{' '}
-              <a href={filesHref({ view: 'unfiled' })}>{labelOf(browseViewTerms, 'unfiled')}</a>
-            </>
-          )}
-        </nav>
-        <div className={s.headRow}>
-          <div className={s.headText}>
-            <h1>{view.source.title}</h1>
-            {/* One sentence that says what this is (ADR-0023 §6), and a small line of tags and counts. */}
-            <p className={s.lead} data-testid="reader-lead">
-              {view.kind === 'conversation'
-                ? 'A conversation'
-                : view.revision.reading && view.revision.original
-                  ? `A file (${fileKindWords(view.revision.original.mediaType)})`
-                  : 'A document'}{' '}
-              brought in on {formatDay(view.source.createdAt)}, kept exactly as it arrived.
-            </p>
-            <p className={s.meta} data-testid="reader-summary">
-              {view.source.archivedAt || !view.source.aiAllowed || savedChat ? (
-                <span className={s.headTags}>
-                  {view.source.archivedAt ? <span className="tag" data-testid="reader-archived">Archived</span> : null}
-                  {view.source.aiAllowed ? null : <span className="tag" data-testid="reader-never-send">Never sent to AI</span>}
-                  {savedChat ? (
-                    <span className="tag" data-testid="reader-fidelity" data-code={savedChat.fidelity} title={codeTitle(captureFidelityTerms, savedChat.fidelity)}>
-                      {labelOf(captureFidelityTerms, savedChat.fidelity)}
-                    </span>
-                  ) : null}
-                </span>
-              ) : null}
-              {view.kind === 'conversation' ? `${plural(view.messages, 'message', 'messages')} · ` : ''}Version {view.revision.revisionNo}
-              {view.revision.isCurrent ? '' : ' (an earlier version)'} · {sizeWords(view.revision.byteLength)} · {marked.total} marked{' '}
-              {marked.total === 1 ? 'passage' : 'passages'}
-              {marked.waiting ? ` · ${marked.waiting} waiting for review` : ''}
-              <LinksSummary
-                sourceId={view.source.id}
-                revisionId={view.revision.isCurrent ? undefined : view.revision.id}
-                hrefOf={anchor => `${detailsBase}&fold=${anchor}#${anchor}`}
-                loaded={linksRead && recognitionRead ? { links: linksRead, recognition: recognitionRead } : undefined}
-              />
-            </p>
-          </div>
+        <div className={s.topRow}>
+          <nav className={`crumbs ${s.crumbs} ${s.path}`} aria-label="Where this source is" data-testid="reader-crumbs">
+            {place ? (
+              <>
+                <a href="/files">Files and folders</a> <span aria-hidden="true">›</span>{' '}
+                <a href={filesHref({ project: place.project.id })}>{place.project.name}</a>
+                {place.folder ? (
+                  <>
+                    {place.folder.path.slice(1, -1).map((name, i) => (
+                      <span key={i}>
+                        {' '}
+                        <span aria-hidden="true">›</span> {name}
+                      </span>
+                    ))}{' '}
+                    <span aria-hidden="true">›</span> <a href={placeHref ?? '/files'}>{place.folder.name}</a>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <a href="/files">Files and folders</a> <span aria-hidden="true">›</span>{' '}
+                <a href={filesHref({ view: 'unfiled' })}>{labelOf(browseViewTerms, 'unfiled')}</a>
+              </>
+            )}{' '}
+            <span className={`${s.crumbLast}${longPath ? ` ${s.crumbLong}` : ''}`} aria-hidden="true">›</span>{' '}
+            <span
+              className={`${s.crumbHere}${longPath ? ` ${s.crumbLong}` : ''}`}
+              aria-current="page"
+              {...(view.source.title.length > CRUMB_CHARS ? { title: view.source.title } : {})}
+            >
+              {shortQuote(view.source.title, CRUMB_CHARS)}
+            </span>
+          </nav>
           <p className={s.headActions}>
+            {view.revision.original ? (
+              <span className={`tag ok ${s.heldTag}`} data-testid="reader-held">
+                <Icon name="backup" />
+                Original held
+              </span>
+            ) : null}
             {/* The panel's parts are links: they work without JavaScript. Beside the text on a desktop the panel is
                 always there and "Details" turns it to its details; on a phone or a tablet it opens the panel as a sheet.
                 "Marks" is only for those: on a desktop the marks are already beside the text. */}
             <a className={`button secondary ${s.ghost}`} href={panelHref('details')} data-testid="reader-details-open" aria-current={panel.part === 'details' ? 'true' : undefined}>
               <Icon name="panel" />
-              Details<span className="visually-hidden"> of this source</span>
+              <span className={s.label}>Details</span><span className="visually-hidden"> of this source</span>
             </a>
             {marked.total ? (
               <a className={`button secondary ${s.ghost} ${s.toList}`} href={panelHref('marks')} data-testid="reader-to-list">
@@ -712,10 +757,39 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               // main button.
               <a className="button" href={askHref({ source: view.source.id })} data-testid="reader-ask">
                 <Icon name="chat" />
-                Ask POII about this source
+                <span>
+                  <span className={s.label}>Ask</span>
+                  <span className={s.askMore}> POII about this source</span>
+                </span>
               </a>
             ) : null}
           </p>
+        </div>
+        <div className={s.headRow}>
+          <div className={s.headText}>
+            <h1>{view.source.title}</h1>
+            {/* One sentence that says what this is (ADR-0023 §6), and what changes how it may be used, as tags. */}
+            <p className={s.lead} data-testid="reader-lead">
+              {view.kind === 'conversation'
+                ? exporter ? `A ${exporter} conversation` : 'A conversation'
+                : view.revision.reading && view.revision.original
+                  ? `A file (${fileKindWords(view.revision.original.mediaType)})`
+                  : 'A document'}{' '}
+              brought in on {formatDay(view.source.createdAt)}. {formatBytes(view.revision.original?.byteLength ?? view.revision.byteLength)}, kept exactly as it arrived.
+            </p>
+            {view.source.archivedAt || !view.source.aiAllowed || savedChat ? (
+              <p className={s.headTags}>
+                {view.source.archivedAt ? <span className="tag" data-testid="reader-archived">Archived</span> : null}
+                {view.source.aiAllowed ? null : <span className="tag" data-testid="reader-never-send">Never sent to AI</span>}
+                {savedChat ? (
+                  <span className="tag" data-testid="reader-fidelity" data-code={savedChat.fidelity} title={codeTitle(captureFidelityTerms, savedChat.fidelity)}>
+                    {labelOf(captureFidelityTerms, savedChat.fidelity)}
+                  </span>
+                ) : null}
+              </p>
+            ) : null}
+          </div>
+          <RawViewsBar views={rawViews} />
         </div>
         {view.revision.reading ? <FileState sourceId={view.source.id} revision={view.revision} file={view.file} /> : null}
         {savedChat && view.revision.isCurrent && savedChat.waiting ? (
@@ -731,8 +805,6 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             ) : null}
           </div>
         ) : null}
-        <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept({ aiAllowed: view.source.aiAllowed, chars: view.length, records: marked.copyRecords })} />
-        <RawViewsBar views={rawViews} again={again ? { href: readableCopyPath(view.source.id), from: again.from, to: again.to } : null} />
         {marked.total ? (
           // Each count is a filter: a link, so it works without JavaScript; the one in use is aria-current, drawn as the
           // pressed chip. The kinds and "Awaiting review" in words, with the count in a bubble.
@@ -941,7 +1013,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
             {sections ? (
               <FileText sections={sections} renderBlock={renderBlock} renderRange={renderRange} />
             ) : shown.length ? (
-              foldRuns(shown, part => foldable(part.block)).map(renderRun)
+              <>
+                {preamble ? (
+                  <details className={s.preamble} open={preambleHeld} data-testid="import-preamble">
+                    <summary>About this import</summary>
+                    {shown.slice(0, preamble).map(renderBlock)}
+                  </details>
+                ) : null}
+                {foldRuns(shown.slice(preamble), part => foldable(part.block)).map(renderRun)}
+              </>
             ) : (
               <p className="hint">{view.revision.reading ? 'There is no text from this file to show.' : 'This version has no text to show.'}</p>
             )}
@@ -955,9 +1035,24 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               </nav>
             ) : null}
           </article>}
-          <RawExportView views={rawViews} revision={view.revision} original={original} />
-          {canPropose && marked.total ? (
-            // How marking works (steps 3 to 5), under the text, once something is marked.
+          <RawExportView views={rawViews} revision={view.revision} original={original} quoted={quotedWords} />
+          <footer className={s.about} data-testid="reader-about">
+            <p className={s.meta} data-testid="reader-summary">
+              {view.kind === 'conversation' ? `${plural(view.messages, 'message', 'messages')} · ` : ''}Version {view.revision.revisionNo}
+              {view.revision.isCurrent ? '' : ' (an earlier version)'} · {marked.total} marked {marked.total === 1 ? 'passage' : 'passages'}
+              {marked.waiting ? ` · ${marked.waiting} waiting for review` : ''}
+              <LinksSummary
+                sourceId={view.source.id}
+                revisionId={view.revision.isCurrent ? undefined : view.revision.id}
+                hrefOf={anchor => `${detailsBase}&fold=${anchor}#${anchor}`}
+                loaded={linksRead && recognitionRead ? { links: linksRead, recognition: recognitionRead } : undefined}
+              />
+            </p>
+            <RawExportState views={rawViews} again={again ? { href: readableCopyPath(view.source.id), from: again.from, to: again.to } : null} />
+            <OfflineMark item={`source:${view.source.id}`} notKept={sourceNotKept({ aiAllowed: view.source.aiAllowed, chars: view.length, records: marked.copyRecords })} />
+          {canPropose && marked.total && !rawViews.replacesText ? (
+            // How marking works (steps 3 to 5), under the text, once something is marked. Raw and Structure alone have
+            // no text to mark.
             <p className={s.howTo} data-testid="reader-how">
               To mark something, select its words and choose what they are: a decision, a requirement, a fact or an open
               question. Or give the words a label, or add them to a record you already have. With a keyboard: Tab to the
@@ -966,6 +1061,7 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               switched off.
             </p>
           ) : null}
+          </footer>
         </div>
 
         <aside
@@ -1389,8 +1485,9 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                     <DraftForm action={confirmRecordAction} aria-label="Confirm this record" testId="mark-confirm" draft={markDraft('record-confirm', selected.recordId)}>
                       <input type="hidden" name="recordId" value={selected.recordId} />
                       {back(selected.evidenceId)}
-                      <SubmitButton className="secondary">Confirm</SubmitButton>
-                      <details className={s.note}>
+                      {/* The card's one main button; quiet when the question above it has a main button of its own. */}
+                      <SubmitButton className={askReplace ? 'secondary' : undefined}>Confirm</SubmitButton>
+                      <details className={s.noteFold}>
                         <summary className="fold">Add a note</summary>
                         <label htmlFor="mark-confirm-note">Note (optional)</label>
                         <input id="mark-confirm-note" name="note" maxLength={2000} />
@@ -1462,15 +1559,15 @@ export default async function ReadPage({ params, searchParams }: { params: Param
                   </ul>
                 </div>
               ) : null}
-              <p className={s.cardLinks}>
-                <a href={`/records/${selected.recordId}`} data-testid="mark-open-record">Open the full record</a>
+              <p className={s.cardButtons}>
+                <a className={`button secondary ${s.ghost}`} href={`/records/${selected.recordId}`} data-testid="mark-open-record">Open the full record</a>
                 {selected.record.reviewState !== 'rejected' ? (
-                  <a href={`${base}?${view.revision.isCurrent ? '' : `revision=${encodeURIComponent(view.revision.id)}&`}addTo=${selected.recordId}#add-evidence`} data-testid="mark-add-passage">
+                  <a className={`button secondary ${s.ghost}`} href={`${base}?${view.revision.isCurrent ? '' : `revision=${encodeURIComponent(view.revision.id)}&`}addTo=${selected.recordId}#add-evidence`} data-testid="mark-add-passage">
                     Add another passage to this record
                   </a>
                 ) : null}
               </p>
-              <nav className={s.cardNav} aria-label="Move between marks">
+              <nav className={`${s.cardNav} ${s.markNav}`} aria-label="Move between marks">
                 {marked.previous ? <a className={`button secondary ${s.ghost}`} href={markHref(marked.previous)} rel="prev">Previous mark</a> : <span />}
                 <a className={`button secondary ${s.ghost}`} href={href({ page })} data-testid="mark-close">Close</a>
                 {marked.next ? <a className={`button secondary ${s.ghost}`} href={markHref(marked.next)} rel="next">Next mark</a> : <span />}
@@ -1497,24 +1594,17 @@ export default async function ReadPage({ params, searchParams }: { params: Param
               {listedHere.length ? (
                 // ADR-0023 §6: a row leads with the record's words, then its kind and state as tags.
                 <ol className={s.markList} data-testid="mark-list" data-show={show ?? 'all'}>
-                  {listedHere.map(m => {
-                    const state = stateOf(m);
-                    return (
-                      <li key={m.evidenceId}>
-                        <a className={s.listTitle} href={href({ mark: m.evidenceId })} aria-current={m === selected ? 'true' : undefined}>
-                          {m.record.title}
-                        </a>
-                        <span className={s.rowTags}>
-                          <span className="tag kind" data-code={m.record.kind} title={codeTitle(recordKindTerms, m.record.kind)}>
-                            {labelOf(recordKindTerms, m.record.kind)}
-                          </span>
-                          <span className={`tag${state === 'confirmed' ? ' ok' : state === 'candidate' ? ' warn' : ''}`} data-code={state} data-state={state}>
-                            {labelOf(markStateTerms, state)}
-                          </span>
-                        </span>
-                      </li>
-                    );
-                  })}
+                  <MarkRows
+                    rows={listedHere.map(m => ({ id: m.evidenceId, title: m.record.title, kind: m.record.kind, state: stateOf(m) }))}
+                    link={href({ mark: '|' }).replaceAll('%7C', '|')}
+                    {...(selected ? { open: selected.evidenceId } : {})}
+                    titleClass={s.listTitle!}
+                    tagsClass={s.rowTags!}
+                    kinds={Object.fromEntries(listedHere.map(m => [m.record.kind, [labelOf(recordKindTerms, m.record.kind), codeTitle(recordKindTerms, m.record.kind) ?? '']]))}
+                    states={Object.fromEntries(
+                      listedHere.map(stateOf).map(state => [state, [labelOf(markStateTerms, state), `tag${state === 'confirmed' ? ' ok' : state === 'candidate' ? ' warn' : ''}`]]),
+                    )}
+                  />
                 </ol>
               ) : marked.listed ? (
                 <p className="hint">None on this page.</p>

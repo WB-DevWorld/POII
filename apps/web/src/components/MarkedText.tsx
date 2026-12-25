@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ReadingBlock, ReadingMark } from '@poii/contracts';
 import s from '@/app/sources/[id]/read/reading.module.css';
+import { MarkTag } from '@/components/MarkLines';
 import p from '@/components/ReaderPassage.module.css';
 import { labelOf, markStateTerms, recordKindTerms } from '@/lib/labels';
 import { styledRuns, type MdSpan } from '@/lib/markdown';
@@ -155,21 +156,17 @@ export function markedText({
           const mState = stateOf(m);
           const quiet = !kept(m);
           return (
-            <a
+            <MarkTag
               key={`t${m.evidenceId}`}
-              id={`mark-${m.evidenceId}`}
-              className={`${s.tag}${quiet ? ` ${s.dim}` : ''}`}
-              {...(quiet ? { 'data-dimmed': 'true' } : {})}
-              href={markHref(m)}
-              aria-label={`${labelOf(recordKindTerms, m.record.kind)}, ${labelOf(markStateTerms, mState).toLowerCase()}: ${m.record.title}${labelSuffix}`}
-              data-testid="mark-tag"
-              data-evidence={m.evidenceId}
-              data-kind={m.record.kind}
-              data-state={mState}
-            >
-              {labelOf(recordKindTerms, m.record.kind)}
-              <span className={s.tagState}> · {labelOf(markStateTerms, mState).toLowerCase()}</span>
-            </a>
+              id={m.evidenceId}
+              c={`${s.tag}${quiet ? ` ${s.dim}` : ''}`}
+              {...(quiet ? { quiet } : {})}
+              link={markHref(m).replaceAll(m.evidenceId, '|')}
+              label={`${labelOf(recordKindTerms, m.record.kind)}, ${labelOf(markStateTerms, mState).toLowerCase()}: ${m.record.title}${labelSuffix}`}
+              kind={m.record.kind}
+              state={mState}
+              words={[labelOf(recordKindTerms, m.record.kind), ` · ${labelOf(markStateTerms, mState).toLowerCase()}`]}
+            />
           );
         }),
       ];

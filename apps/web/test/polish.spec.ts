@@ -53,7 +53,7 @@ test('on a phone the text comes first; the header opens the list of marks as a s
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/sources/${id}/read`);
   await expect(page.getByTestId('reading-text')).toBeVisible();
-  expect((await page.getByTestId('reading-text').boundingBox())!.y, 'the text starts on the first screen').toBeLessThan(844);
+  expect((await page.getByTestId('reading-text').boundingBox())!.y, 'the text starts in the first half of the screen').toBeLessThan(422);
   await expect(page.getByTestId('marks'), 'the panel is closed until asked for').toBeHidden();
 
   const toList = page.getByTestId('reader-to-list');
