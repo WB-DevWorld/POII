@@ -64,17 +64,6 @@
   font-size: var(--text-sm);
 }
 
-/* Very large text on a phone: the room goes to the words. */
-@media (width < 20em) {
-  .way {
-    padding: var(--space-3);
-  }
-
-  .tile {
-    display: none;
-  }
-}
-
 .go {
   flex: none;
   color: var(--muted);
