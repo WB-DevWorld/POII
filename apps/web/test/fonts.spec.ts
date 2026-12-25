@@ -55,7 +55,7 @@ function watch(page: Page) {
     const url = new URL(request.url());
     if (url.protocol === 'http:' || url.protocol === 'https:') origins.add(url.origin);
   });
-  page.on('response', (response: Response) => {
+  const onResponse = (response: Response) => {
     if (response.request().resourceType() !== 'font') return;
     fonts.push(
       (async () => ({
@@ -66,8 +66,14 @@ function watch(page: Page) {
         bytes: (await response.body()).length,
       }))(),
     );
-  });
-  return { fonts: () => Promise.all(fonts), count: () => fonts.length, origins };
+  };
+  page.on('response', onResponse);
+  // Read once, at the end: the listening stops there, so no answer is still being read when the page closes.
+  const read = () => {
+    page.off('response', onResponse);
+    return Promise.all(fonts);
+  };
+  return { fonts: read, count: () => fonts.length, origins };
 }
 
 /** The fonts a page preloads: `Link` headers of its own response, and <link rel="preload" as="font"> in its HTML. */
