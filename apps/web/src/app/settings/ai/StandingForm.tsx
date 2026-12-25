@@ -11,6 +11,7 @@ import { TechnicalDetails } from '@/components/TechnicalDetails';
 import type { ActionState } from '@/lib/action-state';
 import type { ExpiryChoice } from '@/lib/ai-consent';
 import { PROVIDER_LABEL } from '@/lib/ai-spending';
+import f from '../family.module.css';
 import { grantStandingAction } from './actions';
 
 export type StandingTier = { tier: AiTier; label: string; isDefault: boolean };
@@ -38,7 +39,7 @@ export function StandingForm({ tiers, expiry, defaultProvider, maxCeiling, price
     startTransition(() => action(data));
   };
   return (
-    <div className="card" data-testid="standing-grant" id="standing">
+    <div className={f.part} data-testid="standing-grant" id="standing">
       <h3>Give a standing approval</h3>
       <p className="hint">
         A standing approval lets POII find decisions in any source of this workspace without asking you each time, within the scope

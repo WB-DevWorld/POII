@@ -5,42 +5,313 @@
   max-width: var(--page-broad);
 }
 
+/* One rhythm for the whole page: every part is a card with 24 px inside (18 and 16 on a phone), 16 px from the next,
+   its heading in the serif at a section heading's size, its small headings at 15 px. */
+.record {
+  --pad: 1.5rem;
+  --pad-block: 1.5rem;
+}
+
+@media (width < 43.75em) {
+  .record {
+    --pad: 1rem;
+    --pad-block: 1.125rem;
+  }
+}
+
+.record :global(.card) {
+  margin: 1rem 0 0;
+  padding: var(--pad-block) var(--pad);
+}
+
+.record :global(.card) > :last-child {
+  margin-bottom: 0;
+}
+
+/* The state words the page writes in lower case ("replaced", "not known") start like the other tags. */
+.record :global(.tag)::first-letter {
+  text-transform: uppercase;
+}
+
+.record :is(h2, h3).head {
+  margin: 0 0 0.75rem;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 400;
+  font-synthesis-weight: none;
+  line-height: 1.15;
+  letter-spacing: -0.012em;
+}
+
+@media (width >= 43.75em) {
+  .record :is(h2, h3).head {
+    font-size: var(--text-2xl);
+  }
+}
+
+/* The page that replaces a record: "Replace:" and the record's whole sentence, a size under a page's own title. A
+   small window keeps the title size globals.css gives it. */
+@media (width >= 22.5em) and (height >= 25em) {
+  .record .longTitle {
+    font-size: 2.25rem;
+  }
+}
+
+@media (width >= 43.75em) and (height >= 25em) {
+  .record .longTitle {
+    font-size: 3rem;
+  }
+}
+
+/* A form: 6 px from a label to its field, 16 px between fields and before the button. */
+.form label:not(:global(.check)) {
+  margin: 1rem 0 0.375rem;
+}
+
+.form > button,
+.form > .closing {
+  margin-top: 1rem;
+}
+
+.closing {
+  margin-bottom: 0;
+}
+
+.form :global(.hint) {
+  margin: 0.375rem 0 0;
+}
+
+/* A group of fields is a part of the form under a soft line with a small heading, not a box inside the card. The
+   legend floats so that it stands under the line, not on it. */
+.form fieldset {
+  margin: 1.5rem 0 0;
+  padding: 1.25rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0;
+}
+
+.form > input[type='hidden'] + fieldset {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.form legend {
+  float: left;
+  width: 100%;
+  padding: 0 0 0.5rem;
+}
+
+.form legend + * {
+  clear: both;
+  margin-top: 0;
+}
+
+.form legend + :global(.inline-fields) {
+  row-gap: 1rem;
+}
+
+.form legend + :global(.inline-fields) label {
+  margin-top: 0;
+}
+
+/* "Add a person or assistant" (RecordFields, shared with the Reader) folds with the look's one arrow here too, as
+   globals.css draws it on summary.fold. */
+.form :global(.inline-add) > summary {
+  list-style: none;
+}
+
+.form :global(.inline-add) > summary::-webkit-details-marker {
+  display: none;
+}
+
+.form :global(.inline-add) > summary::before {
+  content: '▸';
+  content: '▸' / '';
+  display: inline-block;
+  width: 1em;
+  margin-right: var(--space-1);
+  color: var(--muted);
+}
+
+.form :global(.inline-add)[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+@media (forced-colors: active) {
+  .form fieldset {
+    border-top-color: CanvasText;
+  }
+}
+
+.review {
+  scroll-margin-top: 1rem;
+}
+
+/* Two answers side by side where the card is wide enough, with a soft line between them. */
+.answers {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.answers p {
+  margin: 0 0 0.75rem;
+}
+
+.answers > * {
+  min-width: 0;
+}
+
+.review .answers:not(.asks) > form > label {
+  margin-top: 0.25rem;
+}
+
+.answers > div + div,
+.answers > form + div {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line-soft);
+}
+
+@container (width >= 40rem) {
+  .answers {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 3rem;
+  }
+  .answers > div + div,
+  .answers > form + div {
+    position: relative;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .answers > div + div::before,
+  .answers > form + div::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 -1.5rem;
+    border-left: 1px solid var(--line-soft);
+  }
+  /* Confirm's words and its form in the first column, Reject the length of both beside them. */
+  .review .answers {
+    grid-template-rows: auto 1fr;
+  }
+  .review .answers > :first-child,
+  .review .answers > form {
+    grid-column: 1;
+  }
+  .review .answers > :last-child {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  /* With the question about an earlier decision: the question in the first column, the plain Confirm and Reject under
+     each other in the second. */
+  .review .asks > :first-child {
+    grid-row: 1 / span 2;
+  }
+  .review .asks > form {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .review .asks > :last-child {
+    grid-row: 2;
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--line-soft);
+  }
+  .review .asks > :last-child::before {
+    display: none;
+  }
+}
+
 .storyRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
-  align-items: start;
+  margin-top: 1rem;
 }
 
-@media (min-width: 75rem) {
-  .storyRow:has(> .side) {
-    grid-template-columns: minmax(0, 70ch) minmax(16rem, 22rem);
-  }
-  .side {
-    position: sticky;
-    top: 1rem;
-  }
+.storyRow > * {
+  min-width: 0;
+}
+
+.record .storyRow :global(.card) {
+  margin: 0;
 }
 
 .side {
   display: grid;
   gap: 1rem;
+  align-content: start;
   min-width: 0;
-  margin: 1rem 0;
 }
 
-.sideCard {
+.who {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+
+/* The panel stands beside the story. With all three of its cards it is longer than most stories, so who said it and
+   who confirmed it stand under the story, beside it too; with two, they go under both, over the full width. The
+   shorter side's last card reaches down to the other's, so no gap opens under it. A panel of one short card stays
+   under the story. */
+@media (min-width: 75rem) {
+  .storyRow:has(> .side > :nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr) 21.5rem;
+  }
+  .storyRow:has(> .side > :nth-child(2)) > .side {
+    align-content: stretch;
+    grid-template-rows: auto 1fr;
+  }
+  .storyRow:has(> .side > :nth-child(2)) > .who {
+    grid-column: 1 / -1;
+  }
+  .storyRow:has(> .side > :nth-child(3)) {
+    grid-template-rows: auto 1fr;
+  }
+  .storyRow:has(> .side > :nth-child(3)) > .side {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    grid-template-rows: auto auto 1fr;
+  }
+  .storyRow:has(> .side > :nth-child(3)) > .who {
+    grid-column: 1;
+  }
+}
+
+.who .whoPairs {
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+}
+
+.whoPairs dd {
   margin: 0;
 }
 
-.sideTitle {
-  margin: 0 0 0.75rem;
-  font-size: var(--text-md);
+@container (width < 16rem) {
+  .who .whoPairs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.125rem;
+  }
+}
+
+.record .body {
+  margin: 1rem 0 0;
+  padding: var(--pad-block) var(--pad);
+}
+
+.record .times {
+  margin: 0;
+  gap: 0.75rem 1rem;
+}
+
+.record .times dd::first-letter {
+  text-transform: uppercase;
 }
 
 .stages {
   list-style: none;
-  margin: 0;
+  margin: 0 0 0.75rem;
   padding: 0;
   display: grid;
   gap: 0.5rem;
@@ -50,26 +321,33 @@
   display: block;
 }
 
-/* One stage: its word, and in plain words what it means. The current one is outlined, not pressable. A pill on one
-   line, a rounded box when the meaning wraps under the word. */
+/* One stage: its word over what it means, every one the same box. The current one has the look of a chosen chip (the
+   accent tint and edge) and says "now". */
 .stage {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.5rem;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.125rem;
   width: 100%;
-  min-height: var(--target);
+  max-width: none;
+  min-height: 3.5rem;
   margin: 0;
-  padding: 0.5rem 1.25rem;
+  padding: 0.5rem 1rem;
   border: 1px solid var(--line);
-  border-radius: var(--radius-box);
+  border-radius: var(--radius-lg);
+  line-height: var(--leading-tight);
   text-align: left;
-  justify-content: flex-start;
 }
 
 .stageNow {
-  border: 2px solid var(--fg);
-  background: var(--surface-2);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.stageWord {
+  font-size: var(--text-ui);
+  font-weight: 600;
 }
 
 .stageHint {
@@ -136,18 +414,130 @@
 
 .sideLinks a {
   width: 100%;
-  justify-content: flex-start;
-  text-align: left;
 }
 
-/* A quoted passage: under its words, where they are from. */
+/* Under the story, on a tablet: the stages beside each other and the buttons in a row. */
+@container (width >= 34rem) {
+  .stages {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sideLinks {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
+/* The passages: each its exact words under the yellow marker, at the reading size, then where they are from. */
+.record .passages {
+  margin: 0;
+}
+
+.record .passages > li {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 0;
+}
+
+.record .passages > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.record .passages > li:last-child {
+  padding-bottom: 0;
+}
+
+.record .quoted {
+  max-width: var(--measure);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-reading);
+  line-height: var(--leading-reading);
+}
+
+.quoted mark,
+.form mark {
+  padding: 0.125rem 0.1875rem;
+  border-radius: 0.25rem;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
 .evidenceFrom {
-  margin: 0.25rem 0;
+  margin: 0.375rem 0 0.5rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.passages form {
+  margin-top: 0.75rem;
+}
+
+/* A further part of a card, under a soft line. */
+.part {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line-soft);
+  scroll-margin-top: 1rem;
+}
+
+.part > :global(.hint) {
+  margin: 0 0 0.5rem;
+}
+
+.part ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 -0.7rem;
+}
+
+/* A link in a small line: a 44 px target around its words (::after) that opens no gap between the lines and leaves
+   the link's own box off the words beside it. */
+.evidenceFrom a,
+.known a {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.evidenceFrom a::after,
+.known a::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - var(--target)) / 2)) 0;
+}
+
+.part a {
+  display: inline-block;
+  max-width: 100%;
+  padding-block: 0.7rem;
+}
+
+/* A fold's card, closed: only its heading's 44 px target and a little room. */
+.record .foldCard {
+  padding-block: 0.5rem;
+}
+
+.record .foldCard[open] {
+  padding-bottom: var(--pad-block);
+}
+
+.foldCard[open] > summary {
+  margin-bottom: 0.25rem;
+}
+
+.foldCard > :global(.hint) {
+  margin: 0 0 0.75rem;
 }
 
 /* "Technical details": a small heading over each part, and one block per quoted passage. */
 .techTitle {
-  margin: 1rem 0 0.25rem;
+  margin: 1.25rem 0 0.5rem;
   font-size: var(--text-md);
 }
 

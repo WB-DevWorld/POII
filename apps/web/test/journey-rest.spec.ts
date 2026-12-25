@@ -256,7 +256,7 @@ test('intent and observed: lifecycle status set on the record page shows on the 
   await page.getByRole('button', { name: 'Set stage', exact: true }).click();
   await page.waitForURL(/notice=status/, { timeout: SUBMIT_TIMEOUT_MS });
   await expect(statusTag(page)).toHaveAttribute('data-code', 'observed');
-  await expect(page.getByTestId('time-observed')).toContainText('2026-06-02 14:07 UTC');
+  await expect(page.getByTestId('time-observed')).toContainText('2 Jun 2026, 14:07 UTC');
   await expect.poll(() => historyCodes(page)).toEqual(['status', 'status', 'status', 'create']);
   await confirmHere(page);
   await expect(statusTag(page)).toHaveAttribute('data-code', 'observed');
@@ -325,7 +325,7 @@ test('price conflict: both prices stay visible with their sources, and which one
   const emailId = await createCandidate(page, sourceId, {
     needle: PRICE_EMAIL, title: emailTitle, kind: 'fact', statedBy: `Harbor Supply orders desk ${runId}`, effective: { at: '2026-07-08T00:00' },
   });
-  await expect(page.getByTestId('time-effective')).toContainText('2026-07-08 00:00 UTC');
+  await expect(page.getByTestId('time-effective')).toContainText('8 Jul 2026, 00:00 UTC');
   await confirmHere(page);
 
   // Price two: the catalogue page without a date. The missing date is explicit, and the record stays a candidate.
@@ -344,7 +344,7 @@ test('price conflict: both prices stay visible with their sources, and which one
   await expect(page.getByTestId('attribution-block')).toContainText(jonas);
   await expect(page.getByTestId('attribution-block')).toContainText('Someone else');
   await expect(statusTag(page)).toHaveAttribute('data-code', 'decided');
-  await expect(page.getByTestId('time-effective')).toContainText('2026-07-15 00:00 UTC');
+  await expect(page.getByTestId('time-effective')).toContainText('15 Jul 2026, 00:00 UTC');
 
   // Each price opens its own span of the source.
   for (const [id, needle] of [[emailId, PRICE_EMAIL], [catalogueId, PRICE_CATALOGUE]] as const) {
@@ -525,7 +525,7 @@ test('conflicting dates: a value without a date, and the source each value comes
   // Competing times are said in words on the neutral pair: red is for Delete only.
   await expect(effective.getByTestId('time-status')).toHaveAttribute('data-code', 'conflicting');
   await expect(effective.getByTestId('time-status')).not.toHaveClass(/\bdanger\b/);
-  await expect(effective.locator('li')).toHaveText([`2026-07-08 00:00 UTC (supplier e-mail) · source: ${sourceTitle}`, 'no date (catalogue page)']);
+  await expect(effective.locator('li')).toHaveText([`8 Jul 2026, 00:00 UTC (supplier e-mail) · source: ${sourceTitle}`, 'no date (catalogue page)']);
   await expect(effective.getByTestId('conflict-source')).toHaveAttribute('href', `/sources/${sourceId}/read`);
   expect((await storedRecord()).timeConflicts).toEqual([
     { value: '2026-07-08T00:00:00.000Z', sourceId, note: 'effective: supplier e-mail' },
@@ -559,9 +559,9 @@ test('conflicting dates: a value without a date, and the source each value comes
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await page.waitForURL(/notice=edited/, { timeout: SUBMIT_TIMEOUT_MS });
   await expect(effective.locator('li')).toHaveText([
-    '2026-07-08 00:00 UTC (supplier e-mail)',
+    '8 Jul 2026, 00:00 UTC (supplier e-mail)',
     `no date (catalogue page) · source: ${sourceTitle}`,
-    '2026-07-15 00:00 UTC (purchasing memo)',
+    '15 Jul 2026, 00:00 UTC (purchasing memo)',
   ]);
   const afterEdit = await storedRecord();
   expect(afterEdit.effectiveAtStatus).toBe('conflicting');

@@ -123,8 +123,8 @@ test('a record’s story, shared by link: read by a guest, counted, turned off',
   await expect(row.getByTestId('share-link-state')).toHaveText('Open');
   // ADR-0023 §6: on the item's own page a row leads with when the link was made; whether it opens comes after, as a tag.
   // Rows, not a table (owner decision 16).
-  expect((await row.innerText()).trim().split('\n')[0]).toMatch(/^Link made \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
-  await expect(row.getByTestId('share-link-made')).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+  expect((await row.innerText()).trim().split('\n')[0]).toMatch(/^Link made \d{1,2} \w{3} \d{4}, \d{2}:\d{2} UTC$/);
+  await expect(row.getByTestId('share-link-made')).toHaveText(/^\d{1,2} \w{3} \d{4}, \d{2}:\d{2} UTC$/);
   await expect(row.locator('p').first().locator('[data-code]')).toHaveCount(0);
   // Shown once: after a reload the link is gone, and only its row stays.
   await page.reload();
@@ -276,13 +276,13 @@ test('a conversation, the current picture and a context pack, shared by link', a
   const open = page.getByTestId('share-links-open');
   for (const kind of ['conversation', 'picture', 'context_pack']) await expect(open.locator(`a[data-code="${kind}"]`).first()).toBeVisible();
   await expect(open.locator(`a[data-code="conversation"][href="/sources/${sourceId}/read"]`)).toHaveText(`Planning call ${title}`);
-  await expect(open.locator(`a[data-code="context_pack"][href="/export?run=${pack.exportRunId}"]`)).toHaveText(/^Context pack made \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+  await expect(open.locator(`a[data-code="context_pack"][href="/export?run=${pack.exportRunId}"]`)).toHaveText(/^Context pack made \d{1,2} \w{3} \d{4}, \d{2}:\d{2} UTC$/);
   await expect(open.locator('a[data-code="picture"][href="/picture"]').first()).toHaveText('The current picture, every project');
   // ADR-0023 §6: in the list of every link a row leads with the item's name, then when the link was made, then the tag.
   const firstRow = open.locator('li[data-share-link-id]').first();
   const name = (await firstRow.getByTestId('share-link-name').innerText()).trim();
   expect((await firstRow.innerText()).trim().split('\n')[0]?.startsWith(name), 'the row leads with the item\'s name').toBe(true);
-  await expect(firstRow.getByTestId('share-link-made')).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/);
+  await expect(firstRow.getByTestId('share-link-made')).toHaveText(/^\d{1,2} \w{3} \d{4}, \d{2}:\d{2} UTC$/);
   await expect(firstRow.getByTestId('share-link-state')).toBeVisible();
   await expect(page.getByTestId('page-purpose')).toContainText('A shared link lets someone read one item without an account');
 

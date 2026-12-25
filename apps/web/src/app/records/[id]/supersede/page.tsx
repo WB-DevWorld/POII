@@ -13,6 +13,7 @@ import { draftSpec } from '@/lib/offline-drafts-forms';
 import { offlinePerson } from '@/lib/offline-person';
 import { recordDerived } from '@/lib/offline-store';
 import { shortQuote } from '@/lib/rows';
+import s from '../record.module.css';
 
 export const metadata: Metadata = { title: 'Replace a record' };
 
@@ -46,11 +47,11 @@ export default async function SupersedePage({ params }: { params: Params }) {
     record.timeConflicts,
   );
   return (
-    <section>
+    <section className={s.record}>
       <p className="crumbs">
         <a href={`/records/${record.id}`}>Back to the record</a>
       </p>
-      <h1>Replace: {record.title}</h1>
+      <h1 className={s.longTitle}>Replace: {record.title}</h1>
       <p className="lede" data-testid="page-purpose">
         Write the record that should replace this one: it is saved <strong>awaiting review</strong>, and the old record stays current
         until someone with authority confirms the new one.
@@ -58,7 +59,7 @@ export default async function SupersedePage({ params }: { params: Params }) {
       {/* Typed drafts (ADR-0015 §10): the title and text stay on the device until they can be sent. */}
       <DraftForm
         action={supersedeRecordAction}
-        className="card stack"
+        className={`card stack ${s.form}`}
         aria-label="Replacement record"
         testId="supersede-form"
         draft={draftSpec(person, 'record-supersede', [record.id], `record:${record.id}`, recordDerived(record))}
@@ -77,7 +78,7 @@ export default async function SupersedePage({ params }: { params: Params }) {
               />{' '}
               {/* The words first, then where they are from; what kind of evidence it is comes last, with its code. */}
               <span>
-                “{shortQuote(e.locator.excerpt, 160)}”{' '}
+                “<mark>{shortQuote(e.locator.excerpt, 160)}</mark>”{' '}
                 <span className="muted">
                   In {e.sourceTitle ?? 'a source'}, {citationWhere(e.locator)} ·{' '}
                   <span data-code={e.role} title={codeTitle(evidenceRoleTerms, e.role)}>
@@ -88,7 +89,7 @@ export default async function SupersedePage({ params }: { params: Params }) {
             </label>
           ))}
           <details>
-            <summary>Add another passage by position</summary>
+            <summary className="fold">Add another passage by position</summary>
             <p className="hint">
               Positions count characters from the start of the source&apos;s current revision. Adding a
               passage from the source, by selecting it in the text, is usually easier.
@@ -96,8 +97,8 @@ export default async function SupersedePage({ params }: { params: Params }) {
             <label htmlFor="sup-source">Source</label>
             <select id="sup-source" name="sourceId" defaultValue="">
               <option value="">None</option>
-              {(sources.ok ? sources.data : []).map(s => (
-                <option key={s.id} value={s.id}>{s.title}</option>
+              {(sources.ok ? sources.data : []).map(source => (
+                <option key={source.id} value={source.id}>{source.title}</option>
               ))}
             </select>
             <div className="inline-fields">
@@ -121,7 +122,7 @@ export default async function SupersedePage({ params }: { params: Params }) {
           </details>
         </fieldset>
         <RecordFields idPrefix="sup" actors={actors.ok ? actors.data : []} defaults={{ ...record, timeConflicts: record.timeConflicts }} conflictSources={timeSources} />
-        <p className="hint">
+        <p className={`hint ${s.closing}`}>
           Once the replacement is confirmed, the old record stops being current and the confirmation records which record it replaced.
           Nothing is deleted.
         </p>

@@ -296,6 +296,11 @@ test('the menu\'s order and words are the decided ones (ADR-0023 §4); five labe
     [settingsNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav].map(i => i.label),
     ['Settings', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links', 'Assistants', 'Account'],
   );
+  // The rarely needed ones stand last there, under "Advanced" (the owner's audit request of 2026-12-25): none left the menu.
+  assert.deepEqual(
+    [settingsNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav].filter(i => i.advanced).map(i => i.label),
+    ['Rules', 'Tokens', 'Glossary', 'Shared links', 'Assistants'],
+  );
   // The rail of a tablet shows New chat and the ways in under their short words: few enough to fit a short screen, each
   // a short word that is part of its label. Everything else is one press away, in the drawer the rail's button opens
   // (every way in is reachable on every device: screens.spec.ts opens the drawer and reads its list).
@@ -386,7 +391,7 @@ test('the three device classes switch where lib/navigation says, in every media 
 test('the menu\'s own words are the decided ones, each written once (lib/navigation)', () => {
   assert.deepEqual(menuWords, {
     title: 'Menu', open: 'Open the menu', close: 'Close the menu', searchGo: 'Search', shortcutHint: 'moves here',
-    projects: 'Projects', allProjects: 'All projects', recent: 'Recent', noName: 'You',
+    projects: 'Projects', allProjects: 'All projects', recent: 'Recent', advanced: 'Advanced', noName: 'You',
   });
   // The component writes none of them itself.
   const appNav = readFileSync(join(__dirname, '..', 'src', 'components', 'AppNav.tsx'), 'utf8');

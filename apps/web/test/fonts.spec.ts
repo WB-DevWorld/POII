@@ -127,6 +127,10 @@ test('a cold load takes its fonts from POII itself: static build files, Geist an
     const response = await page.goto(path, { waitUntil: 'networkidle' });
     expect(response?.status() ?? 0, `${path} answers without a server error`).toBeLessThan(500);
     await fontsReady(page, path);
+    // The words in a closed fold are laid out when the browser is next idle, which can ask for one more file just after
+    // the network went quiet: wait for that, so the file is counted and its answer is read before the page closes.
+    await page.evaluate(() => new Promise(done => requestIdleCallback(() => setTimeout(done, 300))));
+    await page.waitForLoadState('networkidle');
     const fonts = await seen.fonts();
     const preloaded = await preloadedFonts(page, response);
     const type = await typeOf(page);

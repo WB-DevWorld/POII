@@ -56,6 +56,17 @@ export function countsNow(): SQL[] {
   return [...confirmedAndNotReplaced(), sql`EXISTS (SELECT 1 FROM approval a WHERE a.record_id = ${record.id})`];
 }
 
+/** The rule of "still open" for a query over `record`: a question not rejected that no confirmed record has replaced. */
+export function stillOpen(): SQL[] {
+  return [
+    eq(record.kind, 'question'),
+    ne(record.reviewState, 'rejected'),
+    sql`NOT EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = ${record.id} AND s.review_state = 'confirmed')`,
+    sql`NOT EXISTS (SELECT 1 FROM approval a JOIN record s ON s.id = a.record_id
+      WHERE a.antecedent_record_id = ${record.id} AND s.review_state = 'confirmed' AND s.id <> ${record.id})`,
+  ];
+}
+
 /**
  * Confirmed records with no confirmed successor: nothing supersedes them and no confirmed record's approval
  * names them as antecedent. Derived on every call; nothing stores "current".
@@ -228,11 +239,7 @@ export class ViewsService {
     } else {
       const open = exec.select().from(record).where(and(
         eq(record.workspaceId, ctx.workspace.id),
-        eq(record.kind, 'question'),
-        ne(record.reviewState, 'rejected'),
-        sql`NOT EXISTS (SELECT 1 FROM record s WHERE s.supersedes_record_id = ${record.id} AND s.review_state = 'confirmed')`,
-        sql`NOT EXISTS (SELECT 1 FROM approval a JOIN record s ON s.id = a.record_id
-          WHERE a.antecedent_record_id = ${record.id} AND s.review_state = 'confirmed' AND s.id <> ${record.id})`,
+        ...stillOpen(),
       )).orderBy(desc(record.recordedAt), desc(record.id));
       rows = projectId ? await open : await open.limit(OPEN_QUESTIONS_LIMIT);
     }

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import {
   AI_CONTEXT_HEADER, ChatCreatedResponse, ChatDetail, CreatedTokenResponse, CurrentDecision, FolderListResponse, FolderView, LabelPageResponse, LabelView,
-  PicturePageResponse, ProjectPageResponse, ProjectView, ReaderContextResponse, RecordDetail, RecordPageResponse, RecordSummary, SourceView, SuggestionsResponse,
+  PicturePageResponse, PROJECT_ACTIVITY_DAYS, ProjectPageResponse, ProjectView, ReaderContextResponse, RecordDetail, RecordPageResponse, RecordSummary, SourceView, SuggestionsResponse,
 } from '@poii/contracts';
 import { DAY, fromNow, session, startSigninApi, type Browserish } from './auth-helpers.js';
 import { createFreshDatabase, nonce, skipIntegration, span, type TestApi } from './helpers.js';
@@ -81,7 +81,7 @@ describe('page budgets, second batch (integration, fresh database)', { skip: ski
   });
 
   test('a project\'s page: each section as its own reads', async () => {
-    const { p, s, other } = await workspace();
+    const { p, s, other, decision, t, content } = await workspace();
     await ok(c.post('/v1/links', { fromSourceId: s.id, toSourceId: other.id, kind: 'mentions' }), 201);
     const page = async (q: string) => ProjectPageResponse.parse(await ok(c.get(`/v1/projects/${p.id}/page?${q}`)));
     const projects = ProjectView.array().parse(await ok(c.get('/v1/projects?archived=true')));
@@ -95,11 +95,24 @@ describe('page budgets, second batch (integration, fresh database)', { skip: ski
     assert.equal(overview.waiting, SuggestionsResponse.parse(await ok(c.get(`/v1/suggestions?projectId=${p.id}&limit=1`))).total);
     assert.equal(overview.folders, null);
     assert.equal(overview.connections, null);
+    const questions = await ok<unknown[]>(c.get(`/v1/questions/open?projectId=${p.id}`));
+    assert.deepEqual(overview.counts, { chats: overview.browse.items.filter(i => ['import', 'chat'].includes(i.source.kind)).length, records: decisions.length + questions.length });
+    // The days of the chart: all of them, oldest first, today last, holding what was filed and confirmed today.
+    assert.ok(overview.activity);
+    assert.equal(overview.activity.length, PROJECT_ACTIVITY_DAYS);
+    assert.deepEqual(overview.activity.map(d => d.day), [...overview.activity.map(d => d.day)].sort());
+    const sum = (key: 'chats' | 'files' | 'decisions') => overview.activity!.reduce((n, d) => n + d[key], 0);
+    assert.deepEqual([sum('chats') + sum('files'), sum('decisions')], [overview.browse.total, decisions.length]);
+    const lastDay = overview.activity.at(-1)!;
+    const created = overview.browse.items.map(i => i.source.createdAt.slice(0, 10));
+    assert.equal(lastDay.chats + lastDay.files, created.filter(d => d === lastDay.day).length);
 
     const files = await page('section=files');
     assert.deepEqual(files.folders, await ok(c.get(`/v1/projects/${p.id}/folders`)));
     const records = await page('section=records');
     assert.deepEqual(records.decisions, decisions);
+    assert.deepEqual(records.counts, overview.counts);
+    assert.equal(records.activity, null);
     assert.equal(records.browse.items.length, 1, 'Records reads only the count of the sources');
 
     const connections = await page('section=connections&sourcesLimit=200&linksRead=50');
@@ -108,6 +121,29 @@ describe('page budgets, second batch (integration, fresh database)', { skip: ski
     const ids = connections.browse.items.map(i => i.source.id).join(',');
     assert.deepEqual(connections.connections.links, await ok(c.get(`/v1/links?sourceIds=${ids}`)));
     assert.equal(connections.connections.links.length, 1);
+
+    // Timeline: the chats, files and confirmed decisions by date, newest first; what waits for review is not in it.
+    const timeline = (await page('section=timeline')).timeline!;
+    const key = (i: (typeof timeline.items)[number]) => (i.kind === 'source' ? i.source.id : i.decision.id);
+    assert.equal(timeline.total, 3);
+    assert.deepEqual(timeline.items.map(key), [decision.id, other.id, s.id]);
+    assert.deepEqual(timeline.items[0], { kind: 'decision', at: decisions[0]!.approval.approvedAt, decision: { id: decision.id, title: decision.title, current: true } });
+    const listed = files.browse.items.map(i => i.source);
+    for (const item of timeline.items) if (item.kind === 'source') assert.deepEqual(item, { kind: 'source', at: item.source.createdAt, source: listed.find(x => x.id === item.source.id) });
+    // A page at a time, without a repeat or a gap; past the end there is nothing, and the total still says how many.
+    const pages = await Promise.all([0, 1, 2, 3].map(offset => page(`section=timeline&sourcesLimit=1&offset=${offset}`)));
+    assert.deepEqual(pages.flatMap(x => x.timeline!.items.map(key)), timeline.items.map(key));
+    assert.equal(pages[3]!.timeline!.total, 3);
+    // A decision replaced since stays, and says it no longer counts.
+    const next = RecordDetail.parse(await ok(c.post('/v1/records', {
+      kind: 'decision', title: `Keep the depot ${t}`, statementMode: 'quoted', statedRole: 'owner', supersedesRecordId: decision.id,
+      evidence: [{ sourceId: s.id, ...span(content, 'We decided to move the depot to the harbour.'), role: 'primary' }],
+    }), 201));
+    assert.equal((await page('section=timeline')).timeline!.total, 3, 'not confirmed yet');
+    await ok(c.post(`/v1/records/${next.id}/confirm`, {}));
+    const after = (await page('section=timeline')).timeline!;
+    assert.deepEqual(after.items.flatMap(i => (i.kind === 'decision' ? [[i.decision.id, i.decision.current]] : [])), [[next.id, true], [decision.id, false]]);
+    assert.equal((await page('section=overview')).timeline, null);
 
     assert.equal((await c.get(`/v1/projects/${crypto.randomUUID()}/page`)).status, 404);
     assert.equal((await c.get(`/v1/projects/${p.id}/page`, { [AI_CONTEXT_HEADER]: '1' })).status, 409);

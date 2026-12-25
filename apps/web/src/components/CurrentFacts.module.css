@@ -1,10 +1,6 @@
 /* The words a record that counts now rests on, as the record cards quote them (RecordRow.module.css): "From the
    words:" in the quieter colour, then the words under the yellow marker, in the body face at 15 px and 1.7. The
    record's own page keeps the sunken block for its longer evidence. */
-.evidence {
-  max-width: 70ch;
-}
-
 .words {
   margin: 0;
   font-size: var(--text-md);
@@ -23,6 +19,38 @@
   color: var(--muted);
 }
 
-.evidence > p + p {
-  margin-top: var(--space-1);
+/* What a record that counts now carries, under its words: one quiet block of small print, a line for each fact, with a
+   soft line over it. */
+.facts {
+  display: grid;
+  gap: 0.25rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.facts.facts :is(p, li),
+.facts :global(.hint) {
+  margin: 0;
+  max-width: none;
+  font-size: inherit;
+}
+
+.facts strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* The main evidence is the last line: its link's 44 px target takes its extra room from below. */
+.evidence a {
+  position: relative;
+  display: inline-block;
+}
+
+.evidence a::after {
+  content: "";
+  position: absolute;
+  inset: -0.125rem 0 -1.375rem;
 }

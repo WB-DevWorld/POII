@@ -144,7 +144,7 @@ export default async function RecordCopyPage({ params }: { params: Promise<{ id:
         <p className="hint">No quoted passage.</p>
       )}
       <h2 id="history-title">History</h2>
-      <div className="table-wrap" role="region" aria-labelledby="history-title" tabIndex={0}>
+      <div className={`table-wrap ${s.history}`} role="region" aria-labelledby="history-title" tabIndex={0}>
         <table data-testid="offline-history">
           <thead>
             <tr><th>When</th><th>What changed</th><th>By</th><th>Note</th><th>Version</th></tr>

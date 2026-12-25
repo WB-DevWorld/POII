@@ -24,8 +24,8 @@ import s from './records.module.css';
 // row then also says who confirmed it, the chain it replaced, its main evidence and whether it was seen in practice.
 //
 // The New look's Records (ADR-0023 §6 and our extension, choice 12): one row of chips with counts, "Waiting for review
-// N · Decided now N · All N", then the kind as chips and the stage (and, under All, the review) as menus. All of them
-// are plain links, so the page works without scripts. One main action, "Review what waits", while something waits and
+// N · Decided now N · All N", with the stage (and, under All, the review) as menus beside them,
+// then the kind as chips. All of them are plain links, so the page works without scripts. One main action, "Review what waits", while something waits and
 // the list is not the waiting list itself (there, Confirm on each card is the action). Each record is a card that
 // leads with its sentence (components/RecordRow.tsx, variant "card"); an empty list is a card that says what to do.
 // Every card quotes the passage its record rests on right under its sentence, with the way back to where it was said,
@@ -148,7 +148,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
       {/* After a plain Confirm while other decisions count (`record=`, lib/notices.ts recordsListReturn): "Choose which". */}
       <PageNotice notice={sp.notice} link={recordIdParam(sp.record) ? `/records/${recordIdParam(sp.record)}?replace=#replace-earlier` : null} />
       <div className={s.filters} data-testid="records-filters">
-        <nav className={s.chips} aria-label="Which records" data-testid="records-chips">
+        <nav className={`${s.chips} ${s.scrolls}`} aria-label="Which records" data-testid="records-chips">
           {chips.map(c => (
             <a
               key={c.which}
@@ -162,18 +162,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
             </a>
           ))}
         </nav>
-        <nav className={s.chips} aria-label="Kind of record" data-testid="records-kinds">
-          <span className={s.chipsName}>Kind</span>
-          <a className="chip" href={href({ kind: undefined })} aria-current={!kind ? 'true' : undefined}>
-            Any
-          </a>
-          {recordKinds.map(k => (
-            <a key={k} className="chip" href={href({ kind: k })} aria-current={kind === k ? 'true' : undefined} data-code={k}>
-              {labelOf(recordKindTerms, k)}
-            </a>
-          ))}
-        </nav>
-        <div className={s.chips}>
+        <div className={s.menus}>
           <FilterMenu
             name="Stage"
             testId="records-stage"
@@ -194,12 +183,23 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
               ]}
             />
           ) : null}
-          {filtered ? (
-            <a className={`button secondary ${s.clear}`} href={cleared} data-testid="records-clear">
-              Clear the filters
-            </a>
-          ) : null}
         </div>
+        <nav className={`${s.chips} ${s.scrolls}`} aria-label="Kind of record" data-testid="records-kinds">
+          <span className={s.chipsName}>Kind</span>
+          <a className="chip" href={href({ kind: undefined })} aria-current={!kind ? 'true' : undefined}>
+            Any
+          </a>
+          {recordKinds.map(k => (
+            <a key={k} className="chip" href={href({ kind: k })} aria-current={kind === k ? 'true' : undefined} data-code={k}>
+              {labelOf(recordKindTerms, k)}
+            </a>
+          ))}
+        </nav>
+        {filtered ? (
+          <a className={`button secondary ${s.clear}`} href={cleared} data-testid="records-clear">
+            Clear the filters
+          </a>
+        ) : null}
       </div>
       {!result.ok ? (
         <ProblemNotice problem={result.problem} title={waitingList ? 'What waits for review could not be shown.' : 'The records could not be shown.'} />
@@ -248,7 +248,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Sear
               project={rowProject(r.filedIn)}
               testId="decision"
               tags={currentDecisions ? ['stage'] : ['kind', 'stage']}
-              moreTags={r.current ? <Staleness label={r.current.staleness.label} last={r.current.staleness.lastObservedAt} /> : null}
+              moreTags={r.current ? <Staleness label={r.current.staleness.label} /> : null}
             >
               {r.current ? <CurrentFacts facts={r.current} quoted /> : null}
             </RecordRow>
@@ -343,31 +343,29 @@ function Suggestion({
 }) {
   return (
     <div className={s.review} data-testid="row-review">
-      <div className={s.acts}>
-        {canConfirm ? (
-          <ActionForm action={confirmRecordAction} aria-label={`Confirm: ${r.title}`} className={s.confirm} testId="row-confirm">
-            <input type="hidden" name="recordId" value={r.id} />
-            <input type="hidden" name="listReturn" value={here} />
-            <SubmitButton className={main ? undefined : 'secondary'}>Confirm</SubmitButton>
-          </ActionForm>
-        ) : null}
-        {canPropose ? (
-          <a className="button secondary" href={`/records/${r.id}?edit=1#edit`} aria-label={`Edit the wording: ${r.title}`} data-testid="row-edit">
-            Edit the wording
-          </a>
-        ) : null}
-        <a className="button secondary" href={`/records/${r.id}`} aria-label={`Open the record: ${r.title}`} data-testid="row-open">
-          Open the record
+      {canConfirm ? (
+        <ActionForm action={confirmRecordAction} aria-label={`Confirm: ${r.title}`} className={s.confirm} testId="row-confirm">
+          <input type="hidden" name="recordId" value={r.id} />
+          <input type="hidden" name="listReturn" value={here} />
+          <SubmitButton className={main ? undefined : 'secondary'}>Confirm</SubmitButton>
+        </ActionForm>
+      ) : null}
+      {canPropose ? (
+        <a className="button secondary" href={`/records/${r.id}?edit=1#edit`} aria-label={`Edit the wording: ${r.title}`} data-testid="row-edit">
+          Edit the wording
         </a>
-        {canPropose ? (
-          <a className="button secondary" href={`/files?addTo=${r.id}`} aria-label={`Add another passage: ${r.title}`} data-testid="row-add-passage">
-            Add another passage
-          </a>
-        ) : null}
-      </div>
+      ) : null}
+      <a className="button secondary" href={`/records/${r.id}`} aria-label={`Open the record: ${r.title}`} data-testid="row-open">
+        Open the record
+      </a>
+      {canPropose ? (
+        <a className="button secondary" href={`/files?addTo=${r.id}`} aria-label={`Add another passage: ${r.title}`} data-testid="row-add-passage">
+          Add another passage
+        </a>
+      ) : null}
       {canConfirm ? (
         <details className={s.reject}>
-          <summary className="fold">Reject…</summary>
+          <summary className="button quiet fold">Reject…</summary>
           <ActionForm action={rejectRecordAction} aria-label={`Reject: ${r.title}`} testId="row-reject">
             <input type="hidden" name="recordId" value={r.id} />
             <input type="hidden" name="listReturn" value={here} />

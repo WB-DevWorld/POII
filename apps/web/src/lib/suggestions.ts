@@ -381,7 +381,7 @@ function runStateWord(job: RunJob): string {
 }
 
 /**
- * An organising run as people read it, wherever a suggestion names its run: "Organising run of 2026-12-04 14:05 UTC,
+ * An organising run as people read it, wherever a suggestion names its run: "Organising run of 4 Dec 2026, 14:05 UTC,
  * 3 sources, finished".
  */
 export function runLabel(job: RunJob): string {

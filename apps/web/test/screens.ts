@@ -102,6 +102,7 @@ const ALL_SCREEN_PAGES: ScreenPage[] = [
   { name: 'A project', path: s => `/projects/${s.projectId}` },
   { name: 'A project, its files and folders', path: s => `/projects/${s.projectId}?section=files` },
   { name: 'A project, its records', path: s => `/projects/${s.projectId}?section=records` },
+  { name: 'A project, its timeline', path: s => `/projects/${s.projectId}?section=timeline` },
   { name: 'A project, its connections', path: s => `/projects/${s.projectId}?section=connections` },
   { name: 'Sources', path: '/sources' },
   { name: 'Add a source', path: '/sources/new' },

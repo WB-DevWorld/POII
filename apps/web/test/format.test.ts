@@ -95,13 +95,13 @@ test('formatDay names the UTC day, and passes null and non-dates through like fo
 });
 
 test('formatTime renders UTC regardless of the server time zone', () => {
-  assert.equal(formatTime('2026-03-04T16:02:00+01:00'), '2026-03-04 15:02 UTC');
+  assert.equal(formatTime('2026-03-04T16:02:00+01:00'), '4 Mar 2026, 15:02 UTC');
   assert.equal(formatTime(null), '');
   assert.equal(formatTime('not a date'), 'not a date');
 });
 
 test('describeTime keeps unknown, not applicable and conflicting explicit', () => {
-  assert.deepEqual(describeTime('2026-03-04T16:02:00Z', 'known'), { text: '2026-03-04 16:02 UTC', tone: 'known', conflicts: [] });
+  assert.deepEqual(describeTime('2026-03-04T16:02:00Z', 'known'), { text: '4 Mar 2026, 16:02 UTC', tone: 'known', conflicts: [] });
   assert.equal(describeTime(null, 'unknown').text, 'not known');
   assert.equal(describeTime('2026-03-04T16:02:00Z', 'unknown').text, 'not known');
   assert.equal(describeTime(null, 'not_applicable').text, 'not applicable');
@@ -112,7 +112,7 @@ test('describeTime keeps unknown, not applicable and conflicting explicit', () =
     { value: null, note: 'ticket has no date' },
   ]);
   assert.equal(conflicting.text, 'sources disagree');
-  assert.deepEqual(conflicting.conflicts, ['2026-03-04 00:00 UTC (chat)', '2026-03-06 00:00 UTC', 'no date (ticket has no date)']);
+  assert.deepEqual(conflicting.conflicts, ['4 Mar 2026, 00:00 UTC (chat)', '6 Mar 2026, 00:00 UTC', 'no date (ticket has no date)']);
   assert.equal(describeTime(null, undefined).text, 'not known');
 });
 

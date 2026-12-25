@@ -186,7 +186,7 @@ function Row({ v, props, picking }: { v: SuggestionView; props: Props; picking: 
           <p className={s.why} data-testid="suggestion-why">
             <span className={s.whyWord}>Why:</span>{' '}
             <a className={s.quote} href={passageHref(v.source!.id, evidence.revisionId, evidence.startChar, evidence.endChar)}>
-              {evidence.quote ? `“${excerpt(evidence.quote, 0, evidence.quote.length, 200)}”` : 'the passage it read'}
+              {evidence.quote ? <mark>“{excerpt(evidence.quote, 0, evidence.quote.length, 200)}”</mark> : 'the passage it read'}
             </a>
           </p>
         ) : null}
