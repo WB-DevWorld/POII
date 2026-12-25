@@ -29,16 +29,22 @@ The figures, for one server render of a page, in the browser tests' workspace an
 
 The hot pages, measured first: Home, the Reader, a project page, All files and folders, Records and Waiting for review, the results of "Search or jump to", and a chat.
 
-### How it is checked (to build)
+### How it is checked
 
-- In the browser tests only (an environment switch that is off in every deployed environment), the web app's API helper (`apps/web/src/lib/api.ts`) counts each call it makes while rendering a page, the bytes of each answer and when each started, and reports them on the page's response, for example as a `Server-Timing` entry. Off, nothing is counted and nothing is added.
-- A browser test opens each hot page twice, with the workspace seeded small and then with ten times as many rows, and fails when a budget above is broken or when the number of calls differs between the two.
-- The figures of each run go into the job summary beside the Lighthouse table, and the first ones are written into the table below.
+Since 2026-12-24 (#419) CI does this on every pull request, in the `verify` step "Page budgets":
+
+- `apps/web/test/page-budgets.budget.ts` opens every page of `apps/web/test/screens.ts` once, on a fresh database with the browser tests' fictional workspace. It runs only with `POII_E2E_BUDGET=1`.
+- The web server reaches the API through a small counting proxy (`apps/web/test/budget-proxy.mjs`). It holds each answer for 60 ms, so a call that waits for another one shows as a second round.
+- It fails over 6 calls, 2 rounds or 150 KB of JSON, on an unexpected status, and when the API answers a call with an error of its own. No application code changes for it.
+- The figures of every page go into the job summary.
+
+**Not checked yet:** that the number of calls stays the same with ten times as many rows (EA-010).
+
 - Timing on staging: a change to a hot page records, in its PR, the page's server time on staging before and after (signed in with a fictional workspace), as the API rules ask.
 
 ### Where it stands
 
-First figures, 2026-12-22 and 2026-12-23, measured by hand in the cloud container: every page of `apps/web/test/screens.ts` rendered once by the production build, its API calls counted by a proxy in front of the API, on a local test database grown to about 1,050 sources, 240 labels and 125 people. These are the figures with the three page-budget PRs (#393, #394, #395); before them, 6 of 72 pages were within the call budget. The check in CI (above) is still to build.
+First figures, 2026-12-22 and 2026-12-23, measured by hand in the cloud container: every page of `apps/web/test/screens.ts` rendered once by the production build, its API calls counted by a proxy in front of the API, on a local test database grown to about 1,050 sources, 240 labels and 125 people. These are the figures with the three page-budget PRs (#393, #394, #395); before them, 6 of 72 pages were within the call budget. With the check in CI, all 75 pages were within budget on `c2ae584` (2026-12-24).
 
 | Page | Calls | Rounds | Grows with data | JSON |
 | --- | --- | --- | --- | --- |

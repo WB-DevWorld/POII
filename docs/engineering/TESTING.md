@@ -1,6 +1,6 @@
 # Testing
 
-What is tested, how to run it, and what tests do not prove. Counts are of `main` `a5994aa`, 2026-12-24.
+What is tested, how to run it, and what tests do not prove. Counts are of `main` `5f56648`, 2026-12-25.
 
 ## The layers
 
@@ -15,6 +15,8 @@ What is tested, how to run it, and what tests do not prove. Counts are of `main`
 | Monitoring rules | `infra/monitoring` | `promtool`, in CI | Alerts fire when they should |
 | Migrations | `infra/scripts/migration-*.sh` | CI | From empty, from the last release, and snapshots in step |
 | Restore | `infra/scripts/restore-drill.sh` | CI | A backup restores into an empty install |
+| Page budgets | `page-budgets.budget.ts` | CI, with `POII_E2E_BUDGET=1` | At most 6 API calls in 2 rounds and 150 KB of JSON for each page, on a small set of data |
+| Claude Code hook | `infra/scripts/poii-hook.test.mjs` | CI, against the API image it built | The hook saves through the real API |
 | Page weight and speed | `page-weight`, `lighthouse` | `pnpm --filter @poii/web …` | Script size (fails the build), lab speed (reports only) |
 
 Tests use `node --test` and Playwright. Test data is made up ([fixtures](../../fixtures/README.md)).

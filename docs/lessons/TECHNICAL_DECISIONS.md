@@ -30,11 +30,11 @@ The decisions themselves are in [docs/adr/](../adr/), and those files win. This 
 | [0020](../adr/0020-ask-poii.md) Ask POII answers from confirmed records first | Trustworthy answers with sources | Merged | Good order: protection before answers |
 | [0021](../adr/0021-ai-organising-suggestions.md) AI suggests, a person accepts | A person decides | Merged | Too early to say |
 | [0022](../adr/0022-approver-ai-allowance.md) A separate AI allowance per approver, off | Shared spending without risk | Merged, off | No one has needed it yet |
-| [0023](../adr/0023-new-look-is-release-one.md) The New look is release one | The screens undersold the product | Merged except two pages | Right, and it should have come first |
+| [0023](../adr/0023-new-look-is-release-one.md) The New look is release one | The screens undersold the product | Merged | Right, and it should have come first |
 | [0024](../adr/0024-ask-poii-work-with-a-model.md) The model may ask to read more | Better answers, every read listed | Partly merged | Unfinished |
 | [0025](../adr/0025-files-that-are-not-text.md) Keep the original file, read text from it | PDF and office files | Partly merged | Reading in a locked-down process is worth copying |
 | [0026](../adr/0026-capture-from-connected-tools.md) Save chats from connected tools as they happen | Less manual work | Partly merged | Too early to say |
-| 0027 Extra features now, each off by default | Close gaps to other products | On [#403](https://github.com/WB-DevWorld/POII/pull/403) | "Off by default" is a good rule. The timing was not |
+| [0027](../adr/0027-features-beyond-release-one-off-by-default.md) Extra features now, each off by default | Close gaps to other products | The rule is merged. The features are not | "Off by default" is a good rule. The timing was not |
 | 0028 Search by meaning with a small local model | No provider, no key, nothing leaves the server | On [#409](https://github.com/WB-DevWorld/POII/pull/409) | Promising. Costs memory. Not tried on staging |
 | 0029 Meetings and past chats | Capture where talk happens | On [#415](https://github.com/WB-DevWorld/POII/pull/415) | Not tested with a real recording |
 

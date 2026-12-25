@@ -1,6 +1,6 @@
 # Architecture
 
-How POII is put together. The reasons are in the decision records linked here. **VERIFIED** against `main` `ac0db5d` on 2026-12-24; the changes up to `a5994aa` were read and alter nothing here.
+How POII is put together. The reasons are in the decision records linked here. **VERIFIED** against `main` `ac0db5d` on 2026-12-24; the changes to the API, the contracts and the deploy files up to `5f56648` were read on 2026-12-25, and the versions below corrected.
 
 ## The parts
 
@@ -53,14 +53,14 @@ One TypeScript monorepo with pnpm workspaces ([ADR-0002](../adr/0002-stack-and-r
 | --- | --- | --- | --- |
 | Runtime | Node.js | 24 LTS | One language for everything |
 | Language | TypeScript | 5.9.3 | Shared types from database to screen |
-| API | NestJS | 12.6.3 | Modules with clear edges in one process |
-| Web | Next.js and React | 16.4.6 and 19.3.1 | Server rendering, works without scripts, installable |
+| API | NestJS | 12.7.3 | Modules with clear edges in one process |
+| Web | Next.js and React | 16.5.3 and 19.3.1 | Server rendering, works without scripts, installable |
 | Database | PostgreSQL | 17 | Data, search and the job queue in one service |
 | Schema and queries | Drizzle | 0.45.4 | Plain SQL migrations ([ADR-0003](../adr/0003-drizzle-and-expand-contract-migrations.md)) |
-| Local sign-in | Better Auth | 1.7.29 | No home-made password code ([ADR-0009](../adr/0009-local-signin-and-owner-tokens.md)) |
+| Local sign-in | Better Auth | 1.7.31 | No home-made password code ([ADR-0009](../adr/0009-local-signin-and-owner-tokens.md)) |
 | Validation | zod | 4.6.7 | The same rule on both sides |
-| Assistants | MCP SDK | 1.32.2 | The common protocol for tools |
-| Browser tests | Playwright with axe | 1.65.2 | Journeys, layout, accessibility |
+| Assistants | MCP SDK | 1.32.3 | The common protocol for tools |
+| Browser tests | Playwright with axe | 1.66.1 | Journeys, layout, accessibility |
 | Delivery | GitHub Actions, GHCR, Dokploy | — | [CI and delivery](../engineering/CI_CD.md) |
 
 Versions are the ones in the `package.json` files and the lockfile. There is no Redis, no message broker, no search server and no vector database.

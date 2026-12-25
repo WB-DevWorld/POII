@@ -45,17 +45,17 @@ POII answers five questions about any subject: who decided it, on what evidence,
 
 Release one covers bringing material in (paste, upload, whole ChatGPT and Claude exports), reading it, marking and approving records, browsing by project and folder, search, the current picture, context packs, sharing, offline reading, Ask POII, a connector for AI assistants, and backups. The authoritative list is [BUILD-BASELINE.md §3](../../BUILD-BASELINE.md).
 
-**In scope but not finished.** The owner added five memory items to release one on 2026-12-06 ([ADR-0023 §9](../adr/0023-new-look-is-release-one.md)). **VERIFIED** on `main` `a5994aa`, 2026-12-24:
+**In scope but not finished.** The owner added five memory items to release one on 2026-12-06 ([ADR-0023 §9](../adr/0023-new-look-is-release-one.md)). **VERIFIED** on `main` `5f56648`, 2026-12-25:
 
 | Item | On `main` |
 | --- | --- |
 | "Where you stopped" and "Since your last visit" on Home | Done |
-| Each conversation's raw export kept as an original, and JSON files with four views | Not on `main`. Prepared |
-| Ask POII, "Work with a model" | The AI side only ([#309](https://github.com/WB-DevWorld/POII/pull/309)). The rest is prepared |
-| PDF and office files | The locked-down reader only ([#337](https://github.com/WB-DevWorld/POII/pull/337)). The formats are prepared |
-| Saving chats from connected tools as they happen | The design only ([ADR-0026](../adr/0026-capture-from-connected-tools.md)). The rest is prepared |
+| Each conversation's raw export kept as an original, and JSON files with four views | Not on `main`. In [#442](https://github.com/WB-DevWorld/POII/pull/442) |
+| Ask POII, "Work with a model" | The AI side only ([#309](https://github.com/WB-DevWorld/POII/pull/309)). The rest is in [#442](https://github.com/WB-DevWorld/POII/pull/442) |
+| PDF and office files | The locked-down reader only ([#337](https://github.com/WB-DevWorld/POII/pull/337)). The formats are in [#442](https://github.com/WB-DevWorld/POII/pull/442) |
+| Saving chats from connected tools as they happen | The design only ([ADR-0026](../adr/0026-capture-from-connected-tools.md)). Claude Code is in [#426](https://github.com/WB-DevWorld/POII/pull/426), Claude and ChatGPT in [#442](https://github.com/WB-DevWorld/POII/pull/442) |
 
-**Prepared** means built on the [branches `land/*`](https://github.com/WB-DevWorld/POII/branches/all?query=land%2F), not merged, and being brought up to date now. **HISTORICAL:** the builder's record says they were tested up to 2026-12-17. They have to pass again on today's `main`.
+Neither pull request is merged. [#426](https://github.com/WB-DevWorld/POII/pull/426) has passed CI and waits for the owner's approval. [#442](https://github.com/WB-DevWorld/POII/pull/442) is a draft: it passed CI on 2026-12-25, and is rebased and tested again once [#426](https://github.com/WB-DevWorld/POII/pull/426), [#439](https://github.com/WB-DevWorld/POII/pull/439) and [#441](https://github.com/WB-DevWorld/POII/pull/441) are on `main`. Both replace the older [branches `land/*`](https://github.com/WB-DevWorld/POII/branches/all?query=land%2F).
 
 The owner decided on 2026-12-24 that the four are finished before the launch.
 
@@ -65,18 +65,18 @@ POII is one of several independent products of the same owner. It shares sign-in
 
 ## Status
 
-**VERIFIED on 2026-12-24** unless another date is given.
+**VERIFIED on 2026-12-25** unless another date is given.
 
 | Area | State |
 | --- | --- |
-| Code | `main` at `a5994aa`, 356 commits since 2026-10-09 |
-| Staging | Running since 2026-11-24. Most merges to `main` deploy to it |
+| Code | `main` at `5f56648`, 371 commits since 2026-10-09 |
+| Staging | Running since 2026-11-24. Most merges to `main` deploy to it. On 2026-12-25 it serves `5f56648` |
 | Production | **Does not exist.** The workflow is written and switched off, and has never deployed |
-| Launch | Planned by the owner for 2026-12-26 |
+| Launch | First planned for 2026-12-26. **INFERRED:** later, because production does not exist and the last release-one items are not merged |
 | Acceptance | Most claims are covered by tests in CI. The open ones are listed in [release-one-status.md](../release-one-status.md). The owner has not declared release one accepted |
-| Backups | To an S3 target from staging since 2026-12-12, with one restore drill passed that day |
+| Backups | To an S3 target from staging since 2026-12-12, with one restore drill passed that day. The last one ran on 2026-12-25 and succeeded |
 | People | No newcomer has done the [first-use test](../first-use-test.md). No one has done the [screen-reader pass](../runbooks/screen-reader-pass.md) |
-| Open work | 22 pull requests and 4 issues, most of the pull requests waiting to be merged |
+| Open work | 19 pull requests and 6 issues. Seven pull requests have passed their tests and wait for the owner's approval, one can be merged, and nine are optional features |
 
 This table ages quickly. For today's state look at [CURRENT-WORK.md](../../CURRENT-WORK.md) and the [open pull requests](https://github.com/WB-DevWorld/POII/pulls).
 

@@ -1,6 +1,6 @@
 # CI and delivery
 
-How a change becomes something running. The binding rules are in the [release policy](../release-policy.md). **VERIFIED** against the workflow files on 2026-12-24.
+How a change becomes something running. The binding rules are in the [release policy](../release-policy.md). **VERIFIED** against the workflow files on 2026-12-25.
 
 ```mermaid
 flowchart LR
@@ -24,7 +24,7 @@ flowchart LR
 | `deploy-production.yml` | After staging | The same for production. **Switched off; never deployed** |
 | `main-ci-catchup.yml` | After checks, and every six hours | Starts what GitHub does not start after an automatic merge ([L-06](../lessons/LESSONS_LEARNED.md#l-06)) |
 
-`verify` runs in one job, in this order: secret scan over the whole history, forbidden files, monitoring rules, policy coverage, install, dependency audit, lint, types, migrations, snapshots, restore drill, tests, build, page weight, browser tests, sign-in tests, page speed (report only), Compose check, image builds, image scans, and a start of the API image. It takes 30 to 40 minutes, and an early failure hides the later steps ([KI-16](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-16)).
+`verify` runs in one job, in this order: secret scan over the whole history, forbidden files, monitoring rules, policy coverage, install, dependency audit, lint, types, migrations, snapshots, restore drill, tests, build, page weight, browser tests, page budgets, sign-in tests, page speed (report only), Compose check, image builds, image scans, a start of the API image, and the Claude Code hook against it. It takes 30 to 40 minutes, and an early failure hides the later steps ([KI-16](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-16)).
 
 ## Routine or gated
 

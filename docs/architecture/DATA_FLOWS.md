@@ -1,6 +1,6 @@
 # Data flows
 
-How information moves through POII, step by step, and what is checked on the way. Endpoints are in [docs/api.md](../api.md). **VERIFIED** against `main` `ac0db5d`, 2026-12-24; the changes up to `a5994aa` were read and alter nothing here.
+How information moves through POII, step by step, and what is checked on the way. Endpoints are in [docs/api.md](../api.md). **VERIFIED** against `main` `ac0db5d`, 2026-12-24; the changes to the API and the contracts up to `5f56648` were read on 2026-12-25 and alter nothing here.
 
 ## 1. From a text to a decision
 
@@ -87,4 +87,4 @@ The owner makes a link to one conversation, decision, picture or pack. The secre
 
 ## 8. Deleting
 
-Deleting a source removes its content and search passages at once and leaves a tombstone. Records that cited it remain and say that the evidence was deleted. Packs and backups made earlier are not changed ([KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12)).
+Deleting a source removes its content and search passages at once and leaves a tombstone. Records that cited it remain and say that the evidence was deleted. Packs and backups made earlier are not changed, so a restore brings deleted things back until they are [deleted again](../runbooks/rollback-and-restore.md#do-deletions-and-never-send-marks-again) ([KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12)).

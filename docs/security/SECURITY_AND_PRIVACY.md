@@ -1,6 +1,6 @@
 # Security and privacy
 
-What POII protects, how, and what is still open. **VERIFIED** in the code of `main` `a5994aa` on 2026-12-24 unless marked. This is a description, not an audit, and no outside party has tested POII.
+What POII protects, how, and what is still open. **VERIFIED** in the code of `main` `a5994aa` on 2026-12-24 unless marked; the changes to the API and the deploy files up to `5f56648` were read on 2026-12-25 and alter nothing here. This is a description, not an audit, and no outside party has tested POII.
 
 ## What matters most
 
@@ -81,7 +81,7 @@ No analytics and no telemetry. Fonts are served by POII itself.
 | --- | --- |
 | Personal data held | Names of members, sign-in data, and whatever people import, which may concern others |
 | How long | Sources until deleted. AI replies 90 days. Backups 30 runs. Audit log: no limit |
-| Deleting | Content and search entries go at once. Copies in earlier packs, stored answers and backups remain ([KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12)) |
+| Deleting | Content and search entries go at once. Copies in earlier packs, stored answers and backups remain. After a restore, deletions and never-send marks made since the backup are [done again by hand](../runbooks/rollback-and-restore.md#do-deletions-and-never-send-marks-again) ([KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12)) |
 | Taking it along | Packs and a full backup in a documented format |
 | Legal basis, privacy notice, agreements with providers, record of processing | **UNKNOWN.** Nothing in the repository. The owner should settle these before other people's data is processed in earnest |
 

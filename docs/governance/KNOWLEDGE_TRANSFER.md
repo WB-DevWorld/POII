@@ -94,4 +94,4 @@ These do not depend on POII. Each has been used here.
 
 **Before you copy the agent workflow, have:** a protected main branch, a separate bot identity, tests you trust, someone who answers approvals within hours, and a way back from a bad deploy.
 
-The order for a new project is in [RECOMMENDATIONS.md](../lessons/RECOMMENDATIONS.md#for-any-new-project). All 57 lessons: [LESSONS_LEARNED.md](../lessons/LESSONS_LEARNED.md).
+The order for a new project is in [RECOMMENDATIONS.md](../lessons/RECOMMENDATIONS.md#for-any-new-project). All 64 lessons: [LESSONS_LEARNED.md](../lessons/LESSONS_LEARNED.md).

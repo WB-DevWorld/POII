@@ -37,10 +37,11 @@ It repeats as little as possible, and where it disagrees with one of these, they
 | Review | Covers | `main` at the time |
 | --- | --- | --- |
 | 1 · 2026-12-23 and 24 | Everything from the first commit (2026-10-09) to pull request [#420](https://github.com/WB-DevWorld/POII/pull/420) | `c6d5c75` |
+| 2 · 2026-12-25 | Pull requests [#391](https://github.com/WB-DevWorld/POII/pull/391) to [#445](https://github.com/WB-DevWorld/POII/pull/445), the issues, the ledger and live facts, the knowledge base, the project's private notes, and the merging thread since review 1. Other threads were read through their notes only. New: L-58 to L-64, KI-27 to KI-31. Closed: KI-05, KI-25 | `5f56648` |
 
-**Reviewed in full or in the relevant parts:** the Git history (342 commits), all 406 pull requests as a list with the bodies of about 50 of them, the issues, the ledger, the live facts, the 26 decision records, the release policy, and the project's 18 other working threads from 2026-12-12 onward.
+**Reviewed in full or in the relevant parts by review 1:** the Git history (342 commits), all 406 pull requests as a list with the bodies of about 50 of them, the issues, the ledger, the live facts, the 26 decision records, the release policy, and the project's 18 other working threads from 2026-12-12 onward.
 
-**Not available to this review:**
+**Not available to either review:**
 
 - The builder's own sessions from 2026-10-09 to 2026-12-11. That period is known only through this repository, so reasons that nobody wrote down are missing.
 - Server logs and the settings in the deploy tool.

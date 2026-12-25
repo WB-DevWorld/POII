@@ -13,6 +13,7 @@ The record is continuous. It is reviewed every three days, and anyone may add to
 | [L-37](docs/lessons/LESSONS_LEARNED.md#l-37) | A mock proves your half only |
 | [L-55](docs/lessons/LESSONS_LEARNED.md#l-55) | Building in parallel moves the queue to merging |
 | [L-56](docs/lessons/LESSONS_LEARNED.md#l-56) | Deploy to production early, with nothing in it |
+| [L-59](docs/lessons/LESSONS_LEARNED.md#l-59) | Rehearse the rollback with the newer data in place, backup included |
 
 ## What an entry holds
 

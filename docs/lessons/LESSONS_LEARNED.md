@@ -12,6 +12,7 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
   - [L-03](#l-03) Quote authority word for word, or not at all
   - [L-04](#l-04) Check the classifier against where the sensitive code really is
   - [L-05](#l-05) A re-run replays the past
+  - [L-63](#l-63) In a public repository, a list of open weaknesses is a map
 - **Release chain**
   - [L-06](#l-06) Automatic merges may start nothing
   - [L-07](#l-07) Deploy the commit that was built, not the one the run is labelled with
@@ -35,6 +36,8 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
   - [L-24](#l-24) Public registries can refuse you
   - [L-25](#l-25) Look inside the image you ship
   - [L-26](#l-26) A restore is only known when it has been timed at full size
+  - [L-58](#l-58) A restore brings back what people deleted
+  - [L-59](#l-59) Rehearse the rollback with the newer data in place
 - **Data and API**
   - [L-27](#l-27) When two settings meet, the stricter one wins
   - [L-28](#l-28) Build the protection before the ability
@@ -62,6 +65,7 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
   - [L-47](#l-47) Test values must not be able to appear by chance
   - [L-48](#l-48) Shared test data leaks between tests
   - [L-49](#l-49) An early failure hides later suites
+  - [L-60](#l-60) A test that passes the second time has still found something
 - **Working together**
   - [L-50](#l-50) A handover is done when the other side says so
   - [L-51](#l-51) Divide the work before starting it in parallel
@@ -71,6 +75,9 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
   - [L-55](#l-55) Building in parallel moves the queue to merging
   - [L-56](#l-56) Deploy to production early, with nothing in it
   - [L-57](#l-57) Secrets leak at the edges
+  - [L-61](#l-61) Work on one computer does not exist for anyone else
+  - [L-62](#l-62) Do not let one computer be the only way to merge
+  - [L-64](#l-64) Silence is not agreement
 
 ## Rules, approvals and agents
 
@@ -119,6 +126,15 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 - **Why:** GitHub re-runs a workflow with the payload of the first event.
 - **Do this:** In any check that decides something, read the current state from the API. Treat the event only as a signal to look.
 
+<a id="l-63"></a>
+
+### L-63 · In a public repository, a list of open weaknesses is a map
+
+- **From:** T18 · [#427](https://github.com/WB-DevWorld/POII/pull/427)
+- **What happened:** While the guides were written, honest lists of what is not finished also became lists of what is not protected yet.
+- **Why:** Known issues and security points look alike to the person who writes them down.
+- **Do this:** Say in public that open points exist and who holds them. Keep the detail private until each is fixed, then publish it. Decide this before writing the first list.
+
 ## Release chain
 
 <a id="l-06"></a>
@@ -129,6 +145,7 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 - **What happened:** Changes merged by GitHub's auto-merge got no CI, then CI without images, then images without a deploy. It took three fixes.
 - **Why:** GitHub starts no workflow for a push made with the workflow token, and raises no follow-up event when a run started with it ends.
 - **Do this:** If you use auto-merge, test the whole chain to staging with one small real change on the first day. Use an app's token, or a script that walks each step.
+- **Again:** On 24 December the script that walks each step ended without starting CI, and CI was started by hand. Look for the run after each automatic merge.
 
 <a id="l-07"></a>
 
@@ -179,10 +196,11 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 
 ### L-12 · Numbered migrations need one hand
 
-- **From:** T17 · [#402](https://github.com/WB-DevWorld/POII/pull/402), [#409](https://github.com/WB-DevWorld/POII/pull/409), [#417](https://github.com/WB-DevWorld/POII/pull/417)
+- **From:** T17 · [#402](https://github.com/WB-DevWorld/POII/pull/402), [#409](https://github.com/WB-DevWorld/POII/pull/409), [#417](https://github.com/WB-DevWorld/POII/pull/417), [#442](https://github.com/WB-DevWorld/POII/pull/442)
 - **What happened:** Two branches took the same number on the same evening, and both changed the same generated files.
 - **Why:** The number comes from the state of one's own branch.
 - **Do this:** Let one place hand out numbers. Merge one migration at a time and generate the next again on top. Names based on time avoid the number clash, though not the conflict in generated files.
+- **Again:** On 24 December five more migrations were joined in one pull request, because each edits the same generated file and would have needed its own update and approval.
 
 <a id="l-13"></a>
 
@@ -289,10 +307,11 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 
 ### L-24 · Public registries can refuse you
 
-- **From:** T18
+- **From:** T18 · [#443](https://github.com/WB-DevWorld/POII/pull/443)
 - **What happened:** CI failed on several branches with "Data limit exceeded" while pulling the database image.
 - **Why:** Shared CI machines share a download limit, and a burst of branches uses it up.
 - **Do this:** Pin images by digest, and have a second registry with the same digest ready. Cancel CI runs that will have to run again anyway.
+- **Again:** On 24 December it stopped CI twice more, once on `main`. The second registry had been prepared on a branch but not merged, so it could not help.
 
 <a id="l-25"></a>
 
@@ -311,6 +330,24 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 - **What happened:** The small drill had passed in CI since November. The full one took 3.2 minutes to save and 44 to restore.
 - **Why:** Restoring does more work than saving, and small data hides it.
 - **Do this:** Run one drill at the size you expect, before launch, and write the time into the recovery plan. Set up backups when staging starts, not weeks later.
+
+<a id="l-58"></a>
+
+### L-58 · A restore brings back what people deleted
+
+- **From:** T8, T18 · [#436](https://github.com/WB-DevWorld/POII/pull/436)
+- **What happened:** Another team tried a restore on a copy. A source deleted after the backup was back, and one marked "Never send to AI" could be sent again. The runbook had no step for it.
+- **Why:** A backup is right about the past. Nobody had asked what people were promised since then.
+- **Do this:** After a restore, list the deletions and withdrawals made since the backup, and do them again before AI, connections or other people come back. Better, keep a small list of them outside the database.
+
+<a id="l-59"></a>
+
+### L-59 · Rehearse the rollback with the newer data in place
+
+- **From:** T8, T18 · [#441](https://github.com/WB-DevWorld/POII/pull/441)
+- **What happened:** The previous version ran well on the newer database. Its backup said "succeeded" and left out every table and column it did not know. Some of those files could be restored in neither version.
+- **Why:** Migrations were planned so that the old version keeps working. "Working" had been tested for pages, not for backups.
+- **Do this:** Before a release that adds tables, go back one version on a copy, make a backup there and restore it. A backup must refuse what it does not recognise.
 
 ## Data and API
 
@@ -527,6 +564,15 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 - **Why:** Steps in one job stop at the first that fails.
 - **Do this:** Run suites as separate jobs. After fixing one failure, assume that nothing after it has been tested.
 
+<a id="l-60"></a>
+
+### L-60 · A test that passes the second time has still found something
+
+- **From:** T9, T12 · [#432](https://github.com/WB-DevWorld/POII/pull/432), [#444](https://github.com/WB-DevWorld/POII/pull/444)
+- **What happened:** A layout test failed once and passed on the same commit. Two late fonts could move a line, and that was fixed in the page. Another test failed once because its two sends fell on either side of a ten-minute mark. A person could have got two records the same way.
+- **Why:** Rare timing in a test is ordinary timing for enough people.
+- **Do this:** Before pressing "run again", write down what failed and when. Repeat it on purpose with that timing. Fix the cause and leave the limit as it is.
+
 ## Working together
 
 <a id="l-50"></a>
@@ -600,3 +646,30 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 - **What happened:** A password inside a database address and a realistic placeholder in a test both set off the secret scanner. Working copies outside the repository can hold real ones.
 - **Why:** Scanners look for shapes, and cannot tell real from invented. Nobody scans temporary folders.
 - **Do this:** Make test values look fake. Keep passwords out of addresses. Never put a token in a file for convenience, and replace one that was.
+
+<a id="l-61"></a>
+
+### L-61 · Work on one computer does not exist for anyone else
+
+- **From:** T12, T17 · [land branches](https://github.com/WB-DevWorld/POII/branches/all?query=land%2F)
+- **What happened:** Four features were reported as unfinished, one of them as not started. They had been built a week before, on 42 branches that had never left one computer. New work on them was about to begin.
+- **Why:** The status was read from `main` and GitHub, and nothing there pointed to the branches.
+- **Do this:** Push every branch the day it is made, even unfinished, and name it in the list of work. Before saying "not started", ask who might have begun.
+
+<a id="l-62"></a>
+
+### L-62 · Do not let one computer be the only way to merge
+
+- **From:** T18 · [#444](https://github.com/WB-DevWorld/POII/pull/444)
+- **What happened:** On 25 December the one computer that could open and merge pull requests was offline. [#444](https://github.com/WB-DevWorld/POII/pull/444) had passed every check by 00:10 UTC and was still open in the evening.
+- **Why:** The bot's identity was set up once, where the work began, and never a second time.
+- **Do this:** Have a second place that can merge, with the same rules, and try it once before you need it.
+
+<a id="l-64"></a>
+
+### L-64 · Silence is not agreement
+
+- **From:** T18 · [issue 434](https://github.com/WB-DevWorld/POII/issues/434)
+- **What happened:** All teams were asked to review a proposal. Three voices answered, each with a real case. Nobody answered the draft that followed. The result names who was not heard and claims no more than that.
+- **Why:** Everyone was busy with a launch, and a question to everybody belongs to nobody.
+- **Do this:** Ask each team by name for one thing. Record who agreed, who refused and who was not heard. Do not start such a round just before a launch.

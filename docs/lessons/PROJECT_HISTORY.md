@@ -1,17 +1,17 @@
 # Project history
 
-From the first commit on 2026-10-09 to 2026-12-23. Unless marked otherwise, statements here are **facts** taken from the linked pull request, the [ledger](../../CURRENT-WORK.md) or the [live facts](../../LIVE-ENVIRONMENT-FACTS.md). The labels are explained in the [README](README.md).
+From the first commit on 2026-10-09 to 2026-12-25. Unless marked otherwise, statements here are **facts** taken from the linked pull request, the [ledger](../../CURRENT-WORK.md) or the [live facts](../../LIVE-ENVIRONMENT-FACTS.md). The labels are explained in the [README](README.md).
 
 ## In one page
 
 | | |
 | --- | --- |
-| Pull requests | 406 opened, 341 merged. 326 of the merged ones were opened by the project's bot, 10 by Dependabot, 5 from the owner's account |
-| Days with a merge | 27 of the 76 days |
-| Code on `main` | About 85,000 lines of TypeScript source and 64,000 lines of tests, in 274 test files |
+| Pull requests | On 2026-12-25: 427 opened, 370 merged. 354 of the merged ones were opened by the project's bot, 11 by Dependabot, 5 from the owner's account |
+| Days with a merge | 28 of the 78 days |
+| Code on `main` (2026-12-23) | About 85,000 lines of TypeScript source and 64,000 lines of tests, in 274 test files |
 | Staging | Live since 2026-11-24 |
 | Production | **Does not exist.** Its workflow has never deployed anything |
-| Open on 2026-12-23 | 30 pull requests, 11 of them for new optional features (nine features, their decision record and their settings) |
+| Open | 30 pull requests on 2026-12-23, 19 on 2026-12-25. Nine of them are optional features |
 
 ## Timeline
 
@@ -25,6 +25,8 @@ From the first commit on 2026-10-09 to 2026-12-23. Unless marked otherwise, stat
 | 12 to 18 December | The New look, AccessLobby's newer contract, fewer API calls | 83 |
 | 17 to 21 December | Staging's API was down for about four days | |
 | 21 to 23 December | Recovery, page budgets, launch audit, nine optional features built on branches | 21 |
+| 24 December | The launch changes merged in groups, the knowledge base, page budgets in CI | 29 |
+| 25 December | No merges. Seven changes waited for approval, and the computer that merges was offline | 0 |
 
 ## Task by task
 
@@ -122,7 +124,7 @@ Each entry uses the same headings: what it was, why, how, what changed, what was
 - **How.** A service worker, copies kept per device, drafts that wait. [#176](https://github.com/WB-DevWorld/POII/pull/176), [#180](https://github.com/WB-DevWorld/POII/pull/180), [#186](https://github.com/WB-DevWorld/POII/pull/186), [#190](https://github.com/WB-DevWorld/POII/pull/190), [#208](https://github.com/WB-DevWorld/POII/pull/208).
 - **Where.** [service-worker.ts](../../apps/web/src/lib/service-worker.ts), [offline-drafts.ts](../../apps/web/src/lib/offline-drafts.ts).
 - **Hard part.** The worker swallowed page timing reports ([#208](https://github.com/WB-DevWorld/POII/pull/208)). Much later an audit found that a mark whose answer was lost could be saved twice, and that the page said "Not sent" when nobody knew.
-- **Solved by.** [#208](https://github.com/WB-DevWorld/POII/pull/208) is merged. The other two are open ([#405](https://github.com/WB-DevWorld/POII/pull/405), [#408](https://github.com/WB-DevWorld/POII/pull/408)).
+- **Solved by.** [#208](https://github.com/WB-DevWorld/POII/pull/208) is merged. The other two merged on 24 December ([#405](https://github.com/WB-DevWorld/POII/pull/405), [#408](https://github.com/WB-DevWorld/POII/pull/408)). A CI run then found a rarer way to the same double save ([#444](https://github.com/WB-DevWorld/POII/pull/444), not merged yet).
 - **Improve.** Test the lost answer, not only the lost connection ([L-31](LESSONS_LEARNED.md#l-31), [L-43](LESSONS_LEARNED.md#l-43)).
 
 ### T10 · Connector, MCP and Ask POII
@@ -151,7 +153,7 @@ Each entry uses the same headings: what it was, why, how, what changed, what was
 - **Where.** [globals.css](../../apps/web/src/app/globals.css), [AppNav.tsx](../../apps/web/src/components/AppNav.tsx), [home](../../apps/web/src/app/home).
 - **Hard part.** Work stood still from 7 to 12 December: the instructions for the builder had been written and never delivered. Two pull requests ([#308](https://github.com/WB-DevWorld/POII/pull/308), [#312](https://github.com/WB-DevWorld/POII/pull/312)) were built twice and closed. When staging still looked wrong, twelve finished pull requests were simply waiting to be merged.
 - **Solved by.** Agreeing lanes, and comparing rendered screenshots of the prototype and the app at three sizes.
-- **Result.** On staging, apart from the old source details page ([#407](https://github.com/WB-DevWorld/POII/pull/407)) and the settings page ([#364](https://github.com/WB-DevWorld/POII/pull/364)).
+- **Result.** On staging. The last two parts, the settings page ([#364](https://github.com/WB-DevWorld/POII/pull/364)) and the old source details page ([#407](https://github.com/WB-DevWorld/POII/pull/407)), followed on 24 December.
 - **Left.** The first-use test and the screen-reader pass have not been done by a person.
 - **Improve.** [L-40](LESSONS_LEARNED.md#l-40), [L-41](LESSONS_LEARNED.md#l-41), [L-50](LESSONS_LEARNED.md#l-50), [L-51](LESSONS_LEARNED.md#l-51).
 
@@ -162,7 +164,7 @@ Each entry uses the same headings: what it was, why, how, what changed, what was
 - **Where.** [accesslobby-oidc.identity.ts](../../apps/api/src/adapters/accesslobby-oidc.identity.ts), [ADR-0012](../adr/0012-accesslobby-oidc-adapter.md), [the registration runbook](../runbooks/accesslobby-client-registration.md).
 - **Hard part.** Every test ran against a mock. The first real environment found two faults no test could: the settings never reached the API ([#378](https://github.com/WB-DevWorld/POII/pull/378)), and once they did, a refused value stopped the whole API (T14).
 - **Result.** Switched on on staging on 2026-12-21. A person has connected, signed in and signed out both ways.
-- **Left.** The check that disconnecting ends the session, a client secret (without it a sign-in cannot renew), and a production registration.
+- **Left.** A client secret was set on staging on 24 December. To check: renewal, and that disconnecting ends the session. A clearer message after a refusal is open ([#433](https://github.com/WB-DevWorld/POII/pull/433)). There is no production registration.
 - **Improve.** [L-16](LESSONS_LEARNED.md#l-16), [L-37](LESSONS_LEARNED.md#l-37), [L-38](LESSONS_LEARNED.md#l-38).
 
 ### T14 · Four days without a staging API
@@ -182,14 +184,14 @@ Each entry uses the same headings: what it was, why, how, what changed, what was
 - **Where.** [frame](../../apps/api/src/modules/frame), [apps/web/src/lib/frame.ts](../../apps/web/src/lib/frame.ts), [docs/api.md](../api.md).
 - **Hard part.** The three parts could not be merged one by one: each squash would conflict with the next and need a new approval. CI also caught a real fault: signing in through an old address lost part of the menu.
 - **Result.** In local tests search went from 116 calls to 4. Pages inside the budget went from 6 of 67 to all 72 for size, and 71 of 72 for calls.
-- **Left.** Not timed on staging. The check that keeps it true is open ([#419](https://github.com/WB-DevWorld/POII/pull/419)) and does not yet test growth with data.
+- **Left.** Not timed on staging. The check that keeps it true runs in CI since 24 December ([#419](https://github.com/WB-DevWorld/POII/pull/419)). It does not yet test growth with data.
 - **Improve.** [L-29](LESSONS_LEARNED.md#l-29), [L-30](LESSONS_LEARNED.md#l-30), [L-11](LESSONS_LEARNED.md#l-11).
 
 ### T16 · Quality audit
 
 - **What and why.** Apply a shared quality standard to POII before launch.
 - **How.** A design reference, an experience audit with numbered findings, and a gate for new pages. [#398](https://github.com/WB-DevWorld/POII/pull/398), then [#404](https://github.com/WB-DevWorld/POII/pull/404), [#405](https://github.com/WB-DevWorld/POII/pull/405), [#408](https://github.com/WB-DevWorld/POII/pull/408), [#420](https://github.com/WB-DevWorld/POII/pull/420).
-- **Result.** It found the double save (T9), which more than 60,000 lines of tests had not. **None of it is merged.**
+- **Result.** It found the double save (T9), which more than 60,000 lines of tests had not. All of it merged on 24 December.
 - **Improve.** Audit by asking "what if the answer is lost, late or wrong" earlier ([L-31](LESSONS_LEARNED.md#l-31)).
 
 ### T17 · Nine optional features in one evening
@@ -198,7 +200,7 @@ Each entry uses the same headings: what it was, why, how, what changed, what was
 - **How.** Several threads in parallel, each feature off by default behind its own setting: record checks ([#402](https://github.com/WB-DevWorld/POII/pull/402)), votes ([#410](https://github.com/WB-DevWorld/POII/pull/410)), relations ([#416](https://github.com/WB-DevWorld/POII/pull/416)), search by meaning ([#409](https://github.com/WB-DevWorld/POII/pull/409)), audit export ([#411](https://github.com/WB-DevWorld/POII/pull/411)), team admin ([#412](https://github.com/WB-DevWorld/POII/pull/412)), team sign-in ([#418](https://github.com/WB-DevWorld/POII/pull/418)), work apps ([#414](https://github.com/WB-DevWorld/POII/pull/414)), meetings and past chats ([#415](https://github.com/WB-DevWorld/POII/pull/415)), with their decision record ([#403](https://github.com/WB-DevWorld/POII/pull/403)) and settings ([#406](https://github.com/WB-DevWorld/POII/pull/406)).
 - **Hard part.** Two branches took the same migration number. Several change the same files, so they must be merged one at a time and updated in between. Two threads disagreed about whether a late migration would be skipped.
 - **Solved by.** One place hands out numbers, one agreed merge order, and a test that settled the question ([#417](https://github.com/WB-DevWorld/POII/pull/417)).
-- **Result.** **Built, not merged, not approved.** Work apps were tested against simulated services, team sign-in against a mock, and transcription not at all.
+- **Result.** **Built, not merged, not approved.** Their decision record and settings are on `main` since 24 December. Work apps were tested against simulated services, team sign-in against a mock, and transcription not at all.
 - **Improve.** [L-12](LESSONS_LEARNED.md#l-12), [L-13](LESSONS_LEARNED.md#l-13), [L-55](LESSONS_LEARNED.md#l-55).
 
 ### T18 · Getting ready to launch
@@ -206,5 +208,5 @@ Each entry uses the same headings: what it was, why, how, what changed, what was
 - **What and why.** The owner set 26 December as launch day and asked for an audit, a public status file and regular checks of the other teams.
 - **How.** A status file on its own branch, so that updating it does not redeploy staging, and one thread that merges for everyone.
 - **Hard part.** The first computer chosen for merging had no copy of the code and no bot identity. Merges stopped for about 50 minutes because another team was updating production through the same deploy server. CI failed on several branches when a public image registry refused downloads.
-- **Result.** [#400](https://github.com/WB-DevWorld/POII/pull/400) and [#395](https://github.com/WB-DevWorld/POII/pull/395) are merged. **Production is not set up.**
-- **Improve.** [L-23](LESSONS_LEARNED.md#l-23), [L-24](LESSONS_LEARNED.md#l-24), [L-53](LESSONS_LEARNED.md#l-53), [L-56](LESSONS_LEARNED.md#l-56).
+- **Result.** Every launch change approved up to 24 December, 20:11 UTC, is merged and on staging. Seven more passed their tests and waited for approval on 25 December, while the only computer that can merge was offline. The last four memory items of release one are in [#426](https://github.com/WB-DevWorld/POII/pull/426) and [#442](https://github.com/WB-DevWorld/POII/pull/442). **Production is not set up.**
+- **Improve.** [L-23](LESSONS_LEARNED.md#l-23), [L-24](LESSONS_LEARNED.md#l-24), [L-53](LESSONS_LEARNED.md#l-53), [L-56](LESSONS_LEARNED.md#l-56), [L-61](LESSONS_LEARNED.md#l-61), [L-62](LESSONS_LEARNED.md#l-62).

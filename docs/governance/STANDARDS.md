@@ -1,6 +1,6 @@
 # Standards assessment
 
-How POII compares with known standards. **POII holds no certificate and claims no compliance.** This is a self-assessment from the repository on 2026-12-24, `main` `a5994aa`. Nobody independent has checked it.
+How POII compares with known standards. **POII holds no certificate and claims no compliance.** This is a self-assessment from the repository on 2026-12-24, `main` `a5994aa`; the figures were checked again on 2026-12-25, `5f56648`. Nobody independent has checked it.
 
 **Met**: evidence exists for what matters here. **Partly**: a named gap. **Not met**: little or nothing. **Priority** is **RECOMMENDED**.
 
@@ -64,5 +64,5 @@ Where a line says only "Partly", the open point is [held privately](../security/
 | Semantic Versioning | **Not used** | No releases with numbers. Useful once others depend on the API |
 | Conventional Commits | **Not used** | Titles begin with an area. Consistent enough; no reason to change now |
 | GitHub practice | **Partly** | Protected branch, code owners, template, Dependabot. Missing: licence (the owner's choice), private vulnerability reporting, release tags |
-| SOLID, DRY, KISS | **Partly** | Ports and one contract package follow them. The largest page has 1,585 lines ([KI-19](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-19)) |
+| SOLID, DRY, KISS | **Partly** | Ports and one contract package follow them. The largest page has 1,590 lines ([KI-19](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-19)) |
 | Linting and formatting | **Not met** | Type check only |

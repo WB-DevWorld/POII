@@ -1,6 +1,6 @@
 # Operations guide
 
-How POII is run, watched, saved and repaired. This page says what to do and when; the steps are in the runbooks. State on 2026-12-24, **VERIFIED** in the repository. The servers themselves were not looked at for this page.
+How POII is run, watched, saved and repaired. This page says what to do and when; the steps are in the runbooks. State on 2026-12-25, **VERIFIED** in the repository. Of the servers, only staging's public `/health/version` was read for this page.
 
 ## Environments
 
@@ -12,7 +12,7 @@ How POII is run, watched, saved and repaired. This page says what to do and when
 | Data | Made up | The owner's test data | — |
 | Watched | No | Metrics, errors, uptime | Prepared |
 
-What was last seen on each is in [LIVE-ENVIRONMENT-FACTS.md](../../LIVE-ENVIRONMENT-FACTS.md). Its last entry is from 2026-12-15 ([KI-25](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-25)).
+What was last seen on each is in [LIVE-ENVIRONMENT-FACTS.md](../../LIVE-ENVIRONMENT-FACTS.md). Its last entry is from 2026-12-21. Later deploys are in [CURRENT-WORK.md](../../CURRENT-WORK.md) ([KI-14](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-14)).
 
 ## Is it healthy?
 
@@ -32,7 +32,7 @@ What was last seen on each is in [LIVE-ENVIRONMENT-FACTS.md](../../LIVE-ENVIRONM
 | What happened | The containers' output. POII's own events are JSON lines; an error answer carries a request id to look for | The deploy tool's log view |
 | Who did what | `audit_event` in the database | — |
 
-Still to be proven: one alert from start to end ([KI-10](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-10)). How long container logs are kept is not recorded.
+Still to be proven: one alert from start to end ([KI-10](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-10)). `compose.dokploy.yaml` sets no limit for container logs; [#440](https://github.com/WB-DevWorld/POII/pull/440) adds one, and waits for approval.
 
 ## Regular work
 
@@ -55,8 +55,8 @@ Still to be proven: one alert from start to end ([KI-10](../lessons/KNOWN_ISSUES
 
 | Disaster | Do | Proven? |
 | --- | --- | --- |
-| A bad release | [Roll back](../runbooks/rollback-and-restore.md#1-roll-back-the-application-one-step): two image digests | Written. No recorded use |
-| Damaged or lost data | [Restore](../runbooks/rollback-and-restore.md#2-restore-the-workspace-from-a-backup), after the owner agrees | Drilled: every CI run with small data; about 3 minutes to save and 44 to restore at full size; once from a real staging backup on 2026-12-12 |
+| A bad release | [Roll back](../runbooks/rollback-and-restore.md#1-roll-back-the-application-one-step): two image digests | Written. No recorded use. After going back past a migration, do not count a new backup as good until [#441](https://github.com/WB-DevWorld/POII/pull/441) is on both versions ([KI-29](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-29)) |
+| Damaged or lost data | [Restore](../runbooks/rollback-and-restore.md#2-restore-the-workspace-from-a-backup), after the owner agrees, then [repeat the deletions](../runbooks/rollback-and-restore.md#do-deletions-and-never-send-marks-again) | Drilled: every CI run with small data; about 3 minutes to save and 44 to restore at full size; once from a real staging backup on 2026-12-12 |
 | The server is gone | [Rebuild](../runbooks/rebuild-on-new-server.md) | **Never rehearsed.** Its times are guesses |
 | The private backup key is lost | Make a new pair and a new backup at once. Older backups are lost for good | — |
 

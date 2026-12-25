@@ -1,6 +1,6 @@
 # Integrations
 
-What POII connects to. Each one is optional: POII works with all of them off. "Tried for real" means against the real service, not a mock. Evidence is in the [compatibility matrix](../compatibility-matrix.md). State on 2026-12-24.
+What POII connects to. Each one is optional: POII works with all of them off. "Tried for real" means against the real service, not a mock. Evidence is in the [compatibility matrix](../compatibility-matrix.md). State on 2026-12-25.
 
 ## On `main`
 
@@ -30,7 +30,7 @@ What POII connects to. Each one is optional: POII works with all of them off. "T
 
 ## On branches, not part of the product
 
-Slack, GitHub, Jira, Google Drive and email as sources, meeting transcription, past chats, search by meaning, votes, team administration and audit export are open draft pull requests ([#402](https://github.com/WB-DevWorld/POII/pull/402) to [#418](https://github.com/WB-DevWorld/POII/pull/418)). Each is meant to be off until switched on. None has been tried against its real service ([KI-09](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-09)).
+Slack, GitHub, Jira, Google Drive and email as sources, meeting transcription, past chats, search by meaning, votes, team administration and audit export are open draft pull requests, joined later by saving chats from Claude Code, Claude and ChatGPT as they happen ([#426](https://github.com/WB-DevWorld/POII/pull/426), [#442](https://github.com/WB-DevWorld/POII/pull/442)) ([#402](https://github.com/WB-DevWorld/POII/pull/402) to [#418](https://github.com/WB-DevWorld/POII/pull/418)). Each is meant to be off until switched on. None has been tried against its real service ([KI-09](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-09)).
 
 ## Adding one
 

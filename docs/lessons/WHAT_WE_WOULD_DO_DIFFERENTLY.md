@@ -162,7 +162,7 @@ Lesson: [L-37](LESSONS_LEARNED.md#l-37)
 2. **Why the original was less effective:** JavaScript size was checked from 3 December, calls and JSON were not. By 14 December one page could make about 150 calls, and nearly every page had to be changed.
 3. **The improved approach:** Agree the limits with the first page. Test each page with few rows and with ten times as many.
 4. **What it brings:** No large correction before launch, and pages that stay fast as data grows.
-5. **Now or later:** **Now:** merge [#419](https://github.com/WB-DevWorld/POII/pull/419) so that it stays true. **Later:** the test with more data.
+5. **Now or later:** **Done** on 24 December: CI holds the budgets ([#419](https://github.com/WB-DevWorld/POII/pull/419)). **Later:** the test with more data.
 
 Lesson: [L-29](LESSONS_LEARNED.md#l-29)
 
@@ -234,7 +234,7 @@ Lesson: [L-48](LESSONS_LEARNED.md#l-48)
 2. **Why the original was less effective:** The double save was found by an audit on 23 December, after months of green tests.
 3. **The improved approach:** A shared helper that drops the answer after the server has stored it, used by every form.
 4. **What it brings:** People can press again without fear.
-5. **Now or later:** **Now:** merge [#405](https://github.com/WB-DevWorld/POII/pull/405) and [#408](https://github.com/WB-DevWorld/POII/pull/408). **Later:** the helper for all forms.
+5. **Now or later:** **Done** on 24 December ([#405](https://github.com/WB-DevWorld/POII/pull/405), [#408](https://github.com/WB-DevWorld/POII/pull/408)), apart from one rare case ([#444](https://github.com/WB-DevWorld/POII/pull/444)). **Later:** the helper for all forms.
 
 Lesson: [L-31](LESSONS_LEARNED.md#l-31)
 
@@ -243,7 +243,7 @@ Lesson: [L-31](LESSONS_LEARNED.md#l-31)
 ## D-18 · Documents that say what is true today
 
 1. **What would have been better:** Short current documents, and history kept apart.
-2. **Why the original was less effective:** Facts are recorded with great care, but in very long files. Many decision records still say "proposed" for things that have been in use for weeks, and the live facts stop at 15 December.
+2. **Why the original was less effective:** Facts are recorded with great care, but in very long files. Many decision records still say "proposed" for things that have been in use for weeks, and the live facts stopped at 15 December until 24 December.
 3. **The improved approach:** One short current page per subject. Update a decision's status in the change that builds it. Let the deploy record write itself.
 4. **What it brings:** A newcomer finds the truth in minutes.
 5. **Now or later:** **Later** for the restructuring. **Now** for the wrong statuses, as one small change.

@@ -2,7 +2,7 @@
 
 The entry point to everything POII knows about itself. Every decision, discovery, procedure and lesson can be reached from here. It points to documents and does not repeat them.
 
-First compiled 2026-12-24 against `main` `a5994aa`. Rules for keeping it true: [DOCUMENTATION_MAINTENANCE.md](DOCUMENTATION_MAINTENANCE.md). `pnpm --filter @poii/web test` fails when a document cannot be reached from this page or a link in it is broken.
+First compiled 2026-12-24 against `main` `a5994aa`, last reviewed 2026-12-25 against `5f56648`. Rules for keeping it true: [DOCUMENTATION_MAINTENANCE.md](DOCUMENTATION_MAINTENANCE.md). `pnpm --filter @poii/web test` fails when a document cannot be reached from this page or a link in it is broken.
 
 ## Start here
 

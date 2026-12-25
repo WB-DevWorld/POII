@@ -11,7 +11,9 @@ All of this is **recommendation**. It is a list to choose from and not a plan: [
 | R-03 | Make sure an alert reaches a person | Staging was down for four days | Owner | [KI-10](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-10) |
 | R-04 | Time the main pages on staging, signed in | The large speed change has been measured only locally | Someone with a sign-in | [KI-04](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-04) |
 | R-05 | Launch with password sign-in | It does not depend on another team | Owner | [KI-03](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-03) |
-| R-06 | Merge the two saving fixes | People may lose trust in what is saved | Merging thread | [KI-05](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-05) |
+| R-06 | **Done** 2026-12-24 ([#405](https://github.com/WB-DevWorld/POII/pull/405), [#408](https://github.com/WB-DevWorld/POII/pull/408)). ~~Merge the two saving fixes~~. The rare case that is left: merge [#444](https://github.com/WB-DevWorld/POII/pull/444) | People may lose trust in what is saved | Merging thread | [KI-28](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-28) |
+| R-14 | Set up a second place that can open and merge pull requests | One computer offline stops everything | Owner, with an agent | [KI-30](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-30), [L-62](LESSONS_LEARNED.md#l-62) |
+| R-15 | Merge the backup check ([#441](https://github.com/WB-DevWorld/POII/pull/441)) before the release that adds tables ([#442](https://github.com/WB-DevWorld/POII/pull/442)) | It helps only if the version you go back to already has it | Owner, merging thread | [KI-29](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-29), [L-59](LESSONS_LEARNED.md#l-59) |
 
 ## For POII, in the first month after
 
@@ -22,7 +24,7 @@ All of this is **recommendation**. It is a list to choose from and not a plan: [
 | R-09 | Keep one list of settings, each required or optional, and generate the rest from it | Medium | [D-08](WHAT_WE_WOULD_DO_DIFFERENTLY.md#d-08) |
 | R-10 | Write and practise the outage path, including an image scan that fails for another reason | Small | [D-09](WHAT_WE_WOULD_DO_DIFFERENTLY.md#d-09) |
 | R-11 | Switch on optional features one at a time, each after one real check on staging | Medium | [KI-09](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-09) |
-| R-12 | Correct the status lines of the decision records and bring the live facts up to date | Small | [KI-24](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-24), [KI-25](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-25) |
+| R-12 | Correct the status lines of the decision records | Small | [KI-24](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-24) |
 | R-13 | Decide the open questions on deletion, dependencies, deploy records and build keys | Small, the owner's | [KI-12](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12) to [KI-15](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-15) |
 
 ## For POII, later

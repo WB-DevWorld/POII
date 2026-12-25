@@ -98,6 +98,18 @@ No format is connected on `main` yet, so these have no effect today. Defaults ar
 | PDF | `POII_FILE_READ_MAX_PDF_BYTES`, `POII_FILE_READ_MAX_PDF_PAGES` |
 | Office files | `POII_FILE_READ_MAX_OFFICE_BYTES`, `POII_FILE_READ_MAX_OFFICE_ENTRIES`, `POII_FILE_READ_MAX_OFFICE_PART_BYTES`, `POII_FILE_READ_MAX_OFFICE_UNPACKED_BYTES`, `POII_FILE_READ_MAX_SHEETS`, `POII_FILE_READ_MAX_ROWS`, `POII_FILE_READ_MAX_CELLS`, `POII_FILE_READ_MAX_SLIDES` |
 
+## Features beyond release one
+
+`compose.dokploy.yaml` already passes these to the API ([ADR-0027](../adr/0027-features-beyond-release-one-off-by-default.md)). **VERIFIED** on `main` `5f56648`: no code reads them yet, so they have no effect until the pull request of each feature is merged. All are off by default.
+
+| Feature | Settings |
+| --- | --- |
+| Records | `POII_REVIEWS_ENABLED`, `POII_VOTES_ENABLED`, `POII_RELATED_RECORDS_ENABLED` |
+| Teams | `POII_AUDIT_LOG_ENABLED`, `POII_TEAM_ADMIN_ENABLED`, `POII_TEAM_SIGNIN_ENABLED` |
+| Meetings and past chats | `POII_MEETINGS_ENABLED`, `POII_PAST_CHATS_ENABLED`, `POII_AI_TRANSCRIPTION_PROVIDER`, `POII_AI_TRANSCRIPTION_MODEL`, `POII_AI_TRANSCRIPTION_MAX_MINUTES` |
+| Search by meaning | `POII_MEANING_SEARCH_ENABLED`. Raise `POII_API_MEMORY_LIMIT` to `1536m` first |
+| Work apps | `POII_WORK_APPS_ENABLED`, `POII_WORK_APPS_ENCRYPTION_KEY` |
+
 ## Backups
 
 All reach the server. [Runbook](../runbooks/backup-and-restore-drill.md).

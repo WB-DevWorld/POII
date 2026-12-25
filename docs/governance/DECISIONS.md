@@ -2,7 +2,7 @@
 
 Every decision record, and what became of it. The records in [docs/adr/](../adr/) win. How each looks in hindsight is in [TECHNICAL_DECISIONS.md](../lessons/TECHNICAL_DECISIONS.md).
 
-**Read this first.** Records from 0010 on often begin with "proposed" or "design only". That line was written before the owner's review and was not changed afterwards. "Approved" below means **VERIFIED**: the owner approved the pull request on GitHub that brought the record in (read on 2026-12-24). "Built" was checked on `main` `a5994aa`.
+**Read this first.** Records from 0010 on often begin with "proposed" or "design only". That line was written before the owner's review and was not changed afterwards. "Approved" below means **VERIFIED**: the owner approved the pull request on GitHub that brought the record in (read on 2026-12-24). "Built" was checked on `main` `a5994aa`, and again on `5f56648` for ADR-0023 to 0027 (2026-12-25).
 
 | Record | Decision | Approved | State |
 | --- | --- | --- | --- |
@@ -28,11 +28,11 @@ Every decision record, and what became of it. The records in [docs/adr/](../adr/
 | [ADR-0020](../adr/0020-ask-poii.md) | Ask POII answers from confirmed records first | [#203](https://github.com/WB-DevWorld/POII/pull/203) | Built |
 | [ADR-0021](../adr/0021-ai-organising-suggestions.md) | AI suggests how to organise; a person accepts | [#200](https://github.com/WB-DevWorld/POII/pull/200) | Built |
 | [ADR-0022](../adr/0022-approver-ai-allowance.md) | An approver's own AI allowance, off by default | [#216](https://github.com/WB-DevWorld/POII/pull/216) | Built |
-| [ADR-0023](../adr/0023-new-look-is-release-one.md) | The New look is release one; memory, context and decisions together | Record says accepted | The look is built, apart from a few pages in open pull requests. Four of five memory items are [not finished](../project/OVERVIEW.md#scope) |
-| [ADR-0024](../adr/0024-ask-poii-work-with-a-model.md) | Ask POII, "Work with a model" | [#285](https://github.com/WB-DevWorld/POII/pull/285) | Port and provider clients only |
-| [ADR-0025](../adr/0025-files-that-are-not-text.md) | Files that are not text | [#283](https://github.com/WB-DevWorld/POII/pull/283) | The locked-down reader only. No format yet |
-| [ADR-0026](../adr/0026-capture-from-connected-tools.md) | Saving chats from connected tools | [#305](https://github.com/WB-DevWorld/POII/pull/305) | Design only |
-| [ADR-0027](../adr/0027-features-beyond-release-one-off-by-default.md) | Features beyond release one are built now, each off by default; release one is accepted with all of them off | [#403](https://github.com/WB-DevWorld/POII/pull/403) | The rule only. The features are open pull requests |
+| [ADR-0023](../adr/0023-new-look-is-release-one.md) | The New look is release one; memory, context and decisions together | Record says accepted | The look is built: its last parts merged on 2026-12-24 ([#364](https://github.com/WB-DevWorld/POII/pull/364), [#407](https://github.com/WB-DevWorld/POII/pull/407)). Four of five memory items are [not finished](../project/OVERVIEW.md#scope) |
+| [ADR-0024](../adr/0024-ask-poii-work-with-a-model.md) | Ask POII, "Work with a model" | [#285](https://github.com/WB-DevWorld/POII/pull/285) | Port and provider clients only. The rest is in [#442](https://github.com/WB-DevWorld/POII/pull/442) |
+| [ADR-0025](../adr/0025-files-that-are-not-text.md) | Files that are not text | [#283](https://github.com/WB-DevWorld/POII/pull/283) | The locked-down reader only. The formats are in [#442](https://github.com/WB-DevWorld/POII/pull/442) |
+| [ADR-0026](../adr/0026-capture-from-connected-tools.md) | Saving chats from connected tools | [#305](https://github.com/WB-DevWorld/POII/pull/305) | Design only on `main`. Built in [#426](https://github.com/WB-DevWorld/POII/pull/426) and [#442](https://github.com/WB-DevWorld/POII/pull/442) |
+| [ADR-0027](../adr/0027-features-beyond-release-one-off-by-default.md) | Features beyond release one are built now, each off by default; release one is accepted with all of them off | [#403](https://github.com/WB-DevWorld/POII/pull/403) | The rule, and the settings that reach the API ([#406](https://github.com/WB-DevWorld/POII/pull/406)). The features are open pull requests |
 
 Records 0028 and 0029 exist only on open pull requests: search by meaning ([#409](https://github.com/WB-DevWorld/POII/pull/409)), and meetings and past chats ([#415](https://github.com/WB-DevWorld/POII/pull/415)).
 
