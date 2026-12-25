@@ -213,7 +213,7 @@ Steps 1 to 12 and step 17 run on the throwaway install with setup A. They follow
 - Regions with level 2 headings, in the order on the screen: "Ask POII", "Where you stopped", "Since your last visit", "Bring in", "What's decided now".
 - In "Ask POII": a form "Ask POII a question" with "Your question, edit", "Look in, combo box", a button named after how POII answers and the model (for example "How POII answers and the model: Find only, no AI") and "Send, button".
 - In "Bring in": the links "Paste a chat", "Upload a file", "Open an export".
-- A form "Try POII on a sample conversation" with "Try the two-minute sample conversation, button" (an empty workspace only).
+- A form "Try POII on a sample conversation" with "Try the two-minute sample conversation, button" and "Another sample: choosing a backup time, button" (an empty workspace only).
 - **Note** whether the long heading level 1 is easy to take in when heard, and whether rows in "Where you stopped" (one link each, holding the title, where it is filed, when it was opened and its state) are too long to follow.
 
 **Checks.** 1.3.1, 1.3.2, 2.4.6, 4.1.2.
