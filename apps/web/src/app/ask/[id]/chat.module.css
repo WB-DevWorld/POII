@@ -4,8 +4,8 @@
    - Tablet (43.75em to 68.75em): the chat alone; "Show the evidence" opens the panel at the right edge, the page makes
      room for it beside it and is dimmed, and its close button (or a press on the dimmed page) closes it. Links, so the
      panel works without JavaScript.
-   - Phone (under 43.75em, 700 px): the same, the panel a sheet from the foot of the screen with a handle, its top at
-     40% of the screen at most, as a mark's card in the reading view; on a phone on its side, a side sheet. With
+   - Phone (under 43.75em, 700 px): the same, the panel a sheet from the foot of the screen with a handle, 84% of the
+     screen high (the prototype's), its top under the page's head row; on a phone on its side, a side sheet. With
      scripting on, the message box is docked at the foot of the screen (AskDock keeps it above the on-screen keyboard);
      without scripting it sits at the end of the chat.
    Open, the panel and its dimmed page never cover the page's head row, "Ask POII › title · Saved in POII": it stays in
@@ -32,21 +32,28 @@
   max-width: 48rem;
 }
 
-/* ----- the head: "Ask POII" › the chat's title, and "Saved in POII" (the prototype's crumb row) --------------------
+/* ----- the head, one quiet row: "Ask POII" › the chat's title, "Saved in POII", the way to the evidence --------------
    The title is the page's one h1, at the size of the words around it: the chat is the page, not its title. */
 .head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--space-2);
+  gap: 0 var(--space-3);
+  min-height: var(--target);
   margin: 0;
 }
 
 .crumb {
   display: inline-flex;
+  flex: none;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-2);
   font-size: 0.9375rem;
+}
+
+/* The arrow back is a phone's; elsewhere the words lead back. */
+.crumb a > :global(.icon) {
+  display: none;
 }
 
 .crumbSep {
@@ -54,32 +61,151 @@
 }
 
 .title {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
-  padding-block: 0.6rem;
   font-family: var(--font-sans);
   font-size: 0.9375rem;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.35;
   letter-spacing: normal;
   text-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
-.saved {
+.saved,
+.opener {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  justify-content: center;
+  min-width: var(--target);
   min-height: var(--target);
-  margin-left: auto;
   text-decoration: none;
 }
 
 .saved > :global(.tag) {
+  gap: 0.25em;
   margin: 0;
+}
+
+.savedIn {
+  white-space: pre;
 }
 
 .saved:hover > :global(.tag) {
   text-decoration: underline;
+}
+
+/* The way to the evidence where it is not beside the chat: a small quiet button, on a phone its picture alone (an
+   answer's "N sources" opens the same). */
+.opener {
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.opener > :global(.icon) {
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--muted);
+}
+
+.opener:hover {
+  background: var(--surface-2);
+}
+
+/* Where the chat looks and the model it keeps, in small under the row. */
+.column > .facts {
+  max-width: none;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.column > .facts + .inner {
+  padding-top: var(--space-4);
+}
+
+/* A phone: an arrow back, the title in at most two lines (whole in the top bar, in its own title and to a screen
+   reader), "Saved", and the picture of the panel. With large text, where that is too little, the row wraps instead. */
+@media (17em <= width < 43.75em) {
+  .head {
+    gap: 0 var(--space-1);
+  }
+
+  .crumb a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    min-height: var(--target);
+    margin-left: -0.875rem;
+    padding: 0;
+  }
+
+  .crumb a > :global(.icon) {
+    display: block;
+    width: 1.25rem;
+    height: 1.25rem;
+    rotate: 180deg;
+  }
+
+  .crumbSep {
+    display: none;
+  }
+
+  .crumbWords,
+  .savedIn,
+  .openerWords {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: 0.875rem;
+  }
+
+  .opener {
+    padding: 0;
+    margin-right: -0.75rem;
+  }
+}
+
+/* On a tablet with the panel open the row is as narrow as a phone's: the title keeps the room for its words, and what
+   does not fit beside it goes under it. */
+@media (43.75em <= width < 68.75em) {
+  .head {
+    flex-wrap: wrap;
+  }
+
+  .title {
+    flex: 1 1 11rem;
+  }
+}
+
+@media (width < 17em) {
+  .head {
+    flex-wrap: wrap;
+  }
+
+  .title {
+    flex: 1 1 100%;
+  }
 }
 
 /* A quiet button that is a link: words in a pill with a 3:1 edge, 44 px tall ("N sources", "Show the evidence",
@@ -103,8 +229,10 @@
   background: var(--surface-2);
 }
 
-.opener {
-  margin: var(--space-3) 0 0;
+/* The way on of the place shown, as wide as the panel. */
+.wide {
+  justify-content: center;
+  width: 100%;
 }
 
 /* ----- under an answer: Copy, Review, "N sources", and its cost in one line ------------------------------------- */
@@ -112,7 +240,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
+  gap: 0 var(--space-1);
+  margin-left: -0.75rem;
+}
+
+.acts > .ghost:first-child {
+  margin-left: 0.75rem;
 }
 
 .iconButton,
@@ -157,7 +290,8 @@
 }
 
 .costLine {
-  margin-left: auto;
+  margin: var(--space-1) 0 var(--space-1) auto;
+  padding-left: 0.75rem;
   color: var(--muted);
   font-size: var(--text-sm);
 }
@@ -167,15 +301,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 0 var(--space-4);
-  margin: var(--space-3) 0 0;
+  margin: 0;
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
 .approval > p {
   flex: 1 1 100%;
+  max-width: none;
   margin: 0;
+  text-align: center;
 }
 
 .approval a {
@@ -202,8 +339,9 @@
   color: var(--fg);
 }
 
-/* ----- rows: a mark, a place of the answer, an item found without AI ----------------------------------------------
-   Each row leads with its words, then its tags (ADR-0023 §6); the row is the link. */
+/* ----- rows: a place of the answer, an item POII found, a mark ----------------------------------------------------------
+   Each row leads with its words, then its tag (ADR-0023 §6); the row is the link. Its words keep the room they need: where
+   a long tag leaves too little beside them, the tag goes under them. */
 .rows {
   display: flex;
   flex-direction: column;
@@ -212,48 +350,60 @@
   list-style: none;
 }
 
-.rows > li {
-  border-top: 1px solid var(--line);
-}
-
-.rows > li:last-child {
-  border-bottom: 1px solid var(--line);
+.rows > li + li {
+  border-top: 1px solid var(--line-soft);
 }
 
 .row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
-  min-height: var(--target);
-  padding: var(--space-2) var(--space-1);
+  gap: 0.375rem 0.875rem;
+  min-height: 3.25rem;
+  padding: 0.75rem 0;
   color: var(--fg);
+  font-size: 0.9375rem;
+  line-height: 1.4;
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 
 .row > :global(.tag) {
+  flex: none;
+  max-width: 100%;
   margin: 0;
 }
 
-a.row:hover .rowWords {
+a.row:hover .rowWords > :first-child {
   text-decoration: underline;
 }
 
-/* The place shown now: on the sunken surface and in bold, not by colour alone. */
-a.row[aria-current="true"] {
-  background: var(--surface-2);
+/* The place shown now: in bold, said by aria-current too. */
+a.row[aria-current="true"] .rowWords > :first-child {
   font-weight: 600;
 }
 
 .rowWords {
-  flex: 1 1 10rem;
+  flex: 1 1 8rem;
   min-width: 0;
 }
 
+.placeDetail {
+  display: block;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: normal;
+}
+
+.tagWord {
+  text-transform: capitalize;
+}
+
 .rowQuote {
-  margin: 0 0 var(--space-2);
-  padding: 0 var(--space-1);
+  margin: 0 0 0.75rem;
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
@@ -270,21 +420,25 @@ a.row[aria-current="true"] {
 }
 
 /* The three views, as a segmented switch: the one shown is on the raised surface, in bold and with a shadow, not by
-   colour alone. Always one row of three parts: where the pane is narrow, a part's words wrap inside it, and the track
-   never breaks into a second row. */
+   colour alone. One line where the panel has the room; with large text or a very narrow phone a part's words wrap
+   inside it, and the track never breaks into a second row. */
+.viewsNav {
+  container: views / inline-size;
+}
+
 .views {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
+  display: flex;
   gap: 0.25rem;
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--space-5);
   padding: 0.25rem;
   list-style: none;
-  border-radius: var(--radius-lg);
+  border-radius: 0.875rem;
   background: var(--surface-2);
 }
 
 .views > li {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -295,34 +449,48 @@ a.row[aria-current="true"] {
   justify-content: center;
   gap: 0.375rem;
   min-height: var(--target);
-  padding: 0.25rem 0.5rem;
+  padding: 0 0.5rem;
   border: 1px solid transparent;
   border-radius: 0.625rem;
-  color: var(--fg);
+  color: var(--muted);
   font-size: 0.84375rem;
+  font-weight: 500;
   text-align: center;
   text-decoration: none;
+  white-space: nowrap;
+}
+
+.views a:hover {
+  color: var(--fg);
 }
 
 .views a[aria-current="page"] {
   border-color: var(--line);
   background: var(--surface);
+  color: var(--fg);
   font-weight: 600;
-  box-shadow: var(--shadow-box);
+  box-shadow: var(--shadow-card);
+}
+
+@container views (width < 20.5rem) {
+  .views a {
+    padding: 0 0.25rem;
+    font-size: 0.8125rem;
+  }
+}
+
+@container views (width < 18rem) {
+  .views a {
+    white-space: normal;
+  }
 }
 
 .count {
-  display: inline-block;
   flex: none;
-  white-space: nowrap;
-  min-width: 1.25rem;
-  padding: 0.0625rem 0.4375rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
   color: var(--muted);
   font-size: 0.78125rem;
   font-weight: 500;
-  line-height: 1.4;
+  white-space: nowrap;
 }
 
 /* A number in an accent bubble, as the answer's chips draw it. */
@@ -347,12 +515,13 @@ a.row[aria-current="true"] {
 .place {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: 1.125rem;
   margin: 0 0 var(--space-5);
   overflow-wrap: anywhere;
 }
 
-.place > * {
+.place > *,
+.place h4 {
   margin: 0;
 }
 
@@ -360,40 +529,67 @@ a.row[aria-current="true"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: 0.75rem;
 }
 
 .placeTop > :global(.tag) {
   margin: 0;
 }
 
-.placeTitle {
+.place > .placeTitle {
   font-family: var(--font-display);
   font-size: 1.625rem;
   font-weight: 400;
   line-height: 1.15;
+  letter-spacing: -0.012em;
   font-synthesis-weight: none;
 }
 
-.passage {
+.placeTitle .placeDetail {
+  margin-top: 0.375rem;
+}
+
+.place .passageHeading {
+  margin-bottom: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.place .passage {
+  margin: 0;
   font-size: 0.9375rem;
-  line-height: 1.6;
+  line-height: 1.7;
   white-space: pre-wrap;
+}
+
+.passage mark {
+  padding: 0.125rem 0.1875rem;
+  border-radius: 0.25rem;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .around {
   color: var(--muted);
 }
 
+/* A name and its value, a hairline between the rows (the prototype's). */
 .pairs {
-  display: grid;
-  gap: var(--space-2);
+  margin: 0;
+  border-block: 1px solid var(--line);
 }
 
 .pairs > div {
   display: grid;
   grid-template-columns: 5.75rem minmax(0, 1fr);
-  gap: var(--space-3);
+  align-items: baseline;
+  gap: 0.875rem;
+  padding: 0.625rem 0;
+}
+
+.pairs > div + div {
+  border-top: 1px solid var(--line-soft);
 }
 
 .pairs dt {
@@ -403,13 +599,26 @@ a.row[aria-current="true"] {
 
 .pairs dd {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.placeMore {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  min-height: var(--target);
+}
+
+.place > .wide + .placeMore {
+  margin-top: calc(var(--space-3) * -1);
 }
 
 .smallHeading {
-  margin: var(--space-4) 0 var(--space-2);
-  color: var(--muted);
-  font-size: var(--text-sm);
+  margin: 0 0 var(--space-1);
+  color: var(--fg);
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 
@@ -424,7 +633,15 @@ a.row[aria-current="true"] {
 }
 
 .paneFoot {
-  margin-top: var(--space-5);
+  margin: auto 0 0;
+  padding-top: var(--space-5);
+}
+
+/* The panel and the check's sheet are places a link or the script goes to, not controls: focus shows on the first control
+   in them, as on the page's main part (globals.css, .page:focus). */
+.evidence:focus,
+.checkSheet:focus {
+  outline: none;
 }
 
 /* Opened over the chat (a phone and a tablet): fixed to the window over a dimmed page, over the docked box, under the
@@ -432,7 +649,8 @@ a.row[aria-current="true"] {
 .evidence.open {
   position: fixed;
   z-index: 20;
-  display: block;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--surface);
@@ -477,28 +695,39 @@ a.row[aria-current="true"] {
   }
 }
 
-/* A phone: a sheet from the foot of the screen, with a handle, as a mark's card is in the reading view. Its top is at
-   40% of the screen, below the page's head row; the prototype's sheet takes 84%, but there the head row is in a bar
-   the sheet does not reach. With larger text its top moves down (20 rem stay clear above it, which grow with the text
-   size), but it keeps 8 rem, its close button and a few lines. So at 200% text on a phone, where the head row runs
-   further down than that leaves room for, the sheet lies over the end of the head row, as every sheet may there
-   (text-size.spec.ts): the page gets room under the sheet, so the head row and whatever else is behind it scroll
-   clear of it, and the sheet closes. */
+/* That row is undimmed to the edges of the page beside the panel, not only behind its words. */
+@media (width < 68.75em) {
+  .chatPage:is(:has(.evidence.open), :has(.checkSheet)) .head {
+    margin-inline: calc(-1 * var(--gutter-start)) calc(-1 * var(--gutter-end));
+    padding-inline: var(--gutter-start) var(--gutter-end);
+  }
+}
+
+/* A phone: a sheet from the foot of the screen, with a handle, 84% of the screen high, as the prototype's. It never
+   covers the page's head row, which is the chat's title: 8.25 rem stay clear above it (the top bar and that row), so on
+   a low phone it is a little shorter. With larger text its top moves down, but it keeps 8 rem, its close button and a
+   few lines. So at 200% text on a phone, where the head row runs further down than that leaves room for, the sheet lies
+   over the end of the head row, as every sheet may there (text-size.spec.ts): the page gets room under the sheet, so the
+   head row and whatever else is behind it scroll clear of it, and the sheet closes. */
 @media (width < 43.75em) {
+  .chatPage {
+    --ask-sheet: max(8rem, min(84dvh, calc(100dvh - 8.25rem)));
+  }
+
   .evidence.open {
     inset: auto 0 0 0;
-    height: max(8rem, min(60dvh, calc(100dvh - 20rem)));
-    padding: 3.25rem max(var(--space-4), env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+    height: var(--ask-sheet);
+    padding: 3.25rem max(1.25rem, env(safe-area-inset-right)) calc(var(--space-5) + env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
     border-top: 1px solid var(--line);
     border-radius: var(--radius-box) var(--radius-box) 0 0;
   }
 
   .chatPage:has(.evidence.open) {
-    padding-bottom: 60dvh;
+    padding-bottom: var(--ask-sheet);
   }
 
   :global(html):has(.evidence.open) {
-    scroll-padding-bottom: calc(60dvh + 0.5rem);
+    scroll-padding-bottom: calc(max(8rem, min(84dvh, 100dvh - 8.25rem)) + 0.5rem);
   }
 
   .handle {
@@ -550,10 +779,12 @@ a.row[aria-current="true"] {
   }
 }
 
-/* A desktop: beside the chat, always, a column the height of the window at the right edge, in view while the chat
-   scrolls. Nothing to open or close. The page gives its width and its padding to the two columns. */
+/* A desktop: beside the chat, always: a column 24.5 rem wide at the right edge, from the top of the window to its foot,
+   that stays while the chat scrolls and scrolls on its own. Nothing to open or close. The page gives its width and its
+   padding to the two columns. */
 @media (width >= 68.75em) {
-  :global(.page):has(> .chatPage) {
+  /* Said through the shell, so it wins over the shell's own padding for a page with the menu. */
+  :global(.app-shell) > :global(main.page):has(> .chatPage) {
     max-width: none;
     padding: 0;
   }
@@ -565,8 +796,30 @@ a.row[aria-current="true"] {
   }
 
   .column {
+    display: flex;
+    flex-direction: column;
     max-width: none;
-    padding: var(--space-5) max(var(--gutter-end), calc((100% - 47.5rem) / 2)) var(--space-7) max(var(--gutter-start), calc((100% - 47.5rem) / 2));
+    min-height: 100dvh;
+  }
+
+  .head {
+    padding: 0.625rem var(--gutter-end) 0 1.75rem;
+  }
+
+  .column > .facts {
+    padding: 0 var(--gutter-end) 0 1.75rem;
+  }
+
+  /* The chat's text, 44 rem wide in the middle of its column; a short chat still has its message box at the foot. */
+  .inner {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    padding: var(--space-4) max(1.75rem, calc((100% - 44rem) / 2)) var(--space-2);
+  }
+
+  .inner > .dock {
+    margin-top: auto;
   }
 
   .evidence,
@@ -574,11 +827,13 @@ a.row[aria-current="true"] {
     position: sticky;
     top: 0;
     z-index: auto;
-    display: block;
-    max-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-self: start;
+    height: 100dvh;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--space-4) var(--space-5) var(--space-5);
+    padding: var(--space-4) 1.25rem var(--space-5);
     border-left: 1px solid var(--line);
     background: var(--surface);
     box-shadow: none;
@@ -594,6 +849,10 @@ a.row[aria-current="true"] {
    a fade of the page; a control that takes focus scrolls clear of it. Drawn open ("How POII answers" in the page), it
    is part of the page instead. On a low window (a phone on its side) it is part of the page too, as on an upright
    phone too low to dock it: held at the foot, it would leave too little of the chat. */
+.inner > .dock {
+  margin: 0;
+}
+
 @media (width >= 43.75em) and (height >= 30em) {
   :global(html):has(.dock) {
     scroll-padding-bottom: 12rem;
@@ -605,7 +864,7 @@ a.row[aria-current="true"] {
     bottom: 0;
     margin: 0;
     padding: var(--space-5) 0 var(--space-3);
-    background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
+    background: linear-gradient(to bottom, transparent, var(--bg) 1.75rem);
   }
 
   .dock:has([data-testid="ask-menu"]:not([popover])) {
@@ -645,7 +904,7 @@ a.row[aria-current="true"] {
     background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
   }
 
-  /* The evidence open as a sheet from the foot (its top at 40% of the screen, or 8 rem high with large text) lies over
+  /* The evidence open as a sheet from the foot (84% of the screen, or 8 rem high with large text) lies over
      the docked box: the box is not drawn and Tab skips it until the sheet closes, so no part of it shows dimmed above
      a short sheet and no focus lands under the sheet (WCAG 2.4.11). Its room stays, so the page does not jump. */
   .chatPage:has(.evidence.open) .dock {

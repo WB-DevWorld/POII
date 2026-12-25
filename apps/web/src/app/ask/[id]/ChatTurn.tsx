@@ -16,21 +16,21 @@
 // reply as its own (the model said nothing covers it, or the check removed every statement) and when the turn failed
 // after the call (truncated, malformed, refused, interrupted).
 import type { ReactNode } from 'react';
-import type { ChatCitationLabel, ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
+import type { ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { KindBadge } from '@/components/Badges';
 import { BrandMark, Icon } from '@/components/Icon';
 import { JobWatcher } from '@/components/JobWatcher';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import {
-  answerHeading, chatHref, chatReadingHref, failureWords, itemCodeNames, itemHref, itemName, labelCountWords, lookedLines, notFromConfirmed,
+  answerHeading, chatHref, chatReadingHref, failureWords, itemCodeNames, labelCountWords, lookedLines, notFromConfirmed,
   numberedPlaces, removedWords, replyCostLine, sentHref, sourcesWords, turnAnchor, withoutItemCodes,
 } from '@/lib/ai-ask';
 import { waitingNav } from '@/lib/navigation';
 import { replyCostLines } from '@/lib/ai-spending';
 import { formatTime } from '@/lib/format';
 import {
-  chatCitationLabelTerms, chatCoverageTerms, chatLeftOutTerms, chatStatementBasisTerms, chatTurnStateTerms, codeTitle, labelOf,
+  chatCoverageTerms, chatLeftOutTerms, chatStatementBasisTerms, chatTurnStateTerms, codeTitle, labelOf,
 } from '@/lib/labels';
 import { readerPassageHref } from '@/lib/offsets';
 import type { MarkState } from '@/lib/reading';
@@ -38,6 +38,7 @@ import { didNotHelpAction, proposeAction } from '../actions';
 import s from '../ask.module.css';
 import e from './chat.module.css';
 import { CopyAnswer } from './CopyAnswer';
+import { ItemRow, LabelTag } from './PlaceRow';
 import { MarkRow } from './MarkRow';
 import type { WorkParts } from './WorkTurn';
 
@@ -73,13 +74,6 @@ type Props = {
   /** ADR-0024: what a question of "Work with a model" adds (WorkTurn.tsx); null in a chat "From my records". */
   work?: WorkParts | null;
 };
-
-/** What a statement or a place rests on, as a state tag (ADR-0023 §3): the word on its state's colour pair. */
-export const LabelTag = ({ code }: { code: ChatCitationLabel }) => (
-  <span className="tag" data-code={code} title={codeTitle(chatCitationLabelTerms, code)} data-testid="ask-label">
-    {labelOf(chatCitationLabelTerms, code)}
-  </span>
-);
 
 /** ADR-0024 §9: a statement of the model's own, labelled as such where a cited one shows its strongest label. */
 const ModelTag = () => (
@@ -127,6 +121,7 @@ export function ChatTurn({
   // A call was made: its cost, told with the provider that answered, or the chat's when POII saved the reply or none
   // came. Not while the turn waits: the call may not have been made yet.
   const settled = turn.state !== 'waiting';
+  const whole = answer?.coverage === 'answered';
   const costProvider = answer?.provider ?? chatProvider;
   const cost = settled && turn.cost ? replyCostLines(turn.cost, costProvider ?? 'the AI provider') : null;
   const costLine = settled && turn.cost ? replyCostLine(turn.cost) : null;
@@ -154,9 +149,7 @@ export function ChatTurn({
         </details>
       ) : null}
       {sent ? (
-        <p>
-          <a href={sentHref(chatId, n)} data-testid="ask-sent-link">What was sent</a>
-        </p>
+        <a className={s.quietLink} href={sentHref(chatId, n)} data-testid="ask-sent-link">What was sent</a>
       ) : withoutAi && !cost ? (
         <p className="hint">Nothing was sent to an AI provider for this answer, and it cost nothing.</p>
       ) : null}
@@ -173,10 +166,11 @@ export function ChatTurn({
         <div className={`${s.question} ${s.statementText}`} data-testid="ask-question">
           {question ?? turn.message.text}
         </div>
+        {/* When it was asked, and where it stands; "Answered" is not said here too: the answer's head says it. */}
         <p className={s.asked}>
-          {formatTime(turn.askedAt)} ·{' '}
           <span data-code={turn.state} title={codeTitle(chatTurnStateTerms, turn.state)} data-testid="ask-turn-state">
-            {labelOf(chatTurnStateTerms, turn.state)}
+            {formatTime(turn.askedAt)}
+            {turn.state === 'answered' ? null : ` · ${labelOf(chatTurnStateTerms, turn.state)}`}
           </span>
         </p>
         {leftOut ? (
@@ -202,17 +196,21 @@ export function ChatTurn({
           {cost ? ' The call to the AI provider was made, and it is counted: its cost is below.' : ''}
         </p>
       ) : null}
-      {!answer ? costAndSent : null}
+      {!answer && (cost || sent) ? <div className={s.quietRow}>{costAndSent}</div> : null}
       {sendForm}
 
       {answer ? (
         <section className={s.answer} aria-labelledby={`${turnAnchor(n)}-a`} data-testid="ask-answer" data-coverage={answer.coverage ?? undefined}>
           <h3 id={`${turnAnchor(n)}-a`} className={s.answerHead} data-testid="ask-answer-head">
             <BrandMark />
-            <span className={s.answerWho}>POII</span> <span className={s.answerWhen}>{answerHeading(answer, turn.state)}</span>
+            <span className={s.answerWho}>POII</span>{' '}
+            <span className={s.answerWhen} {...(whole ? { 'data-testid': 'ask-coverage', 'data-code': 'answered', title: codeTitle(chatCoverageTerms, 'answered') } : {})}>
+              {answerHeading(answer, turn.state)}
+            </span>
           </h3>
-          {/* How far it answers, in the small words under the head: a statement's state is its own tag, once. */}
-          {answer.coverage ? (
+          {/* How far it answers, in small words under the head, unless it answers the whole question, which the head says:
+              a statement's state is its own tag, once. */}
+          {answer.coverage && !whole ? (
             <p className={s.coverage} data-testid="ask-coverage" data-code={answer.coverage} title={codeTitle(chatCoverageTerms, answer.coverage)}>
               {labelOf(chatCoverageTerms, answer.coverage)}
             </p>
@@ -238,15 +236,8 @@ export function ChatTurn({
           {withoutAi && turn.items.length ? (
             <>
               <p>What POII found, without AI. Nothing was sent to an AI provider, and nothing was confirmed:</p>
-              <ul className={s.citations} data-testid="ask-found">
-                {turn.items.map(item => {
-                  const href = itemHref(item);
-                  return (
-                    <li key={item.key} data-testid="ask-found-item" data-code={item.label}>
-                      <LabelTag code={item.label} /> {href ? <a href={href}>{itemName(item)}</a> : <span>{itemName(item)}</span>}
-                    </li>
-                  );
-                })}
+              <ul className={e.rows} data-testid="ask-found">
+                {turn.items.map(item => <ItemRow key={item.key} item={item} testId="ask-found-item" />)}
               </ul>
             </>
           ) : null}
@@ -330,33 +321,6 @@ export function ChatTurn({
             </div>
           ) : null}
 
-          {!notCovered && work ? (
-            <details className={s.more} data-testid="ask-work-looked">
-              <summary className="fold">What the model read</summary>
-              {work.looked}
-            </details>
-          ) : !notCovered ? (
-            <details className={s.more} data-testid="ask-looked">
-              <summary className="fold">Where POII looked</summary>
-              <ul className={s.lines}>
-                {looked.map(line => <li key={line}>{line}</li>)}
-              </ul>
-              {turn.items.length && !withoutAi ? (
-                <ul className={s.citations}>
-                  {turn.items.map(item => {
-                    const href = itemHref(item);
-                    return (
-                      <li key={item.key}>
-                        <LabelTag code={item.label} /> {href ? <a href={href}>{itemName(item)}</a> : <span>{itemName(item)}</span>}
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null}
-            </details>
-          ) : null}
-          {costAndSent}
-
           {turn.proposals.length ? (
             <div id={`${turnAnchor(n)}-proposals`} className={s.proposalsPart} data-testid="ask-proposals">
               <h4>Proposed records</h4>
@@ -395,15 +359,38 @@ export function ChatTurn({
             </div>
           ) : null}
 
+          {/* What is behind the answer, in one quiet row: where POII looked, its cost, what was sent, its codes. One that
+              is open takes the whole width under the others. */}
+          <div className={s.quietRow} data-testid="ask-answer-more">
+            {!notCovered && work ? (
+              <details className={s.more} data-testid="ask-work-looked">
+                <summary className="fold">What the model read</summary>
+                {work.looked}
+              </details>
+            ) : !notCovered ? (
+              <details className={s.more} data-testid="ask-looked">
+                <summary className="fold">Where POII looked</summary>
+                <ul className={s.lines}>
+                  {looked.map(line => <li key={line}>{line}</li>)}
+                </ul>
+                {turn.items.length && !withoutAi ? (
+                  <ul className={e.rows}>
+                    {turn.items.map(item => <ItemRow key={item.key} item={item} />)}
+                  </ul>
+                ) : null}
+              </details>
+            ) : null}
+            {costAndSent}
+            <TechnicalDetails testId="ask-answer-technical" rows={[['Provider', answer.provider], ['Model', answer.model], ['Coverage', answer.coverage]]} />
+          </div>
           {offerTop ? (
             <ActionForm action={didNotHelpAction} aria-label="This did not help" testId="ask-did-not-help" className={s.actions}>
               <input type="hidden" name="chatId" value={chatId} />
               <input type="hidden" name="turnNo" value={n} />
-              <SubmitButton className="secondary">This did not help</SubmitButton>
+              <SubmitButton className={e.quietButton}>This did not help</SubmitButton>
               <span className="hint">Switches this chat to the most capable model and puts your question back in the box. Nothing is sent.</span>
             </ActionForm>
           ) : null}
-          <TechnicalDetails testId="ask-answer-technical" rows={[['Provider', answer.provider], ['Model', answer.model], ['Coverage', answer.coverage]]} />
         </section>
       ) : null}
       </section>

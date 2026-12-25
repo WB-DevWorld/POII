@@ -12,25 +12,29 @@
 // a full-height column beside the chat on a desktop; over the chat from the side with a close button and a dimmed page
 // that closes it on a tablet; a sheet of 84% of the screen with a handle on a phone. "Where it was said" opens at one
 // place of the answer (the number of a citation's chip): its label, its name, the quoted words in the marker with the
-// words around them, who said it, where and when, and "Open where it was said"; then "Sources in this answer", the
+// words around them, who said it, where and when, and "Open where it was said"; for a record, the passage it rests on,
+// told the same way, and "Open the record". A fact POII does not hold has no row. Then "Sources in this answer", the
 // numbered places as rows. Marks are rows that lead with the record's sentence.
 import type { ReactNode } from 'react';
-import type { AiSentView, ChatEvidenceView, ChatTurnView, ReadingMark } from '@poii/contracts';
+import type { AiSentView, ChatEvidenceView, ChatTurnView, ReadingMark, RecordDetail } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { AskWorkSent } from '@/components/ai/AskWorkSent';
+import { RetoldTag } from '@/components/Badges';
 import { Icon } from '@/components/Icon';
 import { requestNote, unavailableWords } from '@/app/ai/logic';
 import {
-  chatReadingHref, citedByWords, EVIDENCE_ANCHOR, EVIDENCE_VIEWS, evidenceHref, itemHref, itemName, sentHref, type EvidenceView,
+  chatReadingHref, citedByWords, EVIDENCE_ANCHOR, EVIDENCE_VIEWS, evidenceHref, sentHref, type EvidenceView,
   type NumberedPlace,
 } from '@/lib/ai-ask';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
-import { formatTime } from '@/lib/format';
-import { aiConsentModeTerms, aiSentUnavailableTerms, codeTitle, labelOf } from '@/lib/labels';
+import { placeSuffix } from '@/lib/file-parts';
+import { actorName, formatTime } from '@/lib/format';
+import { aiConsentModeTerms, aiSentUnavailableTerms, codeTitle, labelOf, statedRoleTerms } from '@/lib/labels';
 import type { MarkState } from '@/lib/reading';
+import { readWhereSaidHref } from '@/lib/rows';
 import e from './chat.module.css';
-import { LabelTag } from './ChatTurn';
 import { MarkRow } from './MarkRow';
+import { ItemRow, LabelTag, PlaceWords } from './PlaceRow';
 
 type Props = {
   chatId: string;
@@ -53,6 +57,8 @@ type Props = {
   /** The place "Where it was said" opens at, and the words around it with who said them (null: not known). */
   focus: NumberedPlace | undefined;
   focusContext: ChatEvidenceView['place'];
+  /** Where that place is a record: the record, for the passage it rests on (null: not read). */
+  focusRecord: RecordDetail | null;
   /** Where "Close" leads: the chat at the question, the panel closed. */
   closeHref: string;
 };
@@ -62,31 +68,58 @@ const VIEW_WORDS: Record<EvidenceView, string> = { where: 'Where it was said', m
 /** A number in an accent bubble, as the answer's chips draw it. */
 const Num = ({ no }: { no: number }) => <span className={e.num}>{no}</span>;
 
-/** The place "Where it was said" opens at. */
-function Place({ place, context }: { place: NumberedPlace; context: ChatEvidenceView['place'] }) {
-  const rows: Array<[string, ReactNode]> = context?.message
-    ? [
-      ['Who said it', context.message.speaker],
-      ['Where', `${context.sourceTitle}, message ${context.message.index}`],
-      ...(context.message.at ? ([['When', formatTime(context.message.at)]] as Array<[string, ReactNode]>) : []),
-    ]
-    : [];
+type Row = [name: string, value: ReactNode];
+
+/** What is known of a passage: who said it and in which message, where the text is a conversation, and its source. */
+function passageRows(place: NumberedPlace, context: NonNullable<ChatEvidenceView['place']>): Row[] {
+  const said = context.message;
+  return [
+    ...(said ? ([['Who said it', said.speaker]] as Row[]) : []),
+    ['Where', said ? `${context.sourceTitle}, message ${said.index}` : `${context.sourceTitle}${place.detail ? `, ${place.detail}` : ''}`],
+    ...(said?.at ? ([['When', formatTime(said.at)]] as Row[]) : []),
+  ];
+}
+
+/** What is known of a record: who said it, as its own page tells it, where it was said, when it was recorded, and who confirmed it. */
+function recordRows(record: RecordDetail, evidence: RecordDetail['evidence'][number] | undefined): Row[] {
+  const confirmed = record.approvals[record.approvals.length - 1];
+  return [
+    ['Who said it', record.statedByDisplayName ? actorName(record.statedByDisplayName) : labelOf(statedRoleTerms, record.statedRole)],
+    ...(evidence?.sourceTitle ? ([['Where', <>{evidence.sourceTitle}{placeSuffix(evidence.locator)}{evidence.retold ? <> <RetoldTag /></> : null}</>]] as Row[]) : []),
+    ['Recorded', formatTime(record.recordedAt)],
+    ...(confirmed ? ([['Confirmed', `${actorName(confirmed.approvedByDisplayName)}, ${formatTime(confirmed.approvedAt)}`]] as Row[]) : []),
+  ];
+}
+
+/**
+ * The place "Where it was said" opens at: its number and state, its name, the words in the marker, what is known of it,
+ * and the way there. A record shows the passage it rests on, read with the page (`record`; null when it was not).
+ */
+function Place({ place, context, record }: { place: NumberedPlace; context: ChatEvidenceView['place']; record: RecordDetail | null }) {
+  const evidence = record?.evidence.find(x => x.available && x.role === 'primary') ?? record?.evidence.find(x => x.available);
+  const said = evidence ? readWhereSaidHref(evidence) : null;
+  const quote = place.quote ?? (evidence?.locator.excerpt || null);
+  const rows = record ? recordRows(record, evidence) : context ? passageRows(place, context) : [];
+  const open = place.recordId ? said : place.href;
   return (
     <article className={e.place} data-testid="ask-where-place" data-code={place.label} data-cite={place.no} aria-labelledby={`ask-place-${place.no}`}>
       <p className={e.placeTop}>
         <Num no={place.no} />
         <LabelTag code={place.label} />
       </p>
-      <h3 id={`ask-place-${place.no}`} className={e.placeTitle}>{place.name}</h3>
-      {place.quote ? (
-        <p className={e.passage} data-testid="ask-where-passage">
-          {context?.before ? <span className={e.around}>{context.before}</span> : null}
-          <mark>{place.quote}</mark>
-          {context?.after ? <span className={e.around}>{context.after}</span> : null}
-        </p>
+      <h3 id={`ask-place-${place.no}`} className={e.placeTitle}><PlaceWords title={place.title} detail={place.detail} /></h3>
+      {quote ? (
+        <div>
+          <h4 className={e.passageHeading}>{place.recordId ? 'The passage it rests on' : 'The passage'}</h4>
+          <p className={e.passage} data-testid="ask-where-passage">
+            {context?.before ? <span className={e.around}>{context.before}</span> : null}
+            <mark>{quote}</mark>
+            {context?.after ? <span className={e.around}>{context.after}</span> : null}
+          </p>
+        </div>
       ) : null}
       {rows.length ? (
-        <dl className={e.pairs}>
+        <dl className={e.pairs} data-testid="ask-where-facts">
           {rows.map(([name, value]) => (
             <div key={name}>
               <dt>{name}</dt>
@@ -95,22 +128,19 @@ function Place({ place, context }: { place: NumberedPlace; context: ChatEvidence
           ))}
         </dl>
       ) : null}
-      {place.href ? (
-        <p>
-          <a className={e.ghost} href={place.href} data-testid="ask-where-open">
-            Open where it was said
-          </a>
-        </p>
-      ) : (
-        <p className="hint">No longer available: what it named was deleted.</p>
-      )}
+      {open ? <a className={`${e.ghost} ${e.wide}`} href={open} data-testid="ask-where-open">Open where it was said</a> : null}
+      {place.recordId && place.href ? (
+        <a className={open ? e.placeMore : `${e.ghost} ${e.wide}`} href={place.href} data-testid="ask-where-record">Open the record</a>
+      ) : null}
+      {place.href ? null : <p className="hint">No longer available: what it named was deleted.</p>}
       <p className="hint">{citedByWords(place.statements)}</p>
     </article>
   );
 }
 
-function Where({ chatId, before, turn, places, focus, context }: {
-  chatId: string; before: number | null; turn: ChatTurnView | undefined; places: NumberedPlace[]; focus: NumberedPlace | undefined; context: ChatEvidenceView['place'];
+function Where({ chatId, before, turn, places, focus, context, record }: {
+  chatId: string; before: number | null; turn: ChatTurnView | undefined; places: NumberedPlace[]; focus: NumberedPlace | undefined;
+  context: ChatEvidenceView['place']; record: RecordDetail | null;
 }) {
   if (!turn) return <p className="hint">This chat has no questions yet.</p>;
   if (!turn.answer) {
@@ -119,20 +149,7 @@ function Where({ chatId, before, turn, places, focus, context }: {
   if (turn.state === 'answered_without_ai') {
     return turn.items.length ? (
       <ul className={e.rows} data-testid="ask-where">
-        {turn.items.map(item => {
-          const href = itemHref(item);
-          const words = (
-            <>
-              <span className={e.rowWords}>{itemName(item)}</span>
-              <LabelTag code={item.label} />
-            </>
-          );
-          return (
-            <li key={item.key} data-testid="ask-where-item" data-code={item.label}>
-              {href ? <a className={e.row} href={href}>{words}</a> : <span className={e.row}>{words}</span>}
-            </li>
-          );
-        })}
+        {turn.items.map(item => <ItemRow key={item.key} item={item} testId="ask-where-item" />)}
       </ul>
     ) : (
       <p className="hint" data-testid="ask-where-none">POII found nothing that covers this question.</p>
@@ -141,7 +158,7 @@ function Where({ chatId, before, turn, places, focus, context }: {
   if (!places.length || !focus) return <p className="hint" data-testid="ask-where-none">This answer cites nothing.</p>;
   return (
     <div className={e.where} data-testid="ask-where">
-      <Place place={focus} context={context} />
+      <Place place={focus} context={context} record={record} />
       <section aria-labelledby="ask-where-list-heading">
         <h3 id="ask-where-list-heading" className={e.smallHeading}>Sources in this answer</h3>
         <ol className={e.rows}>
@@ -153,8 +170,8 @@ function Where({ chatId, before, turn, places, focus, context }: {
                 aria-current={p.no === focus.no ? 'true' : undefined}
               >
                 <Num no={p.no} />
-                <span className={e.rowWords}>{p.name}</span>
-                <LabelTag code={p.label} />
+                <span className={e.rowWords}><PlaceWords title={p.title} detail={p.detail} /></span>
+                <LabelTag code={p.label} short />
               </a>
             </li>
           ))}
@@ -202,7 +219,7 @@ function Sent({ chatId, turn, sent }: { chatId: string; turn: ChatTurnView | und
   return (
     <div data-testid="ask-evidence-sent">
       <p data-testid="ask-evidence-sent-lede">Exactly what left POII for this reply. Sources marked never send to AI stay out.</p>
-      <dl className="meta">
+      <dl className={e.pairs}>
         <div>
           <dt>When</dt>
           <dd>{formatTime(view.sentAt)}</dd>
@@ -241,7 +258,7 @@ function Sent({ chatId, turn, sent }: { chatId: string; turn: ChatTurnView | und
   );
 }
 
-export function ChatEvidence({ chatId, before, turn, view, open, marks, text, stateOf, sent, places, focus, focusContext, closeHref }: Props) {
+export function ChatEvidence({ chatId, before, turn, view, open, marks, text, stateOf, sent, places, focus, focusContext, focusRecord, closeHref }: Props) {
   // The count of marks in a bubble; read out as "Marks (3)", as the words were before.
   const views: Array<{ view: EvidenceView; words: ReactNode }> = EVIDENCE_VIEWS.map(v => ({
     view: v,
@@ -275,7 +292,7 @@ export function ChatEvidence({ chatId, before, turn, view, open, marks, text, st
         <Icon name="close" />
         <span className="visually-hidden">Close the evidence</span>
       </a>
-      <nav aria-label="Evidence views">
+      <nav aria-label="Evidence views" className={e.viewsNav}>
         <ul className={e.views}>
           {views.map(v => (
             <li key={v.view}>
@@ -292,7 +309,7 @@ export function ChatEvidence({ chatId, before, turn, view, open, marks, text, st
         </ul>
       </nav>
       {view === 'where' ? (
-        <Where chatId={chatId} before={before} turn={turn} places={places} focus={focus} context={focusContext} />
+        <Where chatId={chatId} before={before} turn={turn} places={places} focus={focus} context={focusContext} record={focusRecord} />
       ) : view === 'marks' ? (
         <Marks chatId={chatId} marks={marks} text={text} stateOf={stateOf} />
       ) : (
