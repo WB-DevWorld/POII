@@ -6,7 +6,7 @@
 //
 // ADR-0023 §5 and ADR-0024 §13: this is "Check before it is sent" for a question of a chat, drawn as the one for a file
 // is (app/ai/check): one sentence under the title, what will be sent and what is left, then the whole request, each a
-// card, then Send docked at the foot of the window with "Find only, no AI" and the way back (the New look's choice 15).
+// card, then, docked at the foot of the window, the way back, "Find only, no AI" and Send (the New look's choice 15).
 // ADR-0023 §6: the request's length and sha256 are under "Technical details".
 //
 // ADR-0024 §3: for a question of "Work with a model" the API answers with the first request of the turn, and the page
@@ -19,6 +19,7 @@ import {
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskRequest } from '@/components/ai/AskRequest';
+import { Crumbs } from '@/components/Crumbs';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { explainAiCode } from '@/app/ai/logic';
@@ -57,9 +58,7 @@ export default async function TurnPreviewPage({ params, searchParams }: { params
   // Back to the page that shows this turn: an earlier one keeps its `before` ("Earlier questions").
   const back = valid ? chatHref(id, { before: chat?.ok ? turnPageBefore(turnNo, chat.data.turnCount) : undefined }, turnAnchor(turnNo)) : '/ask';
   const crumbs = (
-    <p className="crumbs">
-      <a href="/ask">Ask POII</a> / {chat?.ok ? <a href={back}>{chat.data.title}</a> : <span>A chat</span>}
-    </p>
+    <Crumbs trail={[{ href: '/ask', label: 'Ask POII' }, ...(chat?.ok ? [{ href: back, label: chat.data.title }] : [])]} />
   );
   if (!valid || !chat?.ok) {
     return (
@@ -141,7 +140,13 @@ export default async function TurnPreviewPage({ params, searchParams }: { params
       </p>
       <section className={`card ${c.part}`} aria-labelledby="ask-preview-what-heading">
       <h2 id="ask-preview-what-heading">What will be sent</h2>
-      <dl className="meta" data-testid="ask-preview-facts">
+      {turn ? (
+        <div className={c.message} data-testid="ask-preview-message">
+          <span>Your message</span>
+          <p>{turn.message.text}</p>
+        </div>
+      ) : null}
+      <dl className={c.rows} data-testid="ask-preview-facts">
         <div>
           <dt>Task</dt>
           <dd data-code={p.task} title={codeTitle(aiTaskTerms, p.task)}>{labelOf(aiTaskTerms, p.task)}</dd>
@@ -217,6 +222,16 @@ export default async function TurnPreviewPage({ params, searchParams }: { params
         <p className={c.summary} data-testid="ask-preview-summary">
           Question {p.turnNo} to {modelName(p.model)}, at most {formatUsd(p.estimatedCostUsd)}. Left today {formatUsd(p.remainingDailyCapUsd)}.
         </p>
+        <a className="button secondary" href={back}>
+          Back to the chat
+        </a>
+        <ActionForm action={sendTurnAction} aria-label={`Answer question ${p.turnNo} without AI`} testId="ask-preview-without-ai">
+          <input type="hidden" name="formKey" value={crypto.randomUUID()} />
+          <input type="hidden" name="chatId" value={id} />
+          <input type="hidden" name="turnNo" value={p.turnNo} />
+          <input type="hidden" name="how" value="without_ai" />
+          <SubmitButton className="secondary">Find only, no AI</SubmitButton>
+        </ActionForm>
         {!blocked && mayUseAi ? (
           <ActionForm action={sendTurnAction} aria-label={`Send question ${p.turnNo}`} testId="ask-preview-send">
             <input type="hidden" name="formKey" value={crypto.randomUUID()} />
@@ -227,16 +242,6 @@ export default async function TurnPreviewPage({ params, searchParams }: { params
             <SubmitButton>Send</SubmitButton>
           </ActionForm>
         ) : null}
-        <ActionForm action={sendTurnAction} aria-label={`Answer question ${p.turnNo} without AI`} testId="ask-preview-without-ai">
-          <input type="hidden" name="formKey" value={crypto.randomUUID()} />
-          <input type="hidden" name="chatId" value={id} />
-          <input type="hidden" name="turnNo" value={p.turnNo} />
-          <input type="hidden" name="how" value="without_ai" />
-          <SubmitButton className="secondary">Find only, no AI</SubmitButton>
-        </ActionForm>
-        <a className="button secondary" href={back}>
-          Back to the chat
-        </a>
       </div>
     </section>
   );

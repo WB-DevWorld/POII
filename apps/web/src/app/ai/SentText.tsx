@@ -7,6 +7,7 @@ import type { AiSentView } from '@poii/contracts';
 import { TechnicalDetails, type TechnicalRow } from '@/components/TechnicalDetails';
 import { aiSentUnavailableTerms, codeTitle, labelOf } from '@/lib/labels';
 import { requestNote, unavailableWords } from './logic';
+import x from '@/components/ai/ExactText.module.css';
 
 /**
  * The ids, hashes and codes of one request, for its "Technical details": the length and the sha256 of what was sent
@@ -42,7 +43,7 @@ export function SentText({ view, note }: { view: AiSentView; note?: ReactNode })
   return (
     <>
       {/* Its own scroll box: focusable and named, so the keyboard can scroll it too. */}
-      <pre className="source" data-testid="ai-sent-text" role="region" aria-label="The text that was sent" tabIndex={0}>
+      <pre className={`source ${x.text}`} data-testid="ai-sent-text" role="region" aria-label="The text that was sent" tabIndex={0}>
         {view.promptText}
       </pre>
       <p className="hint">{requestNote(view.maxOutputTokens)}</p>

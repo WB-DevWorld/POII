@@ -55,6 +55,14 @@
 }
 .figure { font-weight: 600; font-variant-numeric: tabular-nums; }
 
+/* The person's own message, first on the check of a question (the prototype's sheet): in a sunken well. */
+.message {
+  display: flex; flex-direction: column; gap: 0.125rem; margin: var(--space-2) 0; padding: 0.625rem var(--space-4);
+  border-radius: 0.875rem; background: var(--surface-2); overflow-wrap: anywhere;
+}
+.message > span { color: var(--muted); font-size: var(--text-sm); }
+.message > p { max-width: none; margin: 0; white-space: pre-wrap; }
+
 /* What came back, first on "What was sent": the words, then the way on. */
 .outcome { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
 .outcome > p { flex: 1 1 16rem; margin: 0; }
@@ -138,7 +146,9 @@
 .bar > form > button { width: 100%; }
 @media (width >= 43.75em) {
   :global(html):has(.bar) { --ai-bar-room: 8rem; --ai-bar-left: calc(var(--rail-width) + env(safe-area-inset-left)); }
-  .bar > .summary { flex: 1 1 14rem; max-width: 24rem; }
+  /* The bar's words and buttons in line with the page's column, Send at its right end, as the prototype's sheet. */
+  .bar { padding-inline: max(var(--gutter-start), calc((100% - var(--ai-bar-left) - 48rem) / 2)) max(var(--gutter-end), calc((100% - var(--ai-bar-left) - 48rem) / 2)); }
+  .bar > .summary { flex: 1 1 12rem; }
   .bar > a, .bar > button, .bar > form { flex: 0 0 auto; }
 }
 @media (width >= 68.75em) {

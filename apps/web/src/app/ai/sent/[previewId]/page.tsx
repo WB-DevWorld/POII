@@ -20,6 +20,7 @@ import type { Metadata } from 'next';
 import type { AiSentView, AiUsageResponse, ReadingView, SourceDetail } from '@poii/contracts';
 import { AskRequest } from '@/components/ai/AskRequest';
 import { AskWorkSent } from '@/components/ai/AskWorkSent';
+import { PlaceTrail } from '@/components/ai/PlaceTrail';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { formatUsd, providerLabel, tierLabel } from '@/lib/ai-spending';
@@ -44,9 +45,7 @@ export default async function SentPage({ params }: { params: Params }) {
   if (!sent?.ok) {
     return (
       <section className={styles.check} data-testid="ai-sent-page" data-found="false">
-        <p className="crumbs">
-          <a href="/settings/ai">AI spending</a> / <span>What was sent</span>
-        </p>
+        <PlaceTrail places={[{ href: '/settings/ai', words: 'AI spending' }, { words: 'What was sent' }]} />
         <h1>What was sent</h1>
         {sent && sent.problem.status !== 404 ? (
           <ProblemNotice problem={sent.problem} title="What was sent could not be loaded." />
@@ -82,22 +81,16 @@ export default async function SentPage({ params }: { params: Params }) {
       : { href: aiPageHref(file), words: 'Find decisions in this file' }
     : null;
   const crumbs = (
-    <p className="crumbs">
-      {file ? (
-        <>
-          {title && reader ? <a href={reader}>{title}</a> : <span>A file</span>} / <a href={from?.href} data-testid="ai-sent-task-crumb">{from?.words}</a> /{' '}
-          <span>What was sent</span>
-        </>
-      ) : chatHref ? (
-        <>
-          <a href="/ask">Ask POII</a> / {title ? <a href={chatHref}>{title}</a> : <span>A chat</span>} / <span>What was sent</span>
-        </>
-      ) : (
-        <>
-          <a href="/settings/ai">AI spending</a> / <span>What was sent</span>
-        </>
-      )}
-    </p>
+    <PlaceTrail
+      places={[
+        ...(file
+          ? [title && reader ? { href: reader, words: title } : { words: 'A file' }, { href: from?.href, words: from?.words, testId: 'ai-sent-task-crumb' }]
+          : chatHref
+            ? [{ href: '/ask', words: 'Ask POII' }, title ? { href: chatHref, words: title } : { words: 'A chat' }]
+            : [{ href: '/settings/ai', words: 'AI spending' }]),
+        { words: 'What was sent' },
+      ]}
+    />
   );
   const whole = !!(view.system && view.messages);
   const laterNote = (

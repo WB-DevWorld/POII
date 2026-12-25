@@ -9,6 +9,7 @@ import {
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AskWorkFields } from '@/components/ai/AskWorkFields';
+import { Crumbs } from '@/components/Crumbs';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { chatHref, isId } from '@/lib/ai-ask';
 import { formatUsd } from '@/lib/ai-spending';
@@ -69,9 +70,7 @@ export default async function ChatScopePage({ params }: { params: Params }) {
 
   return (
     <section className={s.page} data-testid="ask-scope-page" data-found="true">
-      <p className="crumbs">
-        <a href="/ask">Ask POII</a> / <a href={back}>{chat.data.title}</a>
-      </p>
+      <Crumbs trail={[{ href: '/ask', label: 'Ask POII' }, { href: back, label: chat.data.title }]} />
       <h1>{TITLE}</h1>
       <p className="lede">
         What the model may ask POII to read in this chat, and the most one question may cost. Files attached in this chat are always included.
