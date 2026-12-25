@@ -66,7 +66,8 @@ test('install screenshots from the sample conversation on a clean install', asyn
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   await page.goto(`${clean.webUrl}/`);
-  await page.getByRole('button', { name: 'Try a sample conversation' }).click();
+  // The backup sample, from its own button: the pictures show it.
+  await page.getByRole('button', { name: 'Another sample: choosing a backup time' }).click();
   await expect(page).toHaveURL(/\/read\?notice=sample/);
   const reading = new URL(page.url());
   reading.search = '';
