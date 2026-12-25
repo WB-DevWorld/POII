@@ -2,7 +2,7 @@
 import type {
   ApprovalView, EvidenceView, Locator, RecordDetail, RecordSummary, ReviewState,
 } from '@poii/contracts';
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { chatsTouchedBy, keepChatFlags } from '../../ai/disclosure-chat.js';
 import { forgetResultsOfNeverSendRecords } from '../../ai/result-cache.js';
 import { AppError, notFound } from '../../common/errors.js';
@@ -136,20 +136,36 @@ export async function loadApprovals(exec: Exec, recordIds: string[]): Promise<Ma
 
 type Link = { id: string; title: string; reviewState: ReviewState };
 
-/** Confirmed successors, nearest first. */
-async function confirmedSuccessorChain(exec: Exec, id: string): Promise<Link[]> {
-  const chain: Link[] = [];
-  const seen = new Set([id]);
-  let current = id;
-  for (;;) {
-    const next = (await exec.select({ id: record.id, title: record.title, reviewState: record.reviewState }).from(record)
-      .where(and(eq(record.supersedesRecordId, current), eq(record.reviewState, 'confirmed')))
-      .orderBy(desc(record.recordedAt), desc(record.id)).limit(1))[0];
-    if (!next || seen.has(next.id)) return chain;
-    chain.push(next);
-    seen.add(next.id);
-    current = next.id;
-  }
+/** Most confirmed successors a record's detail names: the nearest ones and the last. */
+export const SUCCESSORS_SHOWN = 100;
+/** Where the walk below stops all the same. */
+const SUCCESSORS_WALKED = 1000;
+
+/**
+ * Confirmed successors, nearest first, in one statement. Each step takes the newest confirmed record that supersedes
+ * the one before it, and the walk ends at one it already passed.
+ */
+export async function confirmedSuccessorChain(exec: Exec, workspaceId: string, id: string): Promise<Link[]> {
+  const next = (of: SQL) => sql`(SELECT id, title, review_state FROM record
+    WHERE supersedes_record_id = ${of} AND workspace_id = ${workspaceId} AND review_state = 'confirmed'
+    ORDER BY recorded_at DESC, id DESC LIMIT 1)`;
+  const { rows } = await exec.execute<{ id: string; title: string; review_state: ReviewState }>(sql`
+    WITH RECURSIVE chain AS (
+      SELECT 1 AS depth, n.id, n.title, n.review_state, ARRAY[${id}::uuid, n.id] AS seen
+      FROM ${next(sql`${id}::uuid`)} n WHERE n.id <> ${id}::uuid
+      UNION ALL
+      SELECT c.depth + 1, n.id, n.title, n.review_state, c.seen || n.id
+      FROM chain c CROSS JOIN LATERAL ${next(sql`c.id`)} n
+      WHERE c.depth < ${SUCCESSORS_WALKED} AND n.id <> ALL(c.seen)
+    )
+    SELECT id, title, review_state FROM chain ORDER BY depth`);
+  return rows.map(r => ({ id: r.id, title: r.title, reviewState: r.review_state }));
+}
+
+/** A long chain keeps its nearest successors and the last one, the record that counts now, and says that it is cut. */
+function successorsShown(chain: Link[]): Pick<RecordDetail, 'supersededBy' | 'supersededByMore'> {
+  if (chain.length <= SUCCESSORS_SHOWN) return { supersededBy: chain };
+  return { supersededBy: [...chain.slice(0, SUCCESSORS_SHOWN - 1), chain.at(-1)!], supersededByMore: true };
 }
 
 export async function loadDetail(exec: Exec, workspaceId: string, id: string): Promise<RecordDetail> {
@@ -183,7 +199,7 @@ export async function loadDetail(exec: Exec, workspaceId: string, id: string): P
       note: v.v.note,
       snapshot: v.v.snapshot,
     })),
-    supersededBy: row.reviewState === 'confirmed' ? await confirmedSuccessorChain(exec, id) : [],
+    ...successorsShown(row.reviewState === 'confirmed' ? await confirmedSuccessorChain(exec, workspaceId, id) : []),
     supersedes: predecessor,
   };
 }

@@ -30,7 +30,7 @@ import { SuggestionsService } from '../labels/suggestions.service.js';
 import { OrganiseService } from '../organise/organise.service.js';
 import { RecordsService } from '../records/records.service.js';
 import { SearchService } from '../search/search.service.js';
-import { ViewsService } from '../views/views.service.js';
+import { ViewsService, type DecisionsPage } from '../views/views.service.js';
 import { LinksService } from './links.service.js';
 import { RecognitionService } from './recognition.service.js';
 import { SourcesService } from './sources.service.js';
@@ -129,7 +129,14 @@ export class ReaderController {
       place ? this.organise.browse(ctx, parse(BrowseQuery, { ...place, limit: q.nearby }), false).then(({ withheld: _w, ...view }) => view) : null,
       this.labels.assignments(ctx, parse(ListAssignmentsQuery, { sourceId: id, limit: ASSIGNMENTS_READ }), false),
       this.suggestions.list(ctx, parse(ListSuggestionsQuery, { sourceId: id, limit: SUGGESTIONS_READ }), false),
-      this.views.currentDecisions(ctx, false) as Promise<CurrentDecision[]>,
+      Promise.all([
+        this.views.currentDecisionsPage(ctx, false, { limit: q.pictureShown }) as Promise<DecisionsPage<CurrentDecision>>,
+        this.views.replacedBy(ctx, { sourceId: id }),
+        markedRecord ? this.views.currentDecisionsAmong(ctx, [markedRecord]) : null,
+        markedRecord ? this.views.replaceChoices(ctx, markedRecord, q.replace ?? '') : null,
+      ]).then(([page, replacedBy, own, replaceChoices]) => ({
+        total: page.total, shown: page.items, replacedBy, own: own?.among[0] ?? null, replaceChoices,
+      })),
       this.records.list(ctx, parse(ListRecordsQuery, { kind: 'question', limit: QUESTIONS_READ }), false) as Promise<RecordSummary[]>,
       this.views.changes(ctx, parse(ChangesQuery, { since: weekAgo, limit: CHANGES_READ }), false),
       markedRecord ? orProblem(this.records.get(ctx, markedRecord, false) as Promise<RecordDetail>) : null,
@@ -174,11 +181,11 @@ export class ReaderController {
       passageWords,
       actors,
       decisions: {
-        total: current.length,
-        shown: current.slice(0, q.pictureShown),
-        replacedBy: replacedByOf(current),
-        selected: selectedId ? current.find(d => d.record.id === selectedId) ?? null : null,
-        replaceChoices: selectedId ? replaceChoicesOf(current, selectedId, q.replace ?? '') : null,
+        total: current.total,
+        shown: current.shown,
+        replacedBy: current.replacedBy,
+        selected: selectedId ? current.own : null,
+        replaceChoices: selectedId ? current.replaceChoices : null,
       },
       openQuestions: { total: open.length, shown: open.slice(0, q.pictureShown) },
       changed: { records: perRecord.length, latest: perRecord.slice(0, q.pictureShown) },

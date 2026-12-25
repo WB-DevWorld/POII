@@ -16,7 +16,7 @@ import { IdentityService } from '../identity/identity.service.js';
 import { ImportLibraryService } from '../import-library/import-library.service.js';
 import { SuggestionsService } from '../labels/suggestions.service.js';
 import { LinksService } from '../sources/links.service.js';
-import { ViewsService } from '../views/views.service.js';
+import { ViewsService, type DecisionsPage } from '../views/views.service.js';
 import { OrganiseService } from './organise.service.js';
 
 @Controller('v1/projects')
@@ -44,7 +44,9 @@ export class ProjectPageController {
     // The project first: 404 before anything else is read.
     const project = await this.organise.getProject(ctx, id);
     const [decisions, questions, browsed, folders, waiting, batches, actors] = await Promise.all([
-      records ? this.views.currentDecisions(ctx, false, { projectId: id }) as Promise<CurrentDecision[]> : null,
+      records
+        ? this.views.currentDecisionsPage(ctx, false, { projectId: id, limit: section === 'overview' ? PROJECT_OVERVIEW_ROWS : undefined }) as Promise<DecisionsPage<CurrentDecision>>
+        : null,
       records ? this.views.openQuestions(ctx, false, { projectId: id }) as Promise<RecordSummary[]> : null,
       this.organise.browse(ctx, parse(BrowseQuery, {
         projectId: id, scope: 'all', limit: section === 'records' ? 1 : q.sourcesLimit, offset: section === 'files' ? q.offset : 0,
@@ -60,7 +62,9 @@ export class ProjectPageController {
     const shown = <T>(rows: T[] | null) => (rows && section === 'overview' ? rows.slice(0, PROJECT_OVERVIEW_ROWS) : rows);
     return {
       project,
-      decisions: shown(decisions),
+      decisions: decisions?.items ?? null,
+      decisionsTotal: decisions?.total ?? null,
+      decisionsNextCursor: decisions?.nextCursor ?? null,
       questions: shown(questions),
       browse,
       folders,

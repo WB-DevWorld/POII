@@ -636,6 +636,8 @@ export const RecordDetail = RecordSummary.extend({
   versions: z.array(RecordVersionView),
   /** The chain of confirmed successors, nearest first. Empty when the record is current or unconfirmed. */
   supersededBy: z.array(z.object({ id: Id, title: z.string(), reviewState: ReviewState })),
+  /** True when the chain is longer than `supersededBy`: it then holds the nearest ones and, last, the end of the chain. */
+  supersededByMore: z.boolean().optional(),
   supersedes: z.object({ id: Id, title: z.string(), reviewState: ReviewState }).nullable(),
 });
 export type RecordDetail = z.infer<typeof RecordDetail>;
@@ -688,6 +690,8 @@ export const CurrentDecision = z.object({
   approval: ApprovalView,
   /** Records this decision replaced, oldest last. */
   replaced: z.array(z.object({ id: Id, title: z.string(), approvedAt: IsoTime.nullable() })),
+  /** True when it replaced more records than `replaced` names (the nearest 20); each named record's own page goes on. */
+  replacedMore: z.boolean().optional(),
   primaryEvidence: EvidenceView.nullable(),
   staleness: z.object({
     lastObservedAt: IsoTime.nullable(),
@@ -708,7 +712,7 @@ export type CurrentDecision = z.infer<typeof CurrentDecision>;
  * (`primaryEvidence`, with the source's title, the lines and the anchor state; `available: false` when the source was
  * deleted) and whether it was seen in practice lately (`staleness`).
  */
-export const RecordCurrentFacts = CurrentDecision.pick({ approval: true, replaced: true, primaryEvidence: true, staleness: true });
+export const RecordCurrentFacts = CurrentDecision.pick({ approval: true, replaced: true, replacedMore: true, primaryEvidence: true, staleness: true });
 export type RecordCurrentFacts = z.infer<typeof RecordCurrentFacts>;
 /**
  * A row of `GET /v1/records`. `current` is there only when the list was asked for with `current=true`.
@@ -734,6 +738,25 @@ export type RecordListItem = z.infer<typeof RecordListItem>;
  */
 export const PictureQuery = z.object({ asOf: IsoTime.optional(), projectId: Id.optional() });
 export type PictureQuery = z.infer<typeof PictureQuery>;
+
+/** How many decisions a page of `GET /v1/decisions/current` holds when `limit` is left out, and at most. */
+export const DECISIONS_PAGE_DEFAULT = 50;
+export const DECISIONS_PAGE_MAX = 100;
+/**
+ * `GET /v1/decisions/current`: `PictureQuery`, a page at a time, newest first. The answer stays the list itself; its
+ * headers say how many there are in all (`X-POII-Total`) and, while more follow, the `cursor` of the next page
+ * (`X-POII-Next-Cursor`). A page may hold fewer than `limit` when its decisions are long: only the missing cursor says
+ * that a page is the last. A cursor goes with the same `asOf` and `projectId`; any other text is `400 validation_failed`.
+ */
+export const CurrentDecisionsQuery = PictureQuery.extend({
+  limit: z.coerce.number().int().min(1).max(DECISIONS_PAGE_MAX).default(DECISIONS_PAGE_DEFAULT),
+  cursor: z.string().min(1).max(200).optional(),
+});
+export type CurrentDecisionsQuery = z.infer<typeof CurrentDecisionsQuery>;
+/** Response header on a list given a page at a time: how many items there are in all. */
+export const TOTAL_HEADER = 'x-poii-total';
+/** Response header on such a list while more items follow: the `cursor` of the next page. */
+export const NEXT_CURSOR_HEADER = 'x-poii-next-cursor';
 
 // ----- reading view (ADR-0015 §3) ------------------------------------------------------------
 // A revision laid out for reading, with every quoted passage marked where it sits. The text is never changed:
@@ -5581,8 +5604,8 @@ export type PartProblem = z.infer<typeof PartProblem>;
  * its own read answers it: `filing` (`GET /v1/sources/:id/filing`), `nearby` (`GET /v1/browse` of the place the source
  * is read in, its home project's folder or project; null when filed nowhere), `assignments` (`GET /v1/assignments?
  * sourceId=`), `suggestions` (`GET /v1/suggestions?sourceId=`, at most 100) with `actors`, the names they and the
- * versions in Details give. Of the current decisions only what the Reader shows: how many and the first few, what each
- * replaced (`replacedBy`), the open mark's record's own (`selected`) and the decisions it may replace (`replaceChoices`).
+ * versions in Details give. Of the current decisions only what the Reader shows: how many and the first few, which
+ * records quoting this source one of them replaced (`replacedBy`), the open mark's record's own (`selected`) and the decisions it may replace (`replaceChoices`).
  * Of the open questions and the week's changes, how many and the first few. Optional parts are null unless asked for.
  * A person's page: an AI context gets `409 ai_not_allowed`.
  */
@@ -5684,7 +5707,9 @@ export type ProjectPageQuery = z.infer<typeof ProjectPageQuery>;
 /**
  * `GET /v1/projects/:id/page`: what a project's page shows in its section, read at once. `project` as in
  * `GET /v1/projects?archived=true` (404 when it is not there). Overview: the first PROJECT_OVERVIEW_ROWS current
- * decisions and open questions of the project and how many suggestions wait there; Records: all of them. Every section:
+ * decisions and open questions of the project and how many suggestions wait there; Records: the first page of the
+ * decisions and the open questions. `decisionsTotal`: how many decisions there are; `decisionsNextCursor`: while more
+ * follow, the `cursor` that goes on with `GET /v1/decisions/current?projectId=`. Every section:
  * the project's sources (`GET /v1/browse?projectId=&scope=all`). Files and folders: its folders. Connections: the import
  * batches (null for someone who may not bring things in), the connected assistants (actors that came through the
  * connector) and the links of the first `linksRead` sources (`GET /v1/links?sourceIds=`).
@@ -5692,6 +5717,8 @@ export type ProjectPageQuery = z.infer<typeof ProjectPageQuery>;
 export const ProjectPageResponse = z.object({
   project: ProjectView,
   decisions: z.array(CurrentDecision).nullable(),
+  decisionsTotal: z.number().int().nonnegative().nullable(),
+  decisionsNextCursor: z.string().nullable(),
   questions: z.array(RecordSummary).nullable(),
   browse: BrowseResponse,
   folders: z.array(FolderView).nullable(),
@@ -5706,6 +5733,8 @@ export type ProjectPageResponse = z.infer<typeof ProjectPageResponse>;
 
 // ----- A record's page in one call (owner's page budget, 21 Dec 2026) -------------------------------------------------
 
+/** Most records around it a record's page names (`GET /v1/sources/:id/records` gives them all). */
+export const RECORD_PAGE_AROUND = 50;
 /** `GET /v1/records/:id/page` query: words to find among the decisions it may replace (`?replace=` on the page). */
 export const RecordPageQuery = z.strictObject({ replace: z.string().trim().max(200).optional() });
 export type RecordPageQuery = z.infer<typeof RecordPageQuery>;
@@ -5721,6 +5750,8 @@ export const RecordPageResponse = z.object({
   record: RecordDetail,
   actors: z.array(ActorView),
   around: z.array(RecordSummary).nullable(),
+  /** How many records quote that source; `around` holds the newest RECORD_PAGE_AROUND of them. */
+  aroundTotal: z.number().int().nonnegative().nullable(),
   knownBy: z.union([RecordKnownBy, PartProblem]).nullable(),
   decisions: z.object({
     selected: CurrentDecision.nullable(),
@@ -5753,8 +5784,8 @@ const Counted = <T extends z.ZodTypeAny>(item: T) => z.object({ total: z.number(
  * name); `areaId`: the one shown, or null for all. The first of the decisions in force and the open questions (with how
  * many there are), the first records waiting for review (with the exact count), the changes since `sinceAt`, and
  * `involved`: the decisions in force now that the page names as replacements, those that replaced a decision shown as it
- * was on a day and those a shown confirmation made current, in the order of `GET /v1/decisions/current`; for today and
- * every area, without those already among `decisions` (the same entries).
+ * was on a day and those a shown confirmation made current in place of others, in the order of
+ * `GET /v1/decisions/current`; for today and every area, without those already among `decisions` (the same entries).
  */
 export const PicturePageResponse = z.object({
   projects: z.array(z.object({ id: Id, name: z.string() })),

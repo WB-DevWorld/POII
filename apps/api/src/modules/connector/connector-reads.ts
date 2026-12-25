@@ -4,7 +4,7 @@
 // marked never-send is withheld exactly as for `X-POII-AI-Context: 1` (ai/disclosure.ts). Errors come back with the
 // API's own codes, as an HTTP client would see them.
 import type { ApiGet, ApiResult } from '@poii/mcp-tools';
-import { SearchQuery, SourceSpanQuery } from '@poii/contracts';
+import { CurrentDecisionsQuery, SearchQuery, SourceSpanQuery } from '@poii/contracts';
 import { requireCapability } from '../../authorization/authorization.js';
 import { toErrorBody } from '../../common/exception.filter.js';
 import { parseId } from '../../common/params.js';
@@ -26,7 +26,7 @@ export interface ReadServices {
 
 const UUID = '([0-9a-fA-F-]{36})';
 type Query = Record<string, string | number | undefined>;
-type Answer = { body: unknown; withheld?: number };
+type Answer = { body: unknown; withheld?: number; total?: number; nextCursor?: string | null };
 type Route = { pattern: RegExp; answer: (ctx: RequestContext, params: string[], query: Query) => Promise<Answer> };
 
 /** Every value as the string a query string would carry, as the HTTP controllers receive it. */
@@ -36,8 +36,15 @@ const asQuery = (query: Query) =>
 function routes(s: ReadServices): Route[] {
   const ai = true;
   return [
-    // The whole current picture, now (the tool takes no asOf or projectId).
-    { pattern: /^\/v1\/decisions\/current$/, answer: async ctx => ({ body: await s.views.currentDecisions(ctx, ai, { asOf: undefined, projectId: undefined }) }) },
+    // The current picture, now, a page at a time (the tool takes no asOf or projectId).
+    {
+      pattern: /^\/v1\/decisions\/current$/,
+      answer: async (ctx, _p, query) => {
+        const { limit, cursor } = parse(CurrentDecisionsQuery, asQuery(query));
+        const { items, total, nextCursor } = await s.views.currentDecisionsPage(ctx, ai, { limit, cursor });
+        return { body: items, total, nextCursor };
+      },
+    },
     { pattern: /^\/v1\/search$/, answer: async (ctx, _p, query) => ({ body: await s.search.search(ctx, parse(SearchQuery, asQuery(query)), ai) }) },
     { pattern: new RegExp(`^/v1/records/${UUID}$`), answer: async (ctx, [id]) => ({ body: await s.records.get(ctx, parseId(id!), ai) }) },
     {
@@ -65,9 +72,9 @@ export function connectorReads(services: ReadServices, ctx: RequestContext): Api
       if (!match) continue;
       try {
         requireCapability(ctx.actor, 'read');
-        const { body, withheld } = await route.answer(ctx, match.slice(1), query);
+        const { body, withheld, total, nextCursor } = await route.answer(ctx, match.slice(1), query);
         // A JSON round trip, so the tool sees exactly what the HTTP API would send (dates as ISO strings).
-        return { ok: true, status: 200, body: JSON.parse(JSON.stringify(body ?? null)), withheld: withheld ?? null };
+        return { ok: true, status: 200, body: JSON.parse(JSON.stringify(body ?? null)), withheld: withheld ?? null, ...(total !== undefined ? { total, nextCursor: nextCursor ?? null } : {}) };
       } catch (error) {
         const { status, body } = toErrorBody(error, ctx.requestId);
         // Only the error's name: a database error's message can carry query parameters, which may be source text.

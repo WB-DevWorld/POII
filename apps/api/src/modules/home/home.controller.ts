@@ -3,7 +3,7 @@
 // between them on a full workspace). `GET /v1/home` answers what Home shows, read at once on the server.
 import { Controller, Get, Headers, Inject, Query } from '@nestjs/common';
 import {
-  AI_CONTEXT_HEADER, BrowseQuery, ChangesQuery, HomeQuery, ListChatsQuery, ListRecordsQuery, ListSuggestionsQuery, RecentQuery, type CurrentDecision,
+  AI_CONTEXT_HEADER, BrowseQuery, ChangesQuery, HomeQuery, ListChatsQuery, ListRecordsQuery, ListSuggestionsQuery, RecentQuery,
   type HomeResponse, type RecordSummary,
 } from '@poii/contracts';
 import { aiContextRequested, aiNotAllowed } from '../../ai/disclosure.js';
@@ -51,10 +51,10 @@ export class HomeController {
     const since = previousVisitAt ?? new Date(Date.now() - WEEK_MS).toISOString();
     const person = roleOf(ctx.actor) !== null;
     const workSince = new Date(Date.now() - q.workDays * 24 * 60 * 60 * 1000).toISOString();
-    const [browsed, changes, decisions, chats, importBatches, aiStatus, waiting, opened, work] = await Promise.all([
+    const [browsed, changes, decisionsTotal, chats, importBatches, aiStatus, waiting, opened, work] = await Promise.all([
       this.organise.browse(ctx, parse(BrowseQuery, { limit: previousVisitAt ? q.sinceVisitSourcesLimit : q.sourcesLimit }), false),
       this.views.changes(ctx, parse(ChangesQuery, { since, limit: previousVisitAt ? q.sinceVisitChangesLimit : q.changesLimit }), false),
-      this.views.currentDecisions(ctx, false) as Promise<CurrentDecision[]>,
+      this.views.countCurrentDecisions(ctx),
       this.chats.list(ctx, parse(ListChatsQuery, { mine: '1', order: 'last_used', limit: q.chatsLimit }), false),
       me.capabilities.canPropose ? this.library.listBatches(ctx) : null,
       mayAsk ? this.ai.status(ctx) : null,
@@ -72,7 +72,9 @@ export class HomeController {
     const perRecord = changes.filter(c => (seen.has(c.record.id) ? false : (seen.add(c.record.id), true)));
     const latest = perRecord.slice(0, q.changedShown);
     const shown = latest.map(c => c.record.id);
-    const byId = new Map(decisions.map(d => [d.record.id, d]));
+    // Of the decisions in force only those Home shows: the changed and the opened ones, and the first stale ones.
+    const decisions = await this.views.currentDecisionsAmong(ctx, [...shown, ...openedRecordIds], q.staleLimit);
+    const byId = new Map(decisions.among.map(d => [d.record.id, d]));
     const listed = new Set(browse.items.map(i => i.source.id));
     const openedSources = (opened?.items ?? []).filter(i => i.kind !== 'record').map(i => i.id);
     const unknown = [...new Set([...chats.map(c => c.id), ...openedSources])].filter(id => !listed.has(id));
@@ -83,8 +85,8 @@ export class HomeController {
       browse,
       changed: { records: perRecord.length, decisions: perRecord.filter(c => c.record.kind === 'decision').length, latest },
       decisions: {
-        total: decisions.length,
-        stale: decisions.filter(d => d.staleness.label === 'stale').slice(0, q.staleLimit),
+        total: decisionsTotal,
+        stale: decisions.stale,
         forChanges: shown.flatMap(id => byId.get(id) ?? []),
       },
       chats,
@@ -95,7 +97,7 @@ export class HomeController {
       opened,
       work,
       openedRecords: {
-        decided: decisions.filter(d => openedRecordIds.has(d.record.id)),
+        decided: decisions.among.filter(d => openedRecordIds.has(d.record.id)),
         waiting: candidates.filter(r => openedRecordIds.has(r.id)),
       },
     };

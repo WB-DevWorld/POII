@@ -23,7 +23,7 @@ import { chat, folder, folderSource, personSetting, project, record, source, sou
 import type { Exec } from '../../db/types.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { toSourceViews } from '../sources/sources.repository.js';
-import { currentRecordRows } from '../views/views.service.js';
+import { confirmedAndNotReplaced } from '../views/views.service.js';
 import { extentKey, extentsOf } from './recent-extent.js';
 
 type ProjectRow = typeof project.$inferSelect;
@@ -495,13 +495,9 @@ export class OrganiseService {
         return eq(source.aiAllowed, false);
       case 'waiting':
         return sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id WHERE r.review_state = 'candidate' AND r.workspace_id = ${ctx.workspace.id})`;
-      case 'decided_now': {
-        const current = await currentRecordRows(this.db.orm, ctx.workspace.id, 'decision');
-        const ids = current.map(r => r.id);
-        return ids.length
-          ? sql`${source.id} IN (SELECT source_id FROM record_evidence WHERE source_id IS NOT NULL AND record_id IN (${sql.join(ids.map(i => sql`${i}`), sql`, `)}))`
-          : sql`false`;
-      }
+      case 'decided_now':
+        return sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN ${record} ON ${record.id} = e.record_id
+          WHERE e.source_id IS NOT NULL AND ${and(eq(record.workspaceId, ctx.workspace.id), eq(record.kind, 'decision'), ...confirmedAndNotReplaced())})`;
       case 'replaced':
         return sql`${source.id} IN (SELECT e.source_id FROM record_evidence e JOIN record r ON r.id = e.record_id
           WHERE r.workspace_id = ${ctx.workspace.id} AND r.review_state = 'confirmed'
