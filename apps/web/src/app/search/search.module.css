@@ -81,7 +81,8 @@
 
 /* Links inside the sentences of an empty card: a full-size target around the words. */
 .page :global(.card.empty) a {
-  padding-block: 0.8125rem;
+  display: inline-block;
+  padding: 0.75rem 0;
 }
 
 .page :global(.card.empty) h2 {
@@ -195,8 +196,7 @@
 .name {
   align-self: flex-start;
   display: inline-block;
-  padding-block: 0.6875rem;
-  margin-block: -0.6875rem;
+  padding: 0.6875rem 0 0.625rem;
   color: var(--fg);
   font-weight: 600;
   text-decoration: none;
@@ -204,11 +204,7 @@
 
 .row.jump {
   align-items: center;
-  padding: 0.75rem 0;
-}
-
-.row.jump .words {
-  gap: 0.125rem;
+  padding: 0.125rem 0 0.75rem;
 }
 
 /* Where else in the record the words were found. */
@@ -248,20 +244,11 @@
   font-size: var(--text-sm);
 }
 
-/* Links inside a line of small text: a 44 px target around the words, which leaves the line its height; the lines that
-   hold one stand far enough apart for it. */
+/* Links inside a line of small text: a 44 px target around the words. */
 .from a,
 .where a {
-  padding-block: 0.875rem;
-}
-
-.quoted + .where,
-.source + .where:has(a) {
-  margin-top: var(--space-3);
-}
-
-.where:has(a) + .tags {
-  margin-top: var(--space-2);
+  display: inline-block;
+  padding: 0.75rem 0;
 }
 
 .tags {

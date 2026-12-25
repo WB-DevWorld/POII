@@ -117,6 +117,8 @@ test.describe('the upload field, without JavaScript', () => {
     for (const kind of ['.doc', '.xls', '.ppt', '.png', 'image/*']) expect(accept, kind).not.toContain(kind);
     await expect(page.getByTestId('page-purpose')).toContainText('PDF, Word, Excel, PowerPoint');
     await expect(page.getByTestId('library-kinds')).toContainText('up to 200 MB; a larger one is listed as not read');
+    // The kinds in full are one line that opens, a native disclosure.
+    await page.getByText('Which files', { exact: true }).click();
     const notRead = page.getByTestId('library-not-read');
     await expect(notRead).toContainText('are listed as not read and are not imported');
     await expect(notRead.getByRole('link', { name: 'Add a source' })).toHaveAttribute('href', '/sources/new');
