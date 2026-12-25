@@ -426,11 +426,11 @@
 }
 
 /* Timeline: a day's heading over its rows, small and muted, so the rows lead. */
-.day + .day {
+.dayRows + .dayRows {
   border-top: 1px solid var(--line-soft);
 }
 
-.day h3 {
+.dayRows h3 {
   margin: 0;
   padding-top: var(--space-3);
   color: var(--muted);

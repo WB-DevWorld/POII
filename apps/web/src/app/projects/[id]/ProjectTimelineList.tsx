@@ -46,7 +46,7 @@ export function ProjectTimelineList({ projectId, timeline, offset, sourceRow }: 
       <div className={`card ${s.card}`}>
         {items.length ? (
           timelineDays(items).map(({ day, items: entries }) => (
-            <section key={day} className={s.day} aria-labelledby={`day-${day}`} data-testid="timeline-day" data-day={day}>
+            <section key={day} className={s.dayRows} aria-labelledby={`day-${day}`} data-testid="timeline-day" data-day={day}>
               <h3 id={`day-${day}`}>{weekdayDay(day)}</h3>
               <ul className={s.rows}>
                 {entries.map(entry => (entry.kind === 'source' ? sourceRow(entry.source) : <DecisionEntry key={entry.decision.id} decision={entry.decision} />))}
