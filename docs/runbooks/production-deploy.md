@@ -133,6 +133,17 @@ The workflow never pushes to `main`. The agent opens a normal PR that:
 - adds the observation to `LIVE-ENVIRONMENT-FACTS.md`: time, both digests, the SHA reported by `/health/ready` on the production host, the promotion class, the run link;
 - records the run in `CURRENT-WORK.md`.
 
+## Releases with a migration
+
+When the range being deployed adds a file under `apps/api/drizzle`, production is offline while the migration runs. In `compose.dokploy.yaml`, `api` waits for `migrate` to finish successfully and `web` waits for `api`, so the old `api` and `web` containers are removed before `migrate` starts. If `migrate` fails, neither the old nor the new version runs until the previous digests are set again and deployed ([rollback and restore §1](rollback-and-restore.md#1-roll-back-the-application-one-step)). This was seen on 2026-12-25 in a rehearsal with empty containers in the shape of this Compose file, not through Dokploy and not on staging; Dokploy's own behaviour is not yet observed.
+
+Before each such release:
+
+1. Choose a time clear of other teams' releases on the same server, of the nightly backup (03:15 UTC) and of 23:45–00:05 UTC.
+2. Note the values production runs now: `API_IMAGE`, `WEB_IMAGE` and `GIT_SHA` from Dokploy's Environment tab of the production service, checked against `/health/version` (the SHA) and the newest production manifest. Keep them until the release is green. The failed run's summary also prints them, but only if the run got as far as changing Dokploy.
+
+If `migrate` fails or production is not ready within 10 minutes: set `POII_PRODUCTION_ENABLED` to something other than `true`, wait for the Dokploy deployment to end (never cancel it), then put the noted values back and Deploy (rollback and restore §1). The migration runner applies each file in its own transaction (`apps/api/src/migrate.ts`), so the failing file leaves nothing behind; files before it in the same release stay applied, which expand/contract (ADR-0003) allows. Never restore the database for this.
+
 ## When it fails
 
 Nothing is rolled back automatically. The summary says which step failed and, if the Dokploy environment had already been changed, the previous `API_IMAGE`, `WEB_IMAGE` and `GIT_SHA`.
