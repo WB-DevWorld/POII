@@ -28,6 +28,8 @@ export const authUser = pgTable('auth_user', {
    * re-attached to the restored owner on next use; any other user stays without access.
    */
   actorId: uuid('actor_id').references(() => actor.id, { onDelete: 'set null' }),
+  /** Two-factor plugin (ADR-0009 Amendment 2): whether a password sign-in also asks for a code. Off unless the person turns it on. */
+  twoFactorEnabled: boolean('two_factor_enabled').notNull().default(false),
 });
 
 export const authSession = pgTable('auth_session', {
@@ -68,12 +70,28 @@ export const authVerification = pgTable('auth_verification', {
   updatedAt: at('updated_at').notNull().defaultNow().$onUpdate(() => new Date()),
 }, table => [index('auth_verification_identifier_idx').on(table.identifier)]);
 
+/**
+ * Two-factor plugin (ADR-0009 Amendment 2): one row per person who turned the second step on, or started to
+ * (`verified` false until one right code). `secret` and `backup_codes` are encrypted by Better Auth with
+ * POII_SESSION_SECRET, so rotating that secret makes them unreadable. The counter and the lock are per account.
+ */
+export const authTwoFactor = pgTable('auth_two_factor', {
+  id: text('id').primaryKey(),
+  secret: text('secret').notNull(),
+  backupCodes: text('backup_codes').notNull(),
+  userId: text('user_id').notNull().unique('auth_two_factor_user_unique').references(() => authUser.id, { onDelete: 'cascade' }),
+  verified: boolean('verified').notNull().default(false),
+  failedVerificationCount: integer('failed_verification_count').notNull().default(0),
+  lockedUntil: at('locked_until'),
+});
+
 /** The schema object handed to Better Auth's Drizzle adapter, keyed by model name. */
 export const betterAuthSchema = {
   auth_user: authUser,
   auth_session: authSession,
   auth_account: authAccount,
   auth_verification: authVerification,
+  auth_two_factor: authTwoFactor,
 };
 
 export type AuthUserRow = typeof authUser.$inferSelect;

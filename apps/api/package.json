@@ -15,6 +15,7 @@
     "backup:run": "tsx src/backup-cli.ts",
     "backup:age": "tsx src/backup-age-cli.ts",
     "password:reset": "tsx src/password-reset-cli.ts",
+    "second-step:off": "tsx src/ops/sign-in-second-step-off.ts",
     "passages:backfill": "tsx src/ops/passages-backfill.ts",
     "replacements:check": "tsx src/ops/replacements-check.ts",
     "synthetic:workspace": "tsx src/ops/synthetic-workspace.ts",

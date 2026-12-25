@@ -50,6 +50,7 @@ export const PAGE_ROUTES = [
   '/',
   '/account',
   '/account/password',
+  '/account/second-step',
   '/ai/check/[sourceId]',
   '/ai/organise',
   '/ai/sent/[previewId]',
@@ -111,6 +112,7 @@ export type PageRoute = (typeof PAGE_ROUTES)[number];
  */
 export const NOT_TIMED_PAGES = [
   '/signin',
+  '/signin/second-step',
   '/invitations/[secret]',
   '/reset-password/[token]',
   '/reset-password/done',

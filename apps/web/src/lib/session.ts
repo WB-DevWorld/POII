@@ -41,13 +41,15 @@ export function apiSessionValue(value: string | undefined): string | null {
 }
 
 /** Finds and parses the API session cookie (either name) among Set-Cookie lines. Empty values (a cleared cookie) give null. */
-export function parseSessionSetCookie(lines: readonly string[]): IssuedCookie | null {
+export const parseSessionSetCookie = (lines: readonly string[]): IssuedCookie | null => parseIssued(lines, API_SESSION_COOKIE, API_SESSION_COOKIE_SECURE);
+
+function parseIssued(lines: readonly string[], plain: string, secure: string): IssuedCookie | null {
   for (const line of lines) {
     const [pair, ...attributes] = line.split(';');
     if (!pair) continue;
     const eq = pair.indexOf('=');
     const name = eq === -1 ? '' : pair.slice(0, eq).trim();
-    if (name !== API_SESSION_COOKIE && name !== API_SESSION_COOKIE_SECURE) continue;
+    if (name !== plain && name !== secure) continue;
     const value = pair.slice(eq + 1).trim();
     if (!value || !isSessionValue(value)) return null;
     const cookie: IssuedCookie = { value };
@@ -138,4 +140,24 @@ export function safeNextPath(next: string | null | undefined): string {
   const path = `${url.pathname}${url.search}`;
   if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/signin')) return '/';
   return path;
+}
+
+// A second step at password sign-in (ADR-0009 Amendment 2) -------------------------------------------------
+
+/** The web app's own cookie between a right password and its code. It is no session: the API gives none until the code is right. */
+export const SECOND_STEP_COOKIE = 'poii_second_step';
+/** Sent back only to the sign-in pages. */
+export const SECOND_STEP_COOKIE_PATH = '/signin';
+export const SECOND_STEP_PATH = '/signin/second-step';
+/** Same values as AUTH_SECOND_STEP_COOKIE(_SECURE) in @poii/contracts (a test checks they match). */
+export const API_SECOND_STEP_COOKIE = 'poii.two_factor';
+export const API_SECOND_STEP_COOKIE_SECURE = '__Secure-poii.two_factor';
+
+export const parseSecondStepSetCookie = (lines: readonly string[]): IssuedCookie | null =>
+  parseIssued(lines, API_SECOND_STEP_COOKIE, API_SECOND_STEP_COOKIE_SECURE);
+
+/** The cookie header that carries the waiting sign-in to the API, under both of its names; null when the value is not one. */
+export function secondStepCookieHeader(value: string | undefined): string | null {
+  const held = apiSessionValue(value);
+  return held ? `${API_SECOND_STEP_COOKIE}=${held}; ${API_SECOND_STEP_COOKIE_SECURE}=${held}` : null;
 }

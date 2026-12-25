@@ -258,6 +258,7 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   auth_session: 'sign-in: sessions',
   auth_account: 'sign-in: password hashes and provider accounts',
   auth_verification: 'sign-in: verification values',
+  auth_two_factor: 'sign-in: second steps (encrypted keys and recovery codes, readable only with the session secret of this install)',
   identity_link: 'sign-in: AccessLobby identity links',
   accesslobby_session: 'sign-in: AccessLobby sessions',
   // ADR-0016 slice 1. Carrying members in the backup format is a later, gated change; a restore makes the restored
