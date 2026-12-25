@@ -5,7 +5,7 @@ import {
   assignmentMadeByTerms, changeKindTerms, evidenceRoleTerms, labelKindTerms, lifecycleStatusTerms, markStateTerms, recordKindTerms, reviewStateTerms,
   sourceKindTerms, statedRoleTerms, statementModeTerms,
 } from '../src/lib/labels';
-import { READ_WHERE_SAID, ROW_QUOTE_CHARS, changeWords, leadsWithCode, personNote, readWhereSaidHref, rowProject, rowQuote, shortQuote } from '../src/lib/rows';
+import { READ_WHERE_SAID, ROW_QUOTE_CHARS, changeWords, leadsWithCode, personNote, readWhereSaidHref, rowProject, rowQuote, shortQuote, showsStage } from '../src/lib/rows';
 
 // Rows that lead with the words (ADR-0023 §6): the helpers behind components/RecordRow.tsx and ChangeRow.tsx.
 
@@ -91,4 +91,9 @@ test('a change shows only a note a person wrote: never the ids and model codes o
   assert.equal(personNote('Agreed with the depot on the phone'), 'Agreed with the depot on the phone');
   // A person's note that only mentions AI is theirs, and is shown.
   assert.equal(personNote('AI extraction was right this time'), 'AI extraction was right this time');
+});
+
+test('a row shows a stage once it is known', () => {
+  assert.equal(showsStage({ lifecycleStatus: 'unknown' }), false);
+  for (const lifecycleStatus of ['proposed', 'decided', 'implemented', 'observed'] as const) assert.equal(showsStage({ lifecycleStatus }), true);
 });

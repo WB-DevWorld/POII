@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { RecordSummary } from '@poii/contracts';
 import { actorName, formatDay } from '@/lib/format';
 import { statedRoleTerms, statementModeTerms } from '@/lib/labels';
-import { READ_WHERE_SAID, type RowProject, type RowQuote } from '@/lib/rows';
+import { READ_WHERE_SAID, showsStage, type RowProject, type RowQuote } from '@/lib/rows';
 import { AiBadge, CodeTag, KindBadge, RetoldTag, ReviewBadge, StatusBadge } from './Badges';
 import s from './RecordRow.module.css';
 
@@ -19,7 +19,8 @@ import s from './RecordRow.module.css';
 
 /**
  * The tags a row can show after its words, in this order. A list shows its kind, review state and stage (the New
- * look's three); who said it is in the line "Said by …", and the role and the mode are on the record's page.
+ * look's three, the stage once it is known); who said it is in the line "Said by …", and the role and the mode are on
+ * the record's page.
  */
 export type RecordRowTag = 'kind' | 'review' | 'stage' | 'role' | 'mode';
 const LIST_TAGS: readonly RecordRowTag[] = ['kind', 'review', 'stage'];
@@ -101,7 +102,7 @@ export function RecordRow({ record, quote, project, when, tags = LIST_TAGS, more
       <p className={`row tags ${s.tags}`} data-testid="record-row-tags">
         {show('kind') ? <KindBadge kind={record.kind} /> : null}
         {show('review') ? <ReviewBadge state={record.reviewState} /> : null}
-        {show('stage') ? <StatusBadge status={record.lifecycleStatus} /> : null}
+        {show('stage') && showsStage(record) ? <StatusBadge status={record.lifecycleStatus} /> : null}
         {moreTags}
         {!record.aiAllowed ? <AiBadge allowed={false} /> : null}
         {show('role') ? (
