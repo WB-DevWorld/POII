@@ -28,6 +28,9 @@ const notices: Record<string, string> = {
   // A decision confirmed without naming an earlier one, while others count as decided: both now count. The page adds
   // a link to choose which one it replaces, when it does (noticeLinkText).
   'confirmed-others': 'Confirmed. Your name and the time were recorded with it. Does this replace an earlier decision?',
+  // "Choose which" (replaceEarlierAction): the decision it started from was replaced by another before the press.
+  'saved-replaced-meanwhile':
+    'Nothing was confirmed: the decision you started from was replaced by another one meanwhile. Its words were saved here as a suggestion, which waits for review.',
   // "Save and confirm": the record was saved, and confirming it did not go through.
   'saved-not-confirmed':
     'Saved, but POII could not finish confirming it. The record is kept: check its state here, and confirm it if it still awaits review.',
@@ -109,7 +112,7 @@ const notices: Record<string, string> = {
 export const warningNotices = new Set([
   'deduplicated', 'deduplicated-never-send', 'filed-never-send', 'confirmed-others', 'created-not-filed', 'file-name-disagrees', 'file-same',
   'suggestion-filed-never-send', 'suggestions-partly', 'suggestions-never-send',
-  'saved-not-confirmed', 'saved-confirm-not-allowed',
+  'saved-not-confirmed', 'saved-confirm-not-allowed', 'saved-replaced-meanwhile',
 ]);
 
 /** The words of the link a page puts after a notice that asks for one more step (PageNotice `link`). */

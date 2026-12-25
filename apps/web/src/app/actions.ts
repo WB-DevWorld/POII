@@ -702,6 +702,9 @@ export async function replaceEarlierAction(_state: ActionState, fd: FormData): P
       body: { antecedentRecordId: id, ...(note ? { note } : {}) },
     });
   } catch (error) {
+    // This decision was itself replaced meanwhile: its page no longer offers this form (and without JavaScript would lose
+    // the answer with it), so the person lands on the suggestion just written, told what happened.
+    if (replacement && toProblem(error).code === 'already_replaced') redirect(`/records/${replacement.id}?notice=saved-replaced-meanwhile`);
     // Refused after the replacement was written: the way to it, because a second press would write another.
     return replacement ? fail(confirmRefused(error, id, replacement.id)) : failure(error);
   }
