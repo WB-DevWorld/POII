@@ -108,3 +108,14 @@ Records confirmed, rejected or replaced after the backup are undone by a restore
 How backups are taken, what they contain and the local restore drill (`bash infra/scripts/restore-drill.sh`, run in CI on every pull request) are in [backup-and-restore-drill.md](backup-and-restore-drill.md). The local drill proves the format and the runner on the public fixtures; it does not replace this one.
 
 Before production activation: restore the latest staging backup (the file named by `latest.json` at the staging target, decrypted on the owner's computer with the private key given at that moment, as in `backup-and-restore-drill.md` §7, step 5) into an empty, isolated environment (fresh database, migrations applied, restored as in §2 step 7, with `POII_AI_ENABLED` and `POII_CONNECTOR_ENABLED` left off, because it is real data), check the restored counts against the pointer's counts, then run the Playwright smoke and the context-pack export against it. Record pass/fail, measured time and the backup object key in `CURRENT-WORK.md`. The drill is a prerequisite for the owner's activation phrase.
+
+## 4. Check that each record was replaced once
+
+POII refuses a confirmation that would replace a record a second time or close a loop of replacements. Data from before that rule, or from a backup made before it (a restore brings back exactly what the file held), can still hold such cases. This command lists them. It only reads, in a read-only transaction, and changes nothing:
+
+- Locally: `pnpm --filter @poii/api replacements:check`.
+- On the server, in the running `api` container: `node dist/ops/replacements-check.js`.
+
+It reads `DATABASE_URL` and prints one JSON line per case, with ids only: `replacements.check.more_than_once` (`workspaceId`, `recordId`, `replacedBy`: the confirmed records that each replaced it) and `replacements.check.loop` (`workspaceId`, `recordIds`: records that replaced each other in a circle). The last line, `replacements.check.finished`, gives both counts. `--workspace <id>` checks one workspace only.
+
+Exit code: `0` no case, `2` at least one case, `1` the check could not run (nothing is known then). A case is not repaired by the command: the owner opens `/records/<id>` for each id and decides. Of several replacements in force, a new decision that replaces one of them can be written; a confirmed record itself is never changed.
