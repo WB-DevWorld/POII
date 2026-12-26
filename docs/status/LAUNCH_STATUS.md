@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-26 11:34 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-26 11:49 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -23,7 +23,7 @@ The POII team does all the work in this repository; "next step" names who else m
 
 | Part | Status | Evidence | Depends on | Next step |
 | --- | --- | --- | --- | --- |
-| Web app, API, MCP server and database, as on `main` | Integrated, and live on staging. Automatic tests passed. Speed behind sign-in is not measured | CI and staging deploy of `5f56648`; `/health/version` | Nothing | Merge the waiting pull requests |
+| Web app, API, MCP server and database, as on `main` | Integrated, and live on staging. Automatic tests passed. Speed behind sign-in is not measured | CI and staging deploy of `89c15ac`; `/health/version` | Nothing | Merge the waiting pull requests |
 | Sign-in through AccessLobby | Integrated on staging; testing. The owner's sign-in, sign-out and a refused account worked; renewal is not tested | "What POII needs from other teams", below | AccessLobby; a production client comes after POII is live. Password sign-in works without it | The owner's checks (item 2 in the owner's list) |
 | The four release-one items | Implemented, not on staging | Draft pull request #442, checks run there | #426, #439 and #441 | The owner's approval |
 | The rest of the New look | Implemented on three branches, not on staging; the first is open as #448 | "In progress", below | #442 for the second and third | Full tests on GitHub, the owner's approval |
@@ -40,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `5f56648`. `main` is one merge ahead since 26 December 11:00 UTC (#444, `89c15ac`), whose tests run before it goes to staging; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 26 December 11:34 UTC |
+| Staging serves `89c15ac`, the newest `main`, since 26 December 11:48 UTC (#444); database migrations are current (0023) | `/health/version` and `/health/ready`, last read 26 December 11:49 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -57,7 +57,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 | Nightly staging backup ran 26 December 03:15 UTC and succeeded | `/health/version` |
 | AccessLobby is switched on, on staging | `/health/version` |
 | Merged 22 December: #338, #310, #309, #339, #390, #337, #357, #367, #368 | GitHub |
-| CI, image publish and staging deploy passed for `5f56648` | GitHub Actions, 25 December 00:14 UTC |
+| CI, image publish and staging deploy passed for `89c15ac` | GitHub Actions, 26 December 11:48 UTC |
 
 ## In progress
 
@@ -77,17 +77,17 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 26 December 11:34 UTC |
+| Pull request | State at 26 December 11:49 UTC |
 | --- | --- |
 | #433 a refused AccessLobby sign-in says why and offers a different account | Its tests passed; it waits only for the owner's approval on GitHub, because it changes sign-in |
 | #438 the approved additions for after the launch, in the plan and marked as not built | Documents only, but it changes the build plan, so it needs the owner's approval; not urgent. Its tests passed |
 | #443 POII's base images come from another public registry, with the same fixed digests | Avoids the download limit below. Changes how images are built, so it needs the owner's approval; its tests passed (25 December, 00:04 UTC) |
-| #444 a mark sent again after a lost answer makes no second record, also at the edge of a ten-minute window | Merged on 26 December at 11:00 UTC (`89c15ac`). Its tests on `main` are running; it is not on staging yet |
+| #444 a mark sent again after a lost answer makes no second record, also at the edge of a ten-minute window | Merged on 26 December at 11:00 UTC (`89c15ac`) and on staging since 11:48 UTC |
 | #445 weekly small library updates (NestJS 12.7.6 and the backup encryption library), opened by Dependabot on 25 December | Its full tests passed (seen 25 December, 15:49 UTC). It stays open until after the launch, on purpose |
 | Lessons learned, the 3-day review of 25 December (documents only) | Written; brought up to date with `main` (`e970f70`) and ready to open as a pull request (11:05 UTC) |
-| #449 three more tests for AccessLobby sign-in (tests only, `7f88c03`) | For cases the Tool Tracker team met. Open since 26 December 11:03 UTC; its checks are running, and it is merged when they pass |
+| #449 three more tests for AccessLobby sign-in (tests only, `7f88c03`) | For cases the Tool Tracker team met. Open since 26 December 11:03 UTC; its full tests passed (seen 26 December, 11:49 UTC), and it is merged next, together with #447 |
 | #447 a record is replaced by at most one confirmed record, and replacements never form a loop (`f8c4382`) | Open since 26 December 11:03 UTC; needs no approval by the automatic risk check. Its full tests passed (seen 26 December, 11:34 UTC); it is merged next |
-| #448 the first part of the finished New look (`c553c82`) | Open since 26 December 11:03 UTC. Its first test run stopped before any test started, because the download limit of the public image registry was reached again; they are running again now (seen 11:19 UTC). Then it needs the owner's approval |
+| #448 the first part of the finished New look (`c553c82`) | Open since 26 December 11:03 UTC. Its browser tests found two layout faults: 559 passed and 2 failed (11:39 UTC; the run before that was stopped by the image registry's download limit). Its thread is fixing both now, and the full tests then run again. After that it needs the owner's approval |
 | #439 quotes record text safely in Markdown packs | Planned to go in before the launch; its tests passed (25 December, 00:04 UTC), and it waits for the owner's approval |
 | #441 refuses a backup, and marks it failed, when the database is newer than the running version | It must be on staging before the release-one set is merged; its tests passed (25 December, 00:04 UTC), and it waits for the owner's approval |
 | #440 at most 100 MB of logs per container, POII comes back by itself after a Docker crash, and safer restore steps | Now also holds the restore steps that were on their own branch (`99b3046`, 26 December). Not ready to approve: its final version is still being made. It goes in on its own, after the others |
@@ -101,7 +101,7 @@ New features the owner asked for on 23 December, each switched off by default an
 | 1. Approval on GitHub and in the chat of six tested pull requests: #426, saving chats part 1 (head `6a54bef`); #433, the clearer sign-in refusal (`7c368ac`); #439, quoting record text in packs (`b9af4a9`); #441, the backup guard (`c7a41c7`); #443, the new source of the base images (`f17cd93`); #438, the plan for after the launch (`c0c17c7`, not urgent). They can go in together | They change protected parts, and the release policy asks for the owner's review | The rest of the release-one set is tested on top of them as a draft; its final version can only be made after #426, #439 and #441 are merged |
 | 2. The AccessLobby sign-in checks on staging: a new sign-in, a renewal 15 to 30 minutes later, a sign-out, and Disconnect | They need the owner's own account | Can start now: AccessLobby's install that signed everyone out on staging once is done (25 December 07:29 UTC). Everything else goes on; the result then goes to AccessLobby on their issue 343 |
 | 3. Approval of #440, the restart setting, the log limits and safer restore steps. **Not yet:** its final version is still being made | It changes how the servers run; the crash of 24 December on another server is the reason | It is planned to go in on its own, after the others |
-| 4. Next: approval of #448, the first part of the finished New look. **Not yet:** its tests have to pass first | It changes protected parts, and the release policy asks for the owner's review | Its tests run again; the second and third parts follow #442 |
+| 4. Next: approval of #448, the first part of the finished New look. **Not yet:** two layout faults that its tests found are being fixed first | It changes protected parts, and the release policy asks for the owner's review | The fix also goes into the second and third parts, which follow #442 |
 | 5. POII's launch date | It is a business decision. 28 December is an estimate | All work goes on as fast as it can |
 | 6. The production set-up and the activation approval (`docs/runbooks/production-deploy.md`) | It needs the owner's access, secrets and approval. The Dokploy maintenance it waited for finished on 24 December at 18:49 UTC | The written steps are ready; staging gets every merged change |
 
@@ -171,7 +171,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-26 08:49 UTC: No change here since 08:34. POII staging is healthy on 5f56648 and AccessLobby's staging sign-in answers. The seven pull requests still wait for the owner's review. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
 - 2026-12-26 09:04 UTC: Other teams' work reviewed (142nd): nothing asked of POII. The ERPNext team holds PIM 0.37.0 with Bridge 0.31.0 back from staging, because one of 3,401 tests failed; by its record the opening version is not touched. Its production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-26 09:19 UTC: No change here since 09:04. POII staging is healthy on 5f56648 and AccessLobby's staging sign-in answers. The seven pull requests still wait for the owner's review. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
 - 2026-12-26 09:34 UTC: Other teams' work reviewed (143rd): nothing asked of POII. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
@@ -183,3 +182,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-26 11:06 UTC: The laptop is back since about 10:59 UTC, and merging goes on. #444 is merged (89c15ac) and its tests are running; staging still serves 5f56648 and is healthy. #447, #448 (the first part of the finished New look) and #449 are open; #448's first test run stopped at the image registry's download limit, before any test. #440 now also holds the safer restore steps, and its final version is still being made. Other teams' work reviewed (146th): nothing asked of POII. The local copy of this file is written again right after this update.
 - 2026-12-26 11:19 UTC: The full tests of #444 on main, and of #440, #447, #448 and #449, are running; #448 was started again after the registry's download limit stopped it. By the ERPNext team's record, all 3,412 tests of PIM 0.37.0 with Bridge 0.31.1 passed, for staging only and after the opening version. POII staging still serves 5f56648 and is healthy.
 - 2026-12-26 11:34 UTC: The full tests of #447 passed, so it is merged next. The tests of #444 on main, and of #448 and #449, are still running. #440 is still not ready to approve, because its final version is still being made. Other teams' work reviewed (147th): nothing asked of POII. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. POII staging serves 5f56648 and is healthy.
+- 2026-12-26 11:49 UTC: #444 is live: staging serves 89c15ac since 11:48 UTC and is healthy. The tests of #447 and #449 passed, and both are merged next. The browser tests of #448, the first part of the finished New look, found two layout faults (559 passed, 2 failed); its thread is fixing them.
