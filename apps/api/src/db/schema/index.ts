@@ -269,6 +269,33 @@ export const approval = pgTable('approval', {
   note: text('note'),
 }, table => [index('approval_record_idx').on(table.recordId)]);
 
+// Checking a decision again (owner request 2026-12-23, competitor comparison: "stale-content alerts" and "decision
+// outcomes and review dates"; migration 0024_record_review). A review is a person with authority looking at a record
+// that counts now and saying how it held up: still holds, partly holds or did not hold, with a note, and when to look
+// again. A row with no outcome only sets the next check date. Rows are history and are never edited: the latest one
+// is the record's state. A review never changes the record, its approval or what counts now; replacing a decision
+// that did not hold stays a supersede (ADR-0005). Workspace data (ADR-0016 §1), carried in v2 backups.
+export const reviewOutcome = pgEnum('review_outcome', ['still_holds', 'partly_holds', 'did_not_hold']);
+
+export const recordReview = pgTable('record_review', {
+  id: uuid('id').primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),
+  recordId: uuid('record_id').notNull().references(() => record.id, { onDelete: 'cascade' }),
+  /** The person who checked it: the row's creator. */
+  reviewedByActorId: uuid('reviewed_by_actor_id').notNull().references(() => actor.id),
+  /** Their authority when they checked it, as on an approval. */
+  authority: authority('authority').notNull(),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Null: this row only sets when to check again. */
+  outcome: reviewOutcome('outcome'),
+  note: text('note'),
+  /** When to check again; null = no date (the record falls due once it has gone unchecked for the stale period). */
+  nextReviewAt: timestamp('next_review_at', { withTimezone: true }),
+}, table => [
+  index('record_review_record_idx').on(table.recordId, table.reviewedAt),
+  index('record_review_workspace_idx').on(table.workspaceId),
+]);
+
 export const auditEvent = pgTable('audit_event', {
   id: uuid('id').primaryKey(),
   workspaceId: uuid('workspace_id').notNull().references(() => workspace.id),
