@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-26 03:19 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-26 03:34 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -40,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 26 December 03:19 UTC |
+| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 26 December 03:34 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -77,7 +77,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 26 December 03:19 UTC |
+| Pull request | State at 26 December 03:34 UTC |
 | --- | --- |
 | #433 a refused AccessLobby sign-in says why and offers a different account | Its tests passed; it waits only for the owner's approval on GitHub, because it changes sign-in |
 | #438 the approved additions for after the launch, in the plan and marked as not built | Documents only, but it changes the build plan, so it needs the owner's approval; not urgent. Its tests passed |
@@ -138,7 +138,7 @@ If one of our deploys is in your way, write it in your status file or open an is
 
 Matlao asks every team to cancel GitHub test runs it does not need (24 December 02:35 UTC). AccessLobby asks every team for its view on the shared storage of the staging server, and asks POII which images and releases must stay ([their issue 367](https://github.com/WB-DevWorld/AccessLobby/issues/367), 24 December 14:33 UTC); POII has answered every point put to it (24 December, 14:37 to 15:03 UTC). All nine teams agreed, and the [final text](https://github.com/WB-DevWorld/AccessLobby/issues/367#issuecomment-8046621645) is there since 21:17 UTC. POII merges its part only after its own launch. POII's images are not built on that server. ERPNext's [issue 157](https://github.com/WB-DevWorld/CETECH-ERPNext/issues/157) on product details is not POII's; POII answered that it has no objection (18:05 UTC). AccessLobby asked every team on 26 December at 01:25 UTC whether its app matches people by username; POII doesn't, and [answered](https://github.com/WB-DevWorld/AccessLobby/issues/343) at 01:35. Nothing else found. If you need something, write it in your own status file, which is read about every 30 minutes, or open an issue here.
 
-## Read in the other repositories, 26 December, 03:04 UTC
+## Read in the other repositories, 26 December, 03:34 UTC
 
 | Repository | `main` | What matters here |
 | --- | --- | --- |
@@ -150,7 +150,7 @@ Matlao asks every team to cancel GitHub test runs it does not need (24 December 
 | DonLoft, Tool-Tracker | `b017a5f`, `8011e39` | POII is a later integration only. POII [answered DonLoft's issue 122](https://github.com/WB-DevWorld/DonLoft/issues/122#issuecomment-8043206100) about the files behind products (24 December, 18:54 UTC). The teams have agreed and their text is on DonLoft's `main` ([pull request 123](https://github.com/WB-DevWorld/DonLoft/pull/123)), not yet approved by the owner; nothing has to be built in POII. Tool-Tracker's [status file](https://github.com/WB-DevWorld/Tool-Tracker/blob/claude/project-thread-7tqevz/docs/handoff/LAUNCH-STATUS.md) (04:47 UTC) says not ready for production: it waits for a web address and backup storage |
 | cetech-woocommerce-delivery-engine | `d928687` | [Their status file](https://github.com/WB-DevWorld/cetech-woocommerce-delivery-engine/blob/status/launch-2026-12-26/LAUNCH-STATUS.md) says built, not yet tested on staging. No POII dependency |
 | cetech-open-places | `d5bec41` | No POII dependency |
-| Complicated-Storefront | `9728c5a` | The new CETECH shop. [Its requests to other teams](https://github.com/WB-DevWorld/Complicated-Storefront/blob/main/docs/plan/REQUESTS-TO-TEAMS.md) (read 24 December 02:04 UTC) ask nothing of POII. It asks others to have their most urgent items on staging by 24 December 18:00 UTC and on production by 25 December 12:00 UTC. POII takes part in the teams' discussion of the product and commerce design ([issue 141](https://github.com/WB-DevWorld/Complicated-Storefront/issues/141)); it is not part of POII's launch |
+| Complicated-Storefront | `216cf72` | The new CETECH shop. [Its requests to other teams](https://github.com/WB-DevWorld/Complicated-Storefront/blob/main/docs/plan/REQUESTS-TO-TEAMS.md) (read 24 December 02:04 UTC) ask nothing of POII. It asks others to have their most urgent items on staging by 24 December 18:00 UTC and on production by 25 December 12:00 UTC. POII takes part in the teams' discussion of the product and commerce design ([issue 141](https://github.com/WB-DevWorld/Complicated-Storefront/issues/141)); it is not part of POII's launch |
 
 MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so their state is unknown.
 
@@ -170,7 +170,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-26 00:34 UTC: Other teams' work reviewed (125th): nothing asked of POII. AccessLobby's first short install on staging may start from about 00:56 UTC. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. No change here: the laptop that opens and merges pull requests is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-26 00:49 UTC: No change here since 00:34: the laptop that opens and merges pull requests is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). The seven pull requests that need the owner's approval are tested and wait. AccessLobby's short install on staging is next. POII staging is healthy on 5f56648.
 - 2026-12-26 01:04 UTC: Other teams' work reviewed (126th): nothing asked of POII. AccessLobby merged its next release (808df07) and is about to install it on staging. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. No change here: the laptop that opens and merges pull requests is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-26 01:20 UTC: AccessLobby installed its release 808df07 on staging. Its sign-in was briefly away as announced (no answer at 01:19, answering again at 01:20 UTC, seen from outside); POII staging stayed healthy on 5f56648. No change here: the laptop that opens and merges pull requests is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
@@ -182,3 +181,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-26 02:49 UTC: No change here since 02:34. POII staging is healthy on 5f56648 and AccessLobby's staging sign-in answers; its install is expected between about 03:00 and 03:20 UTC. The seven pull requests still wait for the owner's review. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
 - 2026-12-26 03:04 UTC: Other teams' work reviewed (130th): nothing asked of POII. AccessLobby merged its next release (e395bd1) and is about to install it on staging, so its sign-in there may stop for about a minute. The shops' order-booking repair is merged for a version after the opening one. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-26 03:19 UTC: The nightly staging backup ran at 03:15 UTC and succeeded. AccessLobby installed its release e395bd1 on staging (done 03:10 by its record), and the CETECH shop's team then passed all 13 steps of a real sign-in. POII staging is healthy on 5f56648. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
+- 2026-12-26 03:34 UTC: Other teams' work reviewed (131st): nothing asked of POII. The CETECH shop is installing a release on the shared staging server, and AccessLobby plans a small install after it, between about 03:58 and 04:20 UTC, so its staging sign-in may stop for about half a minute. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
