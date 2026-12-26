@@ -26,7 +26,7 @@ From the first commit on 2026-10-09 to 2026-12-25. Unless marked otherwise, stat
 | 17 to 21 December | Staging's API was down for about four days | |
 | 21 to 23 December | Recovery, page budgets, launch audit, nine optional features built on branches | 21 |
 | 24 December | The launch changes merged in groups, the knowledge base, page budgets in CI | 29 |
-| 25 December | No merges. Seven changes waited for approval, and the computer that merges was offline | 0 |
+| 25 December | No merges. Seven changes waited for approval ([L-62](LESSONS_LEARNED.md#l-62)) | 0 |
 
 ## Task by task
 
@@ -164,7 +164,7 @@ Each entry uses the same headings: what it was, why, how, what changed, what was
 - **Where.** [accesslobby-oidc.identity.ts](../../apps/api/src/adapters/accesslobby-oidc.identity.ts), [ADR-0012](../adr/0012-accesslobby-oidc-adapter.md), [the registration runbook](../runbooks/accesslobby-client-registration.md).
 - **Hard part.** Every test ran against a mock. The first real environment found two faults no test could: the settings never reached the API ([#378](https://github.com/WB-DevWorld/POII/pull/378)), and once they did, a refused value stopped the whole API (T14).
 - **Result.** Switched on on staging on 2026-12-21. A person has connected, signed in and signed out both ways.
-- **Left.** A client secret was set on staging on 24 December. To check: renewal, and that disconnecting ends the session. A clearer message after a refusal is prepared ([#433](https://github.com/WB-DevWorld/POII/pull/433)). There is no production registration.
+- **Left.** To check: renewal, and that disconnecting ends the session. A clearer message after a refusal is prepared ([#433](https://github.com/WB-DevWorld/POII/pull/433)). There is no production registration.
 - **Improve.** [L-16](LESSONS_LEARNED.md#l-16), [L-37](LESSONS_LEARNED.md#l-37), [L-38](LESSONS_LEARNED.md#l-38).
 
 ### T14 · Four days without a staging API
@@ -208,5 +208,5 @@ Each entry uses the same headings: what it was, why, how, what changed, what was
 - **What and why.** The owner set 26 December as launch day and asked for an audit, a public status file and regular checks of the other teams.
 - **How.** A status file on its own branch, so that updating it does not redeploy staging, and one thread that merges for everyone.
 - **Hard part.** The first computer chosen for merging had no copy of the code and no bot identity. Merges stopped for about 50 minutes because another team was updating production through the same deploy server. CI failed on several branches when a public image registry refused downloads.
-- **Result.** Every launch change approved up to 24 December, 20:11 UTC, is merged and on staging. Seven more passed their tests and waited for approval on 25 December, while the only computer that can merge was offline. It came back on 26 December, and merging began again at 11:00 UTC. The last four memory items of release one are in [#426](https://github.com/WB-DevWorld/POII/pull/426) and [#442](https://github.com/WB-DevWorld/POII/pull/442). **Production is not set up.**
+- **Result.** Every launch change approved up to 24 December, 20:11 UTC, is merged and on staging. Seven more passed their tests and waited for approval on 25 December. Merging began again on 26 December. The last four memory items of release one are in [#426](https://github.com/WB-DevWorld/POII/pull/426) and [#442](https://github.com/WB-DevWorld/POII/pull/442). **Production is not set up.**
 - **Improve.** [L-23](LESSONS_LEARNED.md#l-23), [L-24](LESSONS_LEARNED.md#l-24), [L-53](LESSONS_LEARNED.md#l-53), [L-56](LESSONS_LEARNED.md#l-56), [L-61](LESSONS_LEARNED.md#l-61), [L-62](LESSONS_LEARNED.md#l-62).

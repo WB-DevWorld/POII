@@ -38,8 +38,8 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
   - [L-25](#l-25) Look inside the image you ship
   - [L-26](#l-26) A restore is only known when it has been timed at full size
   - [L-58](#l-58) A restore brings back what people deleted
-  - [L-59](#l-59) Rehearse the rollback with the newer data in place
-  - [L-65](#l-65) A release that stops halfway takes the old version with it
+  - [L-59](#l-59) Rehearse the way back with the newer data in place
+  - [L-65](#l-65) Rehearse the release that fails
 - **Data and API**
   - [L-27](#l-27) When two settings meet, the stricter one wins
   - [L-28](#l-28) Build the protection before the ability
@@ -78,7 +78,7 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
   - [L-56](#l-56) Deploy to production early, with nothing in it
   - [L-57](#l-57) Secrets leak at the edges
   - [L-61](#l-61) Work on one computer does not exist for anyone else
-  - [L-62](#l-62) Do not let one computer be the only way to merge
+  - [L-62](#l-62) One place that can do a step is one place where work stops
   - [L-64](#l-64) Silence is not agreement
 
 ## Rules, approvals and agents
@@ -138,6 +138,7 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 - **Do this:** Say in public that open points exist and who holds them. Keep the detail private until each is fixed, then publish it. Decide this before writing the first list.
 
 ## Release chain
+- **Again:** On 26 December the ERPNext team wrote a [rule for all teams](https://github.com/WB-DevWorld/POII/issues/446#issuecomment-8103135591), after a private answer had been posted in public. What another team tells you directly is private until it says otherwise. Public pages leave out where a system runs, how it is reached, its backups, plugins and versions, and its weak points.
 
 <a id="l-06"></a>
 
@@ -347,27 +348,27 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 ### L-58 · A restore brings back what people deleted
 
 - **From:** T8, T18 · [#436](https://github.com/WB-DevWorld/POII/pull/436)
-- **What happened:** Another team tried a restore on a copy. A source deleted after the backup was back, and one marked "Never send to AI" could be sent again. The runbook had no step for it.
-- **Why:** A backup is right about the past. Nobody had asked what people were promised since then.
-- **Do this:** After a restore, list the deletions and withdrawals made since the backup, and do them again before AI, connections or other people come back. Better, keep a small list of them outside the database.
+- **What happened:** The steps for a restore said how to get the data back. They did not say what to do about things that people had deleted or withdrawn since that copy was made.
+- **Why:** A copy is right about the past. Nobody had asked what people were promised since then.
+- **Do this:** After a restore, list the deletions and withdrawals made since the copy, and do them again before people and connected services come back.
 
 <a id="l-59"></a>
 
-### L-59 · Rehearse the rollback with the newer data in place
+### L-59 · Rehearse the way back with the newer data in place
 
 - **From:** T8, T18 · [#441](https://github.com/WB-DevWorld/POII/pull/441)
-- **What happened:** The previous version ran well on the newer database. Its backup said "succeeded" and left out every table and column it did not know. Some of those files could be restored in neither version.
-- **Why:** Migrations were planned so that the old version keeps working. "Working" had been tested for pages, not for backups.
-- **Do this:** Before a release that adds tables, go back one version on a copy, make a backup there and restore it. A backup must refuse what it does not recognise.
+- **What happened:** Going back one version had been tested for pages only. A rehearsal with newer data showed that a job of the older version left out what it did not know, and still reported success. It now refuses.
+- **Why:** "The old version keeps working" had been tested for what people see, not for the jobs behind it.
+- **Do this:** Before a release that adds tables, go back one version on a copy and run every job there. A job must refuse what it does not recognise.
 
 <a id="l-65"></a>
 
-### L-65 · A release that stops halfway takes the old version with it
+### L-65 · Rehearse the release that fails
 
-- **From:** T8 · [DonLoft 38](https://github.com/WB-DevWorld/DonLoft/blob/main/docs/knowledge/LESSONS_LEARNED.md) and the storefront, on [issue 446](https://github.com/WB-DevWorld/POII/issues/446), then tried here on 2026-12-25
-- **What happened:** DonLoft saw that Docker Compose takes the old API away before a one-time step of the release has run. We copied the shape of our own Compose file with empty containers and let the migration fail. The old API and web app were already gone, and the new ones never started. While a migration runs, POII is away too.
-- **Why:** Compose replaces every changed container first and waits for the one-time step only before it starts the new ones. The file reads as if the old version stayed until the migration was done.
-- **Do this:** Rehearse the failure of each step of a release, not only the release. Have the way back ready before you start: here, the previous image digests. Time long migrations on a full-size copy first.
+- **From:** T8 · [DonLoft 38](https://github.com/WB-DevWorld/DonLoft/blob/main/docs/knowledge/LESSONS_LEARNED.md), AccessLobby and Tool Tracker on [issue 446](https://github.com/WB-DevWorld/POII/issues/446)
+- **What happened:** Several teams tried a release whose one-time migration job fails. Docker Compose removes the old containers before that job runs. When the job failed, the app stayed off until the previous version was put back.
+- **Why:** The file reads as if the old version stayed until the job was done. Everybody had rehearsed the release that works.
+- **Do this:** Rehearse a release with a migration that fails on purpose. Have the previous version and the steps to put it back ready before you start, and check that the old version still starts after the failed migration.
 
 ## Data and API
 
@@ -678,12 +679,12 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 
 <a id="l-62"></a>
 
-### L-62 · Do not let one computer be the only way to merge
+### L-62 · One place that can do a step is one place where work stops
 
 - **From:** T18 · [#444](https://github.com/WB-DevWorld/POII/pull/444)
-- **What happened:** On 25 December the one computer that could open and merge pull requests was offline. [#444](https://github.com/WB-DevWorld/POII/pull/444) had passed every check by 00:10 UTC and waited until 11:00 UTC the next day.
-- **Why:** The bot's identity was set up once, where the work began, and never a second time.
-- **Do this:** Have a second place that can merge, with the same rules, and try it once before you need it.
+- **What happened:** On 25 December finished work could not be merged for a day, because one step depended on one place. [#444](https://github.com/WB-DevWorld/POII/pull/444) had passed every check and waited.
+- **Why:** The step was set up once, where the work began.
+- **Do this:** For each step that finished work must pass, ask what happens when the usual place is away. Prepare a second one with the same rules, and try it before you need it.
 
 <a id="l-64"></a>
 

@@ -24,7 +24,7 @@ The noticeboard for all teams is [issue 446](https://github.com/WB-DevWorld/POII
 | Lesson | Written down by |
 | --- | --- |
 | A restore brings back what people had deleted or withdrawn | DonLoft 26, AccessLobby 66, POII [L-58](LESSONS_LEARNED.md#l-58) |
-| Work stops when it depends on one computer | Matlao L-27, Tool Tracker L-035, POII [L-62](LESSONS_LEARNED.md#l-62) |
+| Work stops when it depends on one place | Matlao L-27, Tool Tracker L-035, POII [L-62](LESSONS_LEARNED.md#l-62) |
 | Work that is on one computer only does not exist for the others | ERPNext L-53, POII [L-61](LESSONS_LEARNED.md#l-61) |
 | A stand-in proves only what you already believe | ERPNext L-11, Tool Tracker L-020, DonLoft 13, Delivery Engine 41, the storefront, POII [L-37](LESSONS_LEARNED.md#l-37) |
 | A merge made by the workflow's own token starts nothing | ERPNext L-04, POII [L-06](LESSONS_LEARNED.md#l-06) |
@@ -39,11 +39,11 @@ The noticeboard for all teams is [issue 446](https://github.com/WB-DevWorld/POII
 | --- | --- | --- | --- |
 | DonLoft 28 | Journeys had passed in Chromium for days. WebKit, the engine of Safari, found two faults with offline copies and downloads | POII works offline too, and its browser tests run in Chromium only | [R-16](RECOMMENDATIONS.md) |
 | DonLoft 27 | Many people at once found a deadlock that size tests had not | POII is measured with much data, not with many people at once | [R-17](RECOMMENDATIONS.md) |
-| AccessLobby E and 21 | Losing one part was fine. After everything had been off, nothing became healthy, because two parts waited for each other | No runbook asks for it, and we found no record of a try | [R-18](RECOMMENDATIONS.md) |
+| AccessLobby E and 21 | Losing one part was fine. After everything had been off, nothing became healthy, because two parts waited for each other | A step for the first production set-up | [R-18](RECOMMENDATIONS.md) |
 | AccessLobby 69 | All checks were green while a wrong message stood on the screenshot | We compare pictures with the design ([L-41](LESSONS_LEARNED.md#l-41)). New: also open them when every check is green | A habit, no task |
-| DonLoft 38, the storefront | A failed step before a release can leave the old version stopped | True for POII too, in a rehearsal | [L-65](LESSONS_LEARNED.md#l-65), [KI-32](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-32), [R-19](RECOMMENDATIONS.md) |
+| DonLoft 38, the storefront, AccessLobby, Tool Tracker | A one-time migration job that fails leaves the app off: the old containers are already gone, until the previous version is put back. With Prisma, the old version may then refuse to start as well | Rehearsed, and part of how a release is prepared. POII does not use Prisma | [L-65](LESSONS_LEARNED.md#l-65), [R-19](RECOMMENDATIONS.md) |
 | Delivery Engine 74 | Ghana is on UTC, which hides faults with days | No POII test sets another time zone | [R-20](RECOMMENDATIONS.md) |
-| DonLoft 50 to 53 ([issue 446](https://github.com/WB-DevWorld/POII/issues/446#issuecomment-8101450100)) | A started sign-in was forgotten after 10 minutes, while AccessLobby's confirmation link works for 30. A slow new person came back to an error | POII kept a started sign-in for 10 minutes too | A started sign-in is kept 35 minutes. Built on [its own branch](https://github.com/WB-DevWorld/POII/tree/claude/accesslobby-slow-signup), not tried with a real new account |
+| DonLoft 50 to 53 ([issue 446](https://github.com/WB-DevWorld/POII/issues/446#issuecomment-8101450100)) | A started sign-in was forgotten before the link in AccessLobby's email ran out. A slow new person came back to an error | A started sign-in is to be kept longer than that link works | A change for the owner's review |
 | Matlao XL-009 to XL-024 | Sixteen lessons on pages that are easy to use | [Compared one by one](#matlaos-ease-of-use-lessons) | See there |
 
 ### Looked at, nothing to change
@@ -84,10 +84,12 @@ At each three-day review:
 2. If a lesson fits POII, check it here first. Then add a row under "What POII takes over", or correct what we do.
 3. If a POII lesson could save another team money, data or a day, say so on [issue 446](https://github.com/WB-DevWorld/POII/issues/446) or in that team's repository. Do that on the day it is learned, not at the review.
 4. Never write here that POII, or another team, has a weakness that is still open ([L-63](LESSONS_LEARNED.md#l-63)).
+5. What another team tells us directly is private until it says that it may be posted. Leave out where a system runs, how it is reached, its backups, plugins and versions ([the rule for all teams](https://github.com/WB-DevWorld/POII/issues/446#issuecomment-8103135591)).
 
 | Date | Read | Taken |
 | --- | --- | --- |
 | 2026-12-25 | The headings of every list above. In full: a part of each list of AccessLobby, DonLoft, ERPNext, Matlao, Tool Tracker and the Delivery Engine | R-16 to R-18 |
-| 2026-12-25, evening | The answers of all eight teams on issue 446, and DonLoft 36 to 49 | L-65, KI-32, R-19, R-20. Restore steps and AccessLobby sign-in are being compared separately |
+| 2026-12-25, evening | The answers of all eight teams on issue 446, and DonLoft 36 to 49 | L-65, KI-32, R-19, R-20. Two topics are being compared separately |
 | 2026-12-26 | The Delivery Engine's comment on issue 446 of that morning | Its lesson on `pipefail`, looked at above |
 | 2026-12-26, evening | DonLoft's comment on issue 446 about its lessons 50 to 53 | The time limit of a started sign-in. The other three are for the next review |
+| 2026-12-26, 21:05 UTC | The rule for all teams, and AccessLobby and Tool Tracker on a migration that fails, on issue 446 | The rule, in this page and in L-63. The migration lesson, in L-65 |

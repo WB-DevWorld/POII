@@ -87,4 +87,4 @@ The owner makes a link to one conversation, decision, picture or pack. The secre
 
 ## 8. Deleting
 
-Deleting a source removes its content and search passages at once and leaves a tombstone. Records that cited it remain and say that the evidence was deleted. Packs and backups made earlier are not changed, so a restore brings deleted things back until they are [deleted again](../runbooks/rollback-and-restore.md#do-deletions-and-never-send-marks-again) ([KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12)).
+Deleting a source removes its content and search passages at once and leaves a tombstone. Records that cited it remain and say that the evidence was deleted. Packs and backups made earlier are not changed ([KI-12](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-12)).

@@ -63,13 +63,13 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 
 - **What:** staging's `/health/version` (2026-12-21, at `29568b0`) reports AccessLobby refused: `POII_ACCESSLOBBY_ENCRYPTION_KEY is required with AccessLobby sign-in`. Since #383, a refused setting turns AccessLobby off and the API still starts, so the page is honest, but the AccessLobby button is not there.
 - **Evidence:** `https://poii-staging.cetechbpa.com/health/version`.
-- **Closed 2026-12-25:** the owner set the key on 2026-12-21, and the sign-in page then showed the button (`CURRENT-WORK.md`). `/health/version` on 2026-12-25, at `5f56648`, says `accesslobby: "on"`. What is still to be proven about this sign-in is KI-03 in the known issues.
+- **Closed 2026-12-25:** it is on, and the sign-in page shows the button (`CURRENT-WORK.md`). What is still to be proven about this sign-in is KI-03 in the known issues.
 
 ### EA-008 · Staging's scheduled backup has not run since 2026-12-17 · S2 · Closed
 
 - **What:** `/health/version` on 2026-12-21 gives the last backup as 2026-12-17 03:15 UTC, `succeeded`. The API did not start on staging from about 2026-12-17 16:36 UTC until #383, so the nightly runs of 18 to 21 December did not happen. Nothing on screen is wrong; this is a service gap.
 - **Evidence:** `/health/version`, `backup.lastRunAt`.
-- **Closed 2026-12-25:** `/health/version` gives `lastRunAt` 2026-12-25 03:15 UTC, `succeeded`.
+- **Closed 2026-12-25:** seen working again.
 
 ### EA-009 · Page speed in the lab is still report-only · S3 · Open
 

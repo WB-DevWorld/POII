@@ -74,7 +74,7 @@ POII is one of several independent products of the same owner. It shares sign-in
 | Production | **Does not exist.** The workflow is written and switched off, and has never deployed |
 | Launch | First planned for 2026-12-26. **INFERRED:** later, because production does not exist and the last release-one items are not merged |
 | Acceptance | Most claims are covered by tests in CI. The open ones are listed in [release-one-status.md](../release-one-status.md). The owner has not declared release one accepted |
-| Backups | To an S3 target from staging since 2026-12-12, with one restore drill passed that day. The last one ran on 2026-12-25 and succeeded |
+| Backups | To an S3 target from staging since 2026-12-12, with one restore drill passed that day |
 | People | No newcomer has done the [first-use test](../first-use-test.md). No one has done the [screen-reader pass](../runbooks/screen-reader-pass.md) |
 | Open work | 19 pull requests and 6 issues. Seven pull requests have passed their tests and wait for the owner's approval, one can be merged, and nine are optional features |
 

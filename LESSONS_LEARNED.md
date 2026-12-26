@@ -13,7 +13,7 @@ The record is continuous. A lesson is added with the change that taught it, on t
 | [L-37](docs/lessons/LESSONS_LEARNED.md#l-37) | A mock proves your half only |
 | [L-55](docs/lessons/LESSONS_LEARNED.md#l-55) | Building in parallel moves the queue to merging |
 | [L-56](docs/lessons/LESSONS_LEARNED.md#l-56) | Deploy to production early, with nothing in it |
-| [L-59](docs/lessons/LESSONS_LEARNED.md#l-59) | Rehearse the rollback with the newer data in place, backup included |
+| [L-59](docs/lessons/LESSONS_LEARNED.md#l-59) | Rehearse the way back with the newer data in place, with every job |
 
 ## What an entry holds
 
