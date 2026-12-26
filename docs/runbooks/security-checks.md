@@ -33,7 +33,7 @@ The image scan fails only on findings that have a fixed version. A HIGH or CRITI
 
 The log has one `FAIL` line per finding: severity, id, package, installed version, where it sits and the fixed version.
 
-- **A system package** (Alpine): move both Dockerfiles to a newer Node image, version and digest together (`docker buildx imagetools inspect public.ecr.aws/docker/library/node:<version>-alpine` prints the digest). Dependabot proposes new versions weekly.
+- **A system package** (Alpine): move both Dockerfiles to a newer Node image, version and digest together (`docker buildx imagetools inspect mirror.gcr.io/library/node:<version>-alpine` prints the digest; images come from mirror.gcr.io, Google's copy of Docker Hub, since 2026-12-23, when public.ecr.aws refused GitHub's runners with "Data limit exceeded"). Dependabot proposes new versions weekly.
 - **A Node package of the application** (under `/app`): raise it in the lockfile, `pnpm update -r <package>` (it also stays within the declared ranges), or a direct dependency in its `package.json`. The dependency audit usually fails on the same package.
 - **A Node package of the base image** (under `/usr/local`): the runtime images carry no npm, npx, corepack or Yarn, so this should not occur; if it does, find what put the package there.
 

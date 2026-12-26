@@ -39,10 +39,10 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const TRIVY_VERSION = '0.76.2';
-// The multi-platform index, the same digest on public.ecr.aws and Docker Hub (checked 2026-12-04). Trivy's own
+// The multi-platform index, the same digest on mirror.gcr.io, public.ecr.aws and Docker Hub (checked 2026-12-04 and 2026-12-23). Trivy's own
 // releases were tampered with on 2026-03-19 and 2026-03-22 (GHSA-69fq-xp46-6x23; v0.69.4 to v0.69.6); the
 // advisory names images referenced by digest as unaffected. Raise the version and the digest together.
-export const TRIVY_IMAGE = `public.ecr.aws/aquasecurity/trivy:${TRIVY_VERSION}@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb`;
+export const TRIVY_IMAGE = `mirror.gcr.io/aquasec/trivy:${TRIVY_VERSION}@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb`;
 export const EXCEPTIONS_FILE = fileURLToPath(new URL('./image-vuln-exceptions.json', import.meta.url));
 export const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
 /** The severities that are listed and decided on; the rest are counted. */
