@@ -1,8 +1,7 @@
 import type { AnchorResult, LifecycleStatus, ReviewState, StatedRole, StatementMode } from '@poii/contracts';
 import { actorName, describeTime, type ConflictSource, type TimeConflictValue } from '@/lib/format';
+import { anchorResultTerms, captureFidelityTerms } from '@/lib/labels';
 import {
-  anchorResultTerms,
-  captureFidelityTerms,
   codeTitle,
   labelOf,
   lifecycleStatusTerms,
@@ -12,7 +11,7 @@ import {
   statementModeTerms,
   timeStatusTerms,
   type Term,
-} from '@/lib/labels';
+} from '@/lib/record-labels';
 
 /**
  * A tag that shows the plain label and keeps the code in `data-code` and the tooltip (ADR-0014): people read

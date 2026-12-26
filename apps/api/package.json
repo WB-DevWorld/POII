@@ -15,6 +15,7 @@
     "backup:run": "tsx src/backup-cli.ts",
     "backup:age": "tsx src/backup-age-cli.ts",
     "passages:backfill": "tsx src/ops/passages-backfill.ts",
+    "replacements:check": "tsx src/ops/replacements-check.ts",
     "synthetic:workspace": "tsx src/ops/synthetic-workspace.ts",
     "search:speed": "tsx src/ops/search-speed.ts",
     "synthetic:archive": "tsx src/ops/synthetic-archive.ts",

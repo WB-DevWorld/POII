@@ -1,9 +1,9 @@
 import type { SharedApproval, SharedEvidence, SharedItem, SharedRecord } from '@poii/contracts';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { AnchorBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
 import { LayoutPreview } from '@/components/LayoutPreview';
-import { placeWords, sourceKindWords, sourceTextName } from '@/lib/file-parts';
 import rows from '@/components/SettingsRows.module.css';
+import { placeWords, sourceKindWords, sourceTextName } from '@/lib/file-parts';
 import { formatTime, lineRange } from '@/lib/format';
 import { authorityTerms, changeKindTerms, evidenceRoleTerms, sourceKindTerms, stalenessTerms } from '@/lib/labels';
 import s from './shared.module.css';
@@ -14,6 +14,8 @@ import s from './shared.module.css';
 // ("page 4", "sheet Prices, B2:D9"), as the API sent it (ADR-0025 §3, §7); a text source's passage shows as before.
 // ADR-0023 §6: a row leads with its words (the title, or the quoted passage), then the date; its kind and state come
 // after, as tags.
+// ADR-0023 §3: the title, then the line that says what this is (`intro`, the same for every kind), then cards, each
+// with its heading inside. Exact words of a source are under the yellow marker, and nothing else is.
 // A shared source is named as the Reader names it: a conversation, a file by its kind ("PDF"), or a document. A file
 // that is not text is read under the headings of its pages, sheets and slides, from its map (ADR-0025 §4, §7): the
 // text layer and its places, nothing of the original.
@@ -103,10 +105,10 @@ export function SharedConversationView({ item, intro }: { item: Conversation; in
               </p>
               {mark.record.body && mark.record.body !== mark.record.title ? <p className={s.body}>{mark.record.body}</p> : null}
               {mark.spans.map((span, j) => (
-                <div key={j}>
-                  {span.place ? <p className="hint" data-testid="shared-mark-place">{placeWords(span.place)}</p> : null}
+                <Fragment key={j}>
                   <Quote>{item.revision.contentText.slice(span.startChar, span.endChar)}</Quote>
-                </div>
+                  {span.place ? <p className="hint" data-testid="shared-mark-place">{placeWords(span.place)}</p> : null}
+                </Fragment>
               ))}
               <p>
                 <Attribution by={mark.record.statedByDisplayName} role={mark.record.statedRole} mode={mark.record.statementMode} />
