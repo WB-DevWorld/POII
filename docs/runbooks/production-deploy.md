@@ -133,6 +133,26 @@ The workflow never pushes to `main`. The agent opens a normal PR that:
 - adds the observation to `LIVE-ENVIRONMENT-FACTS.md`: time, both digests, the SHA reported by `/health/ready` on the production host, the promotion class, the run link;
 - records the run in `CURRENT-WORK.md`.
 
+## Releases with a migration
+
+When the range being deployed adds a file under `apps/api/drizzle`, production is offline while the migration runs. In `compose.dokploy.yaml`, `api` waits for `migrate` to finish successfully and `web` waits for `api`, so the old `api` and `web` containers are removed before `migrate` starts. If `migrate` fails, neither the old nor the new version runs until the previous digests are set again and deployed ([rollback and restore §1](rollback-and-restore.md#1-roll-back-the-application-one-step)). This was seen on 2026-12-25 in a rehearsal with empty containers in the shape of this Compose file, not through Dokploy and not on staging; Dokploy's own behaviour is not yet observed.
+
+Before each such release:
+
+1. Choose a time clear of other teams' releases on the same server, of the nightly backup (03:15 UTC) and of 23:45–00:05 UTC.
+   A migration waits without limit for a database lock: `apps/api/src/migrate.ts` sets no `lock_timeout`, and PostgreSQL's default is to wait for ever. While it waits, production stays offline. So no backup (the scheduled one or **Run now**), `pg_dump`, `psql` session or other open database connection may be running against production when the release starts; check Dokploy's Schedules and close any shell first. On 2026-12-25 all launch migrations together took under 2 seconds on 1.1 GB of invented data and about 22 seconds on 5 GB (PostgreSQL limited as in the Compose file; not on staging and not through Dokploy).
+2. Note the values production runs now: `API_IMAGE`, `WEB_IMAGE` and `GIT_SHA` from Dokploy's Environment tab of the production service, checked against `/health/version` (the SHA) and the newest production manifest. Keep them until the release is green. The failed run's summary also prints them, but only if the run got as far as changing Dokploy.
+
+If `migrate` runs much longer than expected, it may be waiting for a lock, and then its deployment never ends by itself. This shows which session it waits for, and changes nothing:
+
+```bash
+docker exec -i <db container> psql -U poii -d poii -c 'SELECT pid, application_name, state, xact_start FROM pg_stat_activity WHERE pid IN (SELECT unnest(pg_blocking_pids(pid)) FROM pg_stat_activity);'
+```
+
+`(0 rows)`: it is working, so let it run. An error is no answer: put it right and ask again. A row: end that session where it was started (stop the backup run, close the shell), and the migration goes on by itself. Never end the migration's own session.
+
+If `migrate` fails or production is not ready within 10 minutes: set `POII_PRODUCTION_ENABLED` to something other than `true`, wait for the Dokploy deployment to end (never cancel it), then put the noted values back and Deploy (rollback and restore §1). The migration runner applies each file in its own transaction (`apps/api/src/migrate.ts`), so the failing file leaves nothing behind; files before it in the same release stay applied, which expand/contract (ADR-0003) allows. Never restore the database for this.
+
 ## When it fails
 
 Nothing is rolled back automatically. The summary says which step failed and, if the Dokploy environment had already been changed, the previous `API_IMAGE`, `WEB_IMAGE` and `GIT_SHA`.

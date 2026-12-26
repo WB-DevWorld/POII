@@ -74,7 +74,7 @@ describe('check_compose.py', { skip }, () => {
   test('the real compose.dokploy.yaml passes', () => {
     const result = run();
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /normal user, memory and CPU limits on every service, unique internal names/);
+    assert.match(result.stdout, /normal user, memory, CPU and log limits on every service, a restart after a Docker crash, unique internal names/);
   });
 
   test('every service has limits by default, and each can be set per environment', () => {
@@ -100,6 +100,28 @@ describe('check_compose.py', { skip }, () => {
     fails(/web has no CPU limit/, c => { delete c.services.web.cpus; });
     fails(/storage-init has no memory limit/, c => { delete c.services['storage-init'].mem_limit; });
     fails(/db needs shm_size/, c => { delete c.services.db.shm_size; });
+  });
+
+  test('long-running services come back after a Docker crash, and jobs never restart', () => {
+    for (const name of ['db', 'api', 'web']) {
+      fails(new RegExp(`${name} must have restart: always`), c => { c.services[name].restart = 'unless-stopped'; });
+      fails(new RegExp(`${name} must have restart: always`), c => { delete c.services[name].restart; });
+    }
+    for (const name of ['migrate', 'storage-init']) {
+      fails(new RegExp(`${name} must have restart: no`), c => { c.services[name].restart = 'always'; });
+    }
+  });
+
+  test('a log limit is required on every service', () => {
+    for (const name of ['db', 'storage-init', 'migrate', 'api', 'web']) {
+      fails(new RegExp(`${name} has no log limit`), c => { delete c.services[name].logging.options; });
+      fails(new RegExp(`${name} must log with the json-file driver`), c => { delete c.services[name].logging; });
+    }
+    fails(/api has no log limit/, c => { delete c.services.api.logging.options['max-file']; });
+    fails(/api has no log limit/, c => { c.services.api.logging.options['max-size'] = '-1'; });
+    fails(/api has no log limit/, c => { c.services.api.logging.options['max-size'] = '20'; });
+    fails(/web may keep more than 100 MB of logs/, c => { c.services.web.logging.options['max-size'] = '500m'; });
+    fails(/db must log with the json-file driver/, c => { c.services.db.logging.driver = 'none'; });
   });
 
   test('app services must not run as root, from Compose or from the image', () => {
