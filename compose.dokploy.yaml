@@ -101,6 +101,14 @@ services:
       POII_CONNECTOR_ACCESS_TOKEN_MINUTES: ${POII_CONNECTOR_ACCESS_TOKEN_MINUTES:-}
       POII_CONNECTOR_REFRESH_TOKEN_DAYS: ${POII_CONNECTOR_REFRESH_TOKEN_DAYS:-}
       POII_CONNECTOR_RATE_LIMIT_PER_MINUTE: ${POII_CONNECTOR_RATE_LIMIT_PER_MINUTE:-}
+      # ADR-0026 saving chats from connected tools (docs/api.md, "Saving chats from connected tools"). Off unless an
+      # environment sets POII_CAPTURE_ENABLED=true. Claude Code also needs /v1/captures/messages as a Dokploy domain on api,
+      # added by the owner (docs/runbooks/staging-deploy.md, "Saving chats from connected tools"). An empty number keeps the
+      # API's default (200,000 characters per message, 5,000,000 per chat, 120 requests per connection per minute).
+      POII_CAPTURE_ENABLED: ${POII_CAPTURE_ENABLED:-false}
+      POII_CAPTURE_MAX_MESSAGE_CHARS: ${POII_CAPTURE_MAX_MESSAGE_CHARS:-}
+      POII_CAPTURE_MAX_CHAT_CHARS: ${POII_CAPTURE_MAX_CHAT_CHARS:-}
+      POII_CAPTURE_RATE_LIMIT_PER_MINUTE: ${POII_CAPTURE_RATE_LIMIT_PER_MINUTE:-}
       # AccessLobby sign-in (ADR-0012 and its Amendment 1, docs/runbooks/accesslobby-client-registration.md): off unless an
       # environment sets the issuer; then the client ID, API URL and encryption key are required too, or the API refuses to
       # start, and POII_IDENTITY_ADAPTER must be local-signin. The client secret is optional (no secret: no renewal). The
