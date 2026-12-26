@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-26 05:04 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-26 05:19 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -40,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 26 December 05:04 UTC |
+| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 26 December 05:19 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -77,7 +77,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 26 December 05:04 UTC |
+| Pull request | State at 26 December 05:19 UTC |
 | --- | --- |
 | #433 a refused AccessLobby sign-in says why and offers a different account | Its tests passed; it waits only for the owner's approval on GitHub, because it changes sign-in |
 | #438 the approved additions for after the launch, in the plan and marked as not built | Documents only, but it changes the build plan, so it needs the owner's approval; not urgent. Its tests passed |
@@ -170,7 +170,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-26 02:19 UTC: No change here since 02:04: the laptop that opens and merges pull requests is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). The seven pull requests that need the owner's approval are tested and wait. POII staging is healthy on 5f56648.
 - 2026-12-26 02:34 UTC: Other teams' work reviewed (129th): nothing new asked of POII. AccessLobby's next short install on staging is expected between about 03:00 and 03:20 UTC; it makes the email address the username, which POII doesn't use. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop that opens and merges pull requests is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-26 02:49 UTC: No change here since 02:34. POII staging is healthy on 5f56648 and AccessLobby's staging sign-in answers; its install is expected between about 03:00 and 03:20 UTC. The seven pull requests still wait for the owner's review. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
 - 2026-12-26 03:04 UTC: Other teams' work reviewed (130th): nothing asked of POII. AccessLobby merged its next release (e395bd1) and is about to install it on staging, so its sign-in there may stop for about a minute. The shops' order-booking repair is merged for a version after the opening one. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
@@ -182,3 +181,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-26 04:34 UTC: Other teams' work reviewed (133rd): nothing asked of POII. AccessLobby installed its release fa3d4d7 on staging (done 04:33 by its record); its sign-in page answers, seen from outside at 04:34, and one more small install follows between about 05:00 and 05:20 UTC. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-26 04:49 UTC: The CETECH shop's team passed all 13 steps of a real sign-in on AccessLobby's staging release fa3d4d7 at 04:42 UTC. AccessLobby is installing one more small release (67e1677, texts only), so its staging sign-in may stop for about half a minute. POII staging is healthy on 5f56648. The seven pull requests still wait for the owner's review. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
 - 2026-12-26 05:04 UTC: Other teams' work reviewed (134th): nothing asked of POII. AccessLobby finished its staging installs (67e1677, done 04:51 by its record) and plans nothing more there before 14:00 UTC; its sign-in page answers. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
+- 2026-12-26 05:19 UTC: No change here since 05:04. POII staging is healthy on 5f56648 and AccessLobby's staging sign-in answers. The seven pull requests still wait for the owner's review. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
