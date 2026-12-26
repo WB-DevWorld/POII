@@ -43,6 +43,7 @@ The noticeboard for all teams is [issue 446](https://github.com/WB-DevWorld/POII
 | AccessLobby 69 | All checks were green while a wrong message stood on the screenshot | We compare pictures with the design ([L-41](LESSONS_LEARNED.md#l-41)). New: also open them when every check is green | A habit, no task |
 | DonLoft 38, the storefront | A failed step before a release can leave the old version stopped | True for POII too, in a rehearsal | [L-65](LESSONS_LEARNED.md#l-65), [KI-32](KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-32), [R-19](RECOMMENDATIONS.md) |
 | Delivery Engine 74 | Ghana is on UTC, which hides faults with days | No POII test sets another time zone | [R-20](RECOMMENDATIONS.md) |
+| DonLoft 50 to 53 ([issue 446](https://github.com/WB-DevWorld/POII/issues/446#issuecomment-8101450100)) | A started sign-in was forgotten after 10 minutes, while AccessLobby's confirmation link works for 30. A slow new person came back to an error | POII kept a started sign-in for 10 minutes too | A started sign-in is kept 35 minutes. Built on [its own branch](https://github.com/WB-DevWorld/POII/tree/claude/accesslobby-slow-signup), not tried with a real new account |
 | Matlao XL-009 to XL-024 | Sixteen lessons on pages that are easy to use | [Compared one by one](#matlaos-ease-of-use-lessons) | See there |
 
 ### Looked at, nothing to change
@@ -89,3 +90,4 @@ At each three-day review:
 | 2026-12-25 | The headings of every list above. In full: a part of each list of AccessLobby, DonLoft, ERPNext, Matlao, Tool Tracker and the Delivery Engine | R-16 to R-18 |
 | 2026-12-25, evening | The answers of all eight teams on issue 446, and DonLoft 36 to 49 | L-65, KI-32, R-19, R-20. Restore steps and AccessLobby sign-in are being compared separately |
 | 2026-12-26 | The Delivery Engine's comment on issue 446 of that morning | Its lesson on `pipefail`, looked at above |
+| 2026-12-26, evening | DonLoft's comment on issue 446 about its lessons 50 to 53 | The time limit of a started sign-in. The other three are for the next review |
