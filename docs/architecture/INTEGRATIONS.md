@@ -11,7 +11,7 @@ What POII connects to. Each one is optional: POII works with all of them off. "T
 | AccessLobby | Sign-in, on top of the password | Both, OpenID Connect | `POII_ACCESSLOBBY_*` | Partly, on staging, since 2026-12-21 ([KI-03](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-03)) |
 | Claude and ChatGPT through the connector | Reading POII, proposing | In, MCP over HTTPS with OAuth | `POII_CONNECTOR_ENABLED` | **No** |
 | Claude Code through `apps/mcp` | Reading POII, proposing | In, MCP on the same computer | A token | Read tools yes. Propose tools no |
-| Claude Code hook | Saving a session as a source | In | Installed by the person ([guide](../claude-code-hook.md)) | **No** live session |
+| Claude Code hook | Saving each prompt and answer as it happens (version 2), or a session as a source (version 1) | In | Installed by the person ([guide](../claude-code-hook.md)) | **No** live session |
 | ChatGPT and Claude export files | Import | In, as a file | Always there | With made-up files that follow the format |
 | S3-compatible bucket | Encrypted backups | Out | `POII_BACKUP_TARGET=s3` | Yes, from staging, since 2026-12-12 |
 | Prometheus | Metrics | Read by the monitoring agent | `POII_METRICS_TOKEN` | Yes, staging, since 2026-12-02 |

@@ -26,11 +26,12 @@ export const dynamic = 'force-dynamic';
 /** The most of the visitor's user agent passed on: enough to tell a phone from a robot, which is all the API keeps. */
 const AGENT_MAX = 512;
 
+// A calm centred card, as the page for an address POII does not have (app/not-found.tsx).
 function Refused({ refusal, code }: { refusal: SharedRefusal; code: string }) {
   return (
-    <section>
+    <section className={`card empty ${s.short}`}>
       <h1>{refusal.title}</h1>
-      <p className="lede" data-testid="shared-refused" data-code={code}>{refusal.message}</p>
+      <p data-testid="shared-refused" data-code={code}>{refusal.message}</p>
     </section>
   );
 }
@@ -58,17 +59,18 @@ export default async function SharedPage({ params }: { params: Promise<{ secret:
     const refusal = sharedRefusal(problem.code);
     if (refusal) return <Refused refusal={refusal} code={problem.code} />;
     return (
-      <section>
+      <section className={s.shared}>
         <h1>Shared from POII</h1>
         <ProblemNotice problem={problem} title="This page could not be loaded. Try again in a moment." />
       </section>
     );
   }
 
-  return (
-    <section data-testid="shared-page" data-kind={item.kind}>
+  // Under the title of every shared page: what the guest is reading and until when, and whether something is left out.
+  const intro = (
+    <>
       <p className={s.banner} data-testid="shared-banner">
-        <strong>Shared with you from POII: {sharedKindWords(item.kind)}, read only.</strong>
+        <strong>Shared with you from POII: {sharedKindWords(item.kind)}, read only.</strong>{' '}
         <span>This link works until {formatTime(item.expiresAt)}. Anyone who has it can read this page, so pass it on only to people who should.</span>
       </p>
       {item.withheld > 0 ? (
@@ -77,10 +79,14 @@ export default async function SharedPage({ params }: { params: Promise<{ secret:
           owner keeps inside POII.
         </p>
       ) : null}
-      {item.kind === 'conversation' ? <SharedConversationView item={item} /> : null}
-      {item.kind === 'story' ? <SharedStoryView item={item} /> : null}
-      {item.kind === 'picture' ? <SharedPictureView item={item} /> : null}
-      {item.kind === 'context_pack' ? <SharedPackView item={item} /> : null}
+    </>
+  );
+  return (
+    <section className={`page-narrow ${s.shared}`} data-testid="shared-page" data-kind={item.kind}>
+      {item.kind === 'conversation' ? <SharedConversationView item={item} intro={intro} /> : null}
+      {item.kind === 'story' ? <SharedStoryView item={item} intro={intro} /> : null}
+      {item.kind === 'picture' ? <SharedPictureView item={item} intro={intro} /> : null}
+      {item.kind === 'context_pack' ? <SharedPackView item={item} intro={intro} /> : null}
     </section>
   );
 }

@@ -160,7 +160,8 @@ export class SourcesService {
     this.createdListeners.push(listener);
   }
 
-  private async afterCreated(ctx: RequestContext, row: SourceRow): Promise<SourceRow> {
+  /** Runs the listeners on a new source (ADR-0026: also a saved chat, whose source the capture service makes). */
+  async afterCreated(ctx: RequestContext, row: SourceRow): Promise<SourceRow> {
     if (!this.createdListeners.length) return row;
     for (const listener of this.createdListeners) {
       try {
@@ -457,7 +458,8 @@ export class SourcesService {
     }
   }
 
-  private async reanchorEvidence(tx: Exec, ctx: RequestContext, sourceId: string, revisionId: string, revisionNo: number, newText: string) {
+  /** Re-anchors every evidence locator on this source to a new revision (ADR-0005). ADR-0026: also a saved chat's next revision. */
+  async reanchorEvidence(tx: Exec, ctx: RequestContext, sourceId: string, revisionId: string, revisionNo: number, newText: string) {
     const counts = { exact: 0, moved: 0, lost: 0 };
     const evidence = await tx.select().from(recordEvidence).where(eq(recordEvidence.sourceId, sourceId));
     const texts = new Map<string, string>();

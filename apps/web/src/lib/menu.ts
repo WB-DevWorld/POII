@@ -6,6 +6,7 @@ import { cache } from 'react';
 import type { RecordCountResponse } from '@poii/contracts';
 import { apiJson } from './api';
 import { MENU_PROJECTS, MENU_RECENT, type MenuLink } from './navigation';
+import { menuLink } from './menu-line';
 import { projectHref } from './project-page';
 import { recentHref } from './recent';
 import { frameCall } from './frame';
@@ -56,8 +57,8 @@ export const menuData = cache(async (withSpending: boolean): Promise<MenuData> =
   const usage = withSpending ? data?.aiUsage ?? null : null;
   return {
     waiting: data ? data.waitingForReview : null,
-    projects: (data?.projects.items ?? []).slice(0, MENU_PROJECTS).map(p => ({ href: projectHref(p.id), label: p.name })),
-    recent: (data?.recent?.items ?? []).slice(0, MENU_RECENT).map(item => ({ href: recentHref(item), label: item.title })),
+    projects: (data?.projects.items ?? []).slice(0, MENU_PROJECTS).map(p => menuLink(projectHref(p.id), p.name)),
+    recent: (data?.recent?.items ?? []).slice(0, MENU_RECENT).map(item => menuLink(recentHref(item), item.title)),
     spentTodayUsd: usage ? usage.providers.reduce((sum, p) => sum + p.daily.spentUsd, 0) : null,
     capTodayUsd: usage ? usage.providers.reduce((sum, p) => sum + p.daily.capUsd, 0) : null,
   };

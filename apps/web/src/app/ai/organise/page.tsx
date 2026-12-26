@@ -23,8 +23,10 @@ import {
   type OrganiseRunEstimate, type OrganiseRunResult, type SourceDetail, type SourceView, type SuggestionsResponse,
 } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
+import { Crumbs } from '@/components/Crumbs';
 import { JobWatcher } from '@/components/JobWatcher';
 import { ProblemNotice } from '@/components/ProblemNotice';
+import r from '@/components/SettingsRows.module.css';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
 import { allowanceLine } from '@/lib/ai-allowance';
 import { consentModelsWords, consentsCovering, consentTimeWords, consentUseWords, expiryChoices, pickConsent, startingMode, type AskMode } from '@/lib/ai-consent';
@@ -74,9 +76,7 @@ export default async function OrganisePage({ searchParams }: { searchParams: Sea
   const back = `/sources/${encodeURIComponent(source.id)}`;
   const header = (
     <>
-      <p className="crumbs">
-        <a href="/files">Files and folders</a> / <a href={back}>{source.title}</a>
-      </p>
+      <Crumbs trail={[{ href: '/files', label: 'Files and folders' }, { href: back, label: source.title }]} />
       <h1>Organise with AI</h1>
       <p className="lede">
         An AI reads this source and suggests how to organise it: a project and a folder, topics, tags and mentions, each quoting
@@ -96,7 +96,7 @@ export default async function OrganisePage({ searchParams }: { searchParams: Sea
           <div className="hint">Labelling and filing by hand work as usual.</div>
         </div>
         <p>
-          <a href={back}>Back to the source</a>
+          <a className="link" href={back}>Back to the source</a>
         </p>
       </section>
     );
@@ -113,7 +113,7 @@ export default async function OrganisePage({ searchParams }: { searchParams: Sea
         <TechnicalDetails rows={[['The setting that switches AI on', 'POII_AI_ENABLED=true']]} testId="organise-off-technical" />
         {!me.ok ? <ProblemNotice problem={me.problem} title="Whether AI is on could not be checked." /> : null}
         <p>
-          <a href={back}>Back to the source</a>
+          <a className="link" href={back}>Back to the source</a>
         </p>
       </section>
     );
@@ -156,7 +156,7 @@ export default async function OrganisePage({ searchParams }: { searchParams: Sea
       <UsageTable ctx={ctx} problem={usage.ok ? null : usage.problem} />
       {!status.ok ? <ProblemNotice problem={status.problem} title="The models and their prices could not be loaded." /> : null}
 
-      <section aria-labelledby="organise-ask-heading" data-testid="organise-ask" data-mode={mode}>
+      <section className="card" aria-labelledby="organise-ask-heading" data-testid="organise-ask" data-mode={mode}>
         <h2 id="organise-ask-heading">How POII asks</h2>
         <ul className={styles.modes}>
           {modes.map(m => (
@@ -249,28 +249,26 @@ function providerOf(ctx: Context, asked: string | undefined) {
 function UsageTable({ ctx, problem }: { ctx: Context; problem: Problem | null }) {
   if (!ctx.usage) return problem ? <ProblemNotice problem={problem} title="Usage could not be loaded." /> : null;
   return (
-    <>
+    <div className="card">
       <h2 id="organise-usage-heading">Spending limits (today and {ctx.usage.month}, UTC)</h2>
-      <div className="table-wrap" role="region" aria-labelledby="organise-usage-heading" tabIndex={0}>
-        <table data-testid="organise-usage">
-          <thead>
-            <tr>
-              <th scope="col">Provider</th>
-              <th scope="col">Left today</th>
-              <th scope="col">Left this month</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ctx.usage.providers.map(u => (
-              <tr key={u.provider} data-provider={u.provider}>
-                <th scope="row">{providerLabel(u.provider)}</th>
-                <td data-period="daily">{leftOf(u.daily.remainingUsd, u.daily.capUsd)}</td>
-                <td data-period="monthly">{leftOf(u.remainingUsd, u.capUsd)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {/* Rows, not a table (owner decision 16): one column at every width, so a phone never scrolls sideways. */}
+      <ul className={r.rows} aria-labelledby="organise-usage-heading" data-testid="organise-usage">
+        {ctx.usage.providers.map(u => (
+          <li key={u.provider} className={`${r.row} ${styles.limit}`} data-provider={u.provider}>
+            <p className={r.title}>{providerLabel(u.provider)}</p>
+            <dl className={r.figures}>
+              <div data-period="daily">
+                <dt>Left today</dt>
+                <dd>{leftOf(u.daily.remainingUsd, u.daily.capUsd)}</dd>
+              </div>
+              <div data-period="monthly">
+                <dt>Left this month</dt>
+                <dd>{leftOf(u.remainingUsd, u.capUsd)}</dd>
+              </div>
+            </dl>
+          </li>
+        ))}
+      </ul>
       {ctx.allowance ? (
         <p data-testid="organise-own-limit" data-code={ctx.allowance.state}>
           Your AI allowance: {allowanceLine(ctx.allowance)}. Your own daily limit and the limits above both apply: the first one reached stops.
@@ -280,7 +278,7 @@ function UsageTable({ ctx, problem }: { ctx: Context; problem: Problem | null })
         Today starts again at {formatTime(ctx.usage.dayResetsAt)}. <a href="/settings/ai">AI spending</a> shows every limit, the models
         and their prices, and what organising cost per 100 conversations.
       </p>
-    </>
+    </div>
   );
 }
 
@@ -336,8 +334,8 @@ function EveryRequest({ ctx, previewId, preview, query }: {
   const used = !!preview && !preview.ok && preview.problem.code === 'preview_used' && isId(previewId);
   return (
     <>
-      <h2>1. Choose what to send</h2>
-      <ActionForm action={previewOrganiseAction} aria-label="Prepare the preview" className="card stack" testId="organise-preview-form">
+      <ActionForm action={previewOrganiseAction} aria-label="Prepare the preview" className={`card stack ${styles.form}`} testId="organise-preview-form">
+        <h2>1. Choose what to send</h2>
         <input type="hidden" name="sourceId" value={source.id} />
         <label htmlFor="organise-provider">AI provider</label>
         <select id="organise-provider" name="provider" defaultValue={shown?.provider ?? providerOf(ctx, query.provider)?.provider ?? ''}>
@@ -366,100 +364,86 @@ function EveryRequest({ ctx, previewId, preview, query }: {
         </p>
       ) : null}
       {matching || used ? (
-        <section data-testid="organise-preview" aria-labelledby="organise-preview">
+        <section className={styles.preview} data-testid="organise-preview" aria-labelledby="organise-preview">
           {shown && organise && matching ? (
-            <>
-          <h2 id="organise-preview" tabIndex={-1}>
-            2. Exactly the text that will be sent
-          </h2>
-          <p className="hint">
-            The request carries this text plus a fixed output schema, the model name and the output-token limit, and no other text.
-          </p>
-          <dl className="meta">
-            <div>
-              <dt>Task</dt>
-              <dd data-code={shown.task} title={codeTitle(aiTaskTerms, shown.task)}>
-                {labelOf(aiTaskTerms, shown.task)}
-              </dd>
+            <div className="card">
+              <h2 id="organise-preview" tabIndex={-1}>
+                2. Exactly the text that will be sent
+              </h2>
+              <p className="hint">
+                The request carries this text plus a fixed output schema, the model name and the output-token limit, and no other text.
+              </p>
+              <dl className="meta">
+                <div>
+                  <dt>Task</dt>
+                  <dd data-code={shown.task} title={codeTitle(aiTaskTerms, shown.task)}>
+                    {labelOf(aiTaskTerms, shown.task)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Provider and model</dt>
+                  <dd data-testid="organise-preview-model" data-tier={shown.tier}>
+                    {modelWords(shown.provider, shown.tier, shown.model)}
+                    {shown.tier !== shown.defaultTier ? <span className="hint"> (chosen; the usual is {tierLabel(shown.defaultTier)})</span> : null}
+                  </dd>
+                </div>
+                <div>
+                  <dt>What is sent</dt>
+                  <dd data-testid="organise-preview-part" data-code={organise.scope} data-part={organise.part} data-parts={organise.parts}>
+                    {scopeLabel(organise.scope)} · part {organise.part} of {organise.parts}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Passages</dt>
+                  <dd data-testid="organise-preview-passages">{passagesWords(organise.passages)}</dd>
+                </div>
+                <div>
+                  <dt>Names it may use</dt>
+                  <dd>
+                    <span data-testid="organise-preview-names">{vocabularyWords(organise.vocabulary).join('; ')}</span>
+                    <span className="hint"> {VOCABULARY_NOTE}</span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Estimated cost (upper bound)</dt>
+                  <dd data-testid="organise-estimate">
+                    {formatUsd(shown.estimatedCostUsd)} · about {shown.inputTokensEstimate} input tokens, at most {shown.maxOutputTokens} output tokens ·{' '}
+                    {pricesAsOf(shown.priceVersion)}
+                  </dd>
+                </div>
+                {comparedWords(shown.estimatedCostUsd, shown.comparedToDefault) ? (
+                  <div>
+                    <dt>Against the usual model</dt>
+                    <dd>{comparedWords(shown.estimatedCostUsd, shown.comparedToDefault)}</dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt>Left today</dt>
+                  <dd>{leftOf(shown.remainingDailyCapUsd, shown.dailyCapUsd)}</dd>
+                </div>
+                <div>
+                  <dt>Left this month</dt>
+                  <dd>{leftOf(shown.remainingCapUsd, shown.monthlyCapUsd)}</dd>
+                </div>
+                <div>
+                  <dt>Preview expires</dt>
+                  <dd>{formatTime(shown.expiresAt)}</dd>
+                </div>
+              </dl>
+              {/* Its own scroll box: focusable and named, so the keyboard can scroll it too. */}
+              <pre className={`source ${styles.prompt}`} data-testid="organise-prompt" role="region" aria-label="The text that will be sent" tabIndex={0}>
+                {shown.promptText}
+              </pre>
+              <TechnicalDetails
+                testId="organise-preview-technical"
+                rows={[
+                  ['Characters', shown.promptText.length],
+                  ['sha256 of the text', shown.promptSha256],
+                  ['Preview', shown.previewId],
+                  ['Codes', `task ${shown.task} · tier ${shown.tier} · scope ${organise.scope}`],
+                ]}
+              />
             </div>
-            <div>
-              <dt>Provider and model</dt>
-              <dd data-testid="organise-preview-model" data-tier={shown.tier}>
-                {modelWords(shown.provider, shown.tier, shown.model)}
-                {shown.tier !== shown.defaultTier ? <span className="hint"> (chosen; the usual is {tierLabel(shown.defaultTier)})</span> : null}
-              </dd>
-            </div>
-            <div>
-              <dt>What is sent</dt>
-              <dd data-testid="organise-preview-part" data-code={organise.scope} data-part={organise.part} data-parts={organise.parts}>
-                {scopeLabel(organise.scope)} · part {organise.part} of {organise.parts}
-              </dd>
-            </div>
-            <div>
-              <dt>Passages</dt>
-              <dd data-testid="organise-preview-passages">{passagesWords(organise.passages)}</dd>
-            </div>
-            <div>
-              <dt>Names it may use</dt>
-              <dd>
-                <span data-testid="organise-preview-names">{vocabularyWords(organise.vocabulary).join('; ')}</span>
-                <span className="hint"> {VOCABULARY_NOTE}</span>
-              </dd>
-            </div>
-            <div>
-              <dt>Estimated cost (upper bound)</dt>
-              <dd data-testid="organise-estimate">
-                {formatUsd(shown.estimatedCostUsd)} · about {shown.inputTokensEstimate} input tokens, at most {shown.maxOutputTokens} output tokens ·{' '}
-                {pricesAsOf(shown.priceVersion)}
-              </dd>
-            </div>
-            {comparedWords(shown.estimatedCostUsd, shown.comparedToDefault) ? (
-              <div>
-                <dt>Against the usual model</dt>
-                <dd>{comparedWords(shown.estimatedCostUsd, shown.comparedToDefault)}</dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>Left today</dt>
-              <dd>{leftOf(shown.remainingDailyCapUsd, shown.dailyCapUsd)}</dd>
-            </div>
-            <div>
-              <dt>Left this month</dt>
-              <dd>{leftOf(shown.remainingCapUsd, shown.monthlyCapUsd)}</dd>
-            </div>
-            <div>
-              <dt>Preview expires</dt>
-              <dd>{formatTime(shown.expiresAt)}</dd>
-            </div>
-          </dl>
-          {/* Its own scroll box: focusable and named, so the keyboard can scroll it too. */}
-          <pre className="source" data-testid="organise-prompt" role="region" aria-label="The text that will be sent" tabIndex={0}>
-            {shown.promptText}
-          </pre>
-          <details className={styles.technical} data-testid="organise-preview-technical">
-            <summary>Technical details</summary>
-            <dl className="meta">
-              <div>
-                <dt>Characters</dt>
-                <dd>{shown.promptText.length}</dd>
-              </div>
-              <div>
-                <dt>sha256 of the text</dt>
-                <dd className="mono break">{shown.promptSha256}</dd>
-              </div>
-              <div>
-                <dt>Preview</dt>
-                <dd className="mono break">{shown.previewId}</dd>
-              </div>
-              <div>
-                <dt>Codes</dt>
-                <dd className="mono break">
-                  task {shown.task} · tier {shown.tier} · scope {organise.scope}
-                </dd>
-              </div>
-            </dl>
-          </details>
-            </>
           ) : (
             <h2 id="organise-preview" tabIndex={-1}>
               2. The text that was sent
@@ -520,156 +504,160 @@ async function AskOnce({ ctx, canGrant, consentsProblem, query }: { ctx: Context
   const expiry = expiryChoices('once', AI_CONSENT_EXPIRY_HOURS);
 
   return (
-    <section data-testid="organise-once" aria-labelledby="ask-once">
-      <h2 id="ask-once">1. What you approve</h2>
-      <p>
-        With &ldquo;Ask once&rdquo; you approve one run that organises this source: POII sends every part of what you chose, one request
-        at a time, without asking again, and stops at the approval&apos;s spending limit, at its end, or when you press Stop. The approval
-        ends with the run. It confirms nothing: every suggestion waits for a person to confirm or reject it.
-      </p>
-      {provider ? (
-        <form method="get" action="/ai/organise" className={styles.choose} aria-label="Choose the provider, the model and what to send">
-          <input type="hidden" name="source" value={source.id} />
-          <input type="hidden" name="mode" value="once" />
-          <div>
-            <label htmlFor="once-provider">AI provider</label>
-            <select id="once-provider" name="provider" defaultValue={provider.provider}>
-              {providers.map(p => (
-                <option key={p.provider} value={p.provider}>
-                  {providerLabel(p.provider)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="once-tier">Model</label>
-            <select id="once-tier" name="tier" defaultValue={tier}>
-              <TierOptions ctx={ctx} usable={usable} />
-            </select>
-          </div>
-          <div>
-            <label htmlFor="once-scope">What to send</label>
-            <select id="once-scope" name="scope" defaultValue={scope}>
-              {ORGANISE_SCOPES.map(s => (
-                <option key={s} value={s} title={codeTitle(aiOrganiseScopeTerms, s)}>
-                  {scopeLabel(s)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <button type="submit" className="secondary">
-              Show this choice
-            </button>
-          </div>
-        </form>
-      ) : null}
-      {!provider || !chosen?.available ? (
-        <p className="notice warn" role="status" data-testid="organise-once-unavailable">
-          {provider ? `${tierLabel(tier)} is not set up for ${providerLabel(provider.provider)} on this POII.` : 'No AI provider is set up on this POII.'}{' '}
-          Choose another model or provider, or ask the owner to set one up.
+    <section className={styles.part} data-testid="organise-once" aria-labelledby="ask-once">
+      <div className="card">
+        <h2 id="ask-once">1. What you approve</h2>
+        <p>
+          With &ldquo;Ask once&rdquo; you approve one run that organises this source: POII sends every part of what you chose, one request
+          at a time, without asking again, and stops at the approval&apos;s spending limit, at its end, or when you press Stop. The approval
+          ends with the run. It confirms nothing: every suggestion waits for a person to confirm or reject it.
         </p>
-      ) : estimate && !estimate.ok ? (
-        <>
-          <ProblemNotice
-            problem={{ ...estimate.problem, message: explainOrganiseCode(estimate.problem.code) ?? estimate.problem.message }}
-            title="No run can be approved for this choice."
-          />
-          {estimate.problem.code === 'nothing_new' && scope === 'new' ? (
-            <p>
-              <a href={organiseHref({ source: source.id, mode: 'once', provider: provider.provider, tier, scope: 'all' })}>Choose everything again</a>
-            </p>
-          ) : null}
-        </>
-      ) : estimate?.ok ? (
-        <>
-          <dl className="meta" data-testid="organise-once-scope">
+        {provider ? (
+          <form method="get" action="/ai/organise" className={styles.choose} aria-label="Choose the provider, the model and what to send">
+            <input type="hidden" name="source" value={source.id} />
+            <input type="hidden" name="mode" value="once" />
             <div>
-              <dt>Source</dt>
-              <dd>{source.title}</dd>
+              <label htmlFor="once-provider">AI provider</label>
+              <select id="once-provider" name="provider" defaultValue={provider.provider}>
+                {providers.map(p => (
+                  <option key={p.provider} value={p.provider}>
+                    {providerLabel(p.provider)}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
-              <dt>Task</dt>
-              <dd data-code={TASK} title={codeTitle(aiTaskTerms, TASK)}>{labelOf(aiTaskTerms, TASK)}</dd>
+              <label htmlFor="once-tier">Model</label>
+              <select id="once-tier" name="tier" defaultValue={tier}>
+                <TierOptions ctx={ctx} usable={usable} />
+              </select>
             </div>
             <div>
-              <dt>What is sent</dt>
-              <dd data-code={estimate.data.scope}>{scopeLabel(estimate.data.scope)}</dd>
+              <label htmlFor="once-scope">What to send</label>
+              <select id="once-scope" name="scope" defaultValue={scope}>
+                {ORGANISE_SCOPES.map(s => (
+                  <option key={s} value={s} title={codeTitle(aiOrganiseScopeTerms, s)}>
+                    {scopeLabel(s)}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
-              <dt>Provider and model</dt>
-              <dd data-testid="organise-once-model" data-tier={estimate.data.tier}>
-                {modelWords(estimate.data.provider, estimate.data.tier, estimate.data.model)}
-              </dd>
+              <button type="submit" className="secondary">
+                Show this choice
+              </button>
             </div>
-            <div>
-              <dt>Requests</dt>
-              <dd data-testid="organise-once-requests">
-                {estimate.data.requests} ({estimate.data.requests === 1 ? 'the source fits in one' : 'one for each part of the source'})
-              </dd>
-            </div>
-            <div>
-              <dt>Estimated cost of the run (upper bound)</dt>
-              <dd data-testid="organise-once-estimate">
-                {formatUsd(estimate.data.estimatedCostUsd)}
-                {ctx.status ? ` · ${pricesAsOf(ctx.status.priceVersion)}` : ''}
-              </dd>
-            </div>
-            <div>
-              <dt>The most one request can cost</dt>
-              <dd>{perRequest !== null ? formatUsd(perRequest) : 'not known'}</dd>
-            </div>
-            <div>
-              <dt>Names it may use</dt>
-              <dd>
-                <span data-testid="organise-once-names">{vocabularyWords(estimate.data.vocabulary).join('; ')}</span>
-                <span className="hint"> {VOCABULARY_NOTE}</span>
-              </dd>
-            </div>
-            <div>
-              <dt>Left today and this month</dt>
-              <dd data-testid="organise-once-left">{leftWords(ctx.usage, provider.provider) ?? '—'}</dd>
-            </div>
-          </dl>
-          {over ? (
-            <p className="notice warn" role="status" data-testid="organise-once-over" data-period={over}>
-              The run&apos;s estimate is more than what is left of {over === 'daily' ? 'today’s' : 'this month’s'} limit with{' '}
-              {providerLabel(provider.provider)}. The run sends until the limit is reached, then stops: what it has not reached is not sent.
-            </p>
-          ) : null}
-          <h2>2. Approve and start</h2>
-          <ActionForm action={startRunAction} aria-label="Approve and start organising" className="card stack" testId="organise-approve-form">
-            <input type="hidden" name="intent" value="approve" />
-            <input type="hidden" name="runKey" value={runKey} />
-            <input type="hidden" name="sourceId" value={source.id} />
-            <input type="hidden" name="provider" value={estimate.data.provider} />
-            <input type="hidden" name="tier" value={estimate.data.tier} />
-            <input type="hidden" name="scope" value={estimate.data.scope} />
-            <label htmlFor="once-ceiling">This run&apos;s spending limit (USD)</label>
-            <input
-              id="once-ceiling"
-              name="ceiling"
-              inputMode="decimal"
-              defaultValue={estimate.data.ceilingUsd !== null ? estimate.data.ceilingUsd.toFixed(2) : ''}
-              aria-describedby="once-ceiling-hint"
+          </form>
+        ) : null}
+        {!provider || !chosen?.available ? (
+          <p className="notice warn" role="status" data-testid="organise-once-unavailable">
+            {provider ? `${tierLabel(tier)} is not set up for ${providerLabel(provider.provider)} on this POII.` : 'No AI provider is set up on this POII.'}{' '}
+            Choose another model or provider, or ask the owner to set one up.
+          </p>
+        ) : estimate && !estimate.ok ? (
+          <>
+            <ProblemNotice
+              problem={{ ...estimate.problem, message: explainOrganiseCode(estimate.problem.code) ?? estimate.problem.message }}
+              title="No run can be approved for this choice."
             />
-            <p className="hint" id="once-ceiling-hint">
-              The run stops before a request would go over it. Filled in with the run&apos;s estimate, rounded up to the cent; at most{' '}
-              {formatUsd(AI_CONSENT_MAX_CEILING_USD)}. Left empty, it is the estimate when the run starts. The daily and monthly limits
-              still apply.
-            </p>
-            <label htmlFor="once-expiry">The approval ends</label>
-            <select id="once-expiry" name="expiry" defaultValue={String(expiry.find(c => c.isDefault)?.hours ?? 24)}>
-              {expiry.map(c => (
-                <option key={c.hours} value={c.hours}>
-                  {`after ${c.label}${c.isDefault ? ' (the usual)' : ''}`}
-                </option>
-              ))}
-            </select>
-            <p className="hint">The approval ends with the run, or at this time if the run is still going; Stop ends it at once.</p>
-            <SubmitButton>Approve and start organising</SubmitButton>
-          </ActionForm>
-        </>
+            {estimate.problem.code === 'nothing_new' && scope === 'new' ? (
+              <p>
+                <a href={organiseHref({ source: source.id, mode: 'once', provider: provider.provider, tier, scope: 'all' })}>Choose everything again</a>
+              </p>
+            ) : null}
+          </>
+        ) : estimate?.ok ? (
+          <>
+            <dl className="meta" data-testid="organise-once-scope">
+              <div>
+                <dt>Source</dt>
+                <dd>{source.title}</dd>
+              </div>
+              <div>
+                <dt>Task</dt>
+                <dd data-code={TASK} title={codeTitle(aiTaskTerms, TASK)}>{labelOf(aiTaskTerms, TASK)}</dd>
+              </div>
+              <div>
+                <dt>What is sent</dt>
+                <dd data-code={estimate.data.scope}>{scopeLabel(estimate.data.scope)}</dd>
+              </div>
+              <div>
+                <dt>Provider and model</dt>
+                <dd data-testid="organise-once-model" data-tier={estimate.data.tier}>
+                  {modelWords(estimate.data.provider, estimate.data.tier, estimate.data.model)}
+                </dd>
+              </div>
+              <div>
+                <dt>Requests</dt>
+                <dd data-testid="organise-once-requests">
+                  {estimate.data.requests} ({estimate.data.requests === 1 ? 'the source fits in one' : 'one for each part of the source'})
+                </dd>
+              </div>
+              <div>
+                <dt>Estimated cost of the run (upper bound)</dt>
+                <dd data-testid="organise-once-estimate">
+                  {formatUsd(estimate.data.estimatedCostUsd)}
+                  {ctx.status ? ` · ${pricesAsOf(ctx.status.priceVersion)}` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt>The most one request can cost</dt>
+                <dd>{perRequest !== null ? formatUsd(perRequest) : 'not known'}</dd>
+              </div>
+              <div>
+                <dt>Names it may use</dt>
+                <dd>
+                  <span data-testid="organise-once-names">{vocabularyWords(estimate.data.vocabulary).join('; ')}</span>
+                  <span className="hint"> {VOCABULARY_NOTE}</span>
+                </dd>
+              </div>
+              <div>
+                <dt>Left today and this month</dt>
+                <dd data-testid="organise-once-left">{leftWords(ctx.usage, provider.provider) ?? '—'}</dd>
+              </div>
+            </dl>
+            {over ? (
+              <p className="notice warn" role="status" data-testid="organise-once-over" data-period={over}>
+                The run&apos;s estimate is more than what is left of {over === 'daily' ? 'today’s' : 'this month’s'} limit with{' '}
+                {providerLabel(provider.provider)}. The run sends until the limit is reached, then stops: what it has not reached is not sent.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+      {provider && chosen?.available && estimate?.ok ? (
+        <ActionForm action={startRunAction} aria-label="Approve and start organising" className={`card stack ${styles.form}`} testId="organise-approve-form">
+      <h2>2. Approve and start</h2>
+          <input type="hidden" name="intent" value="approve" />
+          <input type="hidden" name="runKey" value={runKey} />
+          <input type="hidden" name="sourceId" value={source.id} />
+          <input type="hidden" name="provider" value={estimate.data.provider} />
+          <input type="hidden" name="tier" value={estimate.data.tier} />
+          <input type="hidden" name="scope" value={estimate.data.scope} />
+          <label htmlFor="once-ceiling">This run&apos;s spending limit (USD)</label>
+          <input
+            id="once-ceiling"
+            name="ceiling"
+            inputMode="decimal"
+            defaultValue={estimate.data.ceilingUsd !== null ? estimate.data.ceilingUsd.toFixed(2) : ''}
+            aria-describedby="once-ceiling-hint"
+          />
+          <p className="hint" id="once-ceiling-hint">
+            The run stops before a request would go over it. Filled in with the run&apos;s estimate, rounded up to the cent; at most{' '}
+            {formatUsd(AI_CONSENT_MAX_CEILING_USD)}. Left empty, it is the estimate when the run starts. The daily and monthly limits
+            still apply.
+          </p>
+          <label htmlFor="once-expiry">The approval ends</label>
+          <select id="once-expiry" name="expiry" defaultValue={String(expiry.find(c => c.isDefault)?.hours ?? 24)}>
+            {expiry.map(c => (
+              <option key={c.hours} value={c.hours}>
+                {`after ${c.label}${c.isDefault ? ' (the usual)' : ''}`}
+              </option>
+            ))}
+          </select>
+          <p className="hint">The approval ends with the run, or at this time if the run is still going; Stop ends it at once.</p>
+          <SubmitButton>Approve and start organising</SubmitButton>
+        </ActionForm>
       ) : null}
     </section>
   );
@@ -683,21 +671,23 @@ function UnderStanding({ ctx, consent }: { ctx: Context; consent: AiConsentView 
   const runKey = crypto.randomUUID();
   const tier = named.some(t => t.tier === ctx.taskTier) ? ctx.taskTier : named[0]?.tier ?? ctx.taskTier;
   return (
-    <section data-testid="organise-standing" aria-labelledby="organise-standing-heading">
-      <h2 id="organise-standing-heading">Your approval</h2>
-      <div className="notice ok" data-testid="organise-consent-line" data-consent={consent.id} data-mode={consent.mode}>
-        <p>
-          <strong data-code={consent.mode} title={codeTitle(aiConsentModeTerms, consent.mode)}>{labelOf(aiConsentModeTerms, consent.mode)}</strong> ·
-          Whole workspace · {providerLabel(consent.provider)} · {consentModelsWords(consent.tasks)} · {consentUseWords(consent)} · {consentTimeWords(consent)}
-          {left ? <> · left with {providerLabel(consent.provider)}: {left}</> : null}.
-        </p>
-        <p className="row">
-          <a href={organiseHref({ source: source.id, mode: 'every_request' })}>Ask every time instead</a>
-          <a href={`/settings/ai/approvals/${encodeURIComponent(consent.id)}`}>What it was used for</a>
-        </p>
+    <section className={styles.part} data-testid="organise-standing" aria-labelledby="organise-standing-heading">
+      <div className="card">
+        <h2 id="organise-standing-heading">Your approval</h2>
+        <div className="notice ok" data-testid="organise-consent-line" data-consent={consent.id} data-mode={consent.mode}>
+          <p>
+            <strong data-code={consent.mode} title={codeTitle(aiConsentModeTerms, consent.mode)}>{labelOf(aiConsentModeTerms, consent.mode)}</strong> ·
+            Whole workspace · {providerLabel(consent.provider)} · {consentModelsWords(consent.tasks)} · {consentUseWords(consent)} · {consentTimeWords(consent)}
+            {left ? <> · left with {providerLabel(consent.provider)}: {left}</> : null}.
+          </p>
+          <p className="row">
+            <a className="link" href={organiseHref({ source: source.id, mode: 'every_request' })}>Ask every time instead</a>
+            <a className="link" href={`/settings/ai/approvals/${encodeURIComponent(consent.id)}`}>What it was used for</a>
+          </p>
+        </div>
       </div>
-      <h2>Start organising</h2>
-      <ActionForm action={startRunAction} aria-label="Start organising under your approval" className="card stack" testId="organise-start-form">
+      <ActionForm action={startRunAction} aria-label="Start organising under your approval" className={`card stack ${styles.form}`} testId="organise-start-form">
+        <h2>Start organising</h2>
         <input type="hidden" name="intent" value="consent" />
         <input type="hidden" name="runKey" value={runKey} />
         <input type="hidden" name="sourceId" value={source.id} />
@@ -760,10 +750,13 @@ async function RunPage({ runId, sourceParam, stopped }: { runId: string; sourceP
   return (
     <section data-testid="organise-run" data-run={view.id} data-status={view.status} data-phase={phase} data-stop={result?.stop ?? ''}>
       {sourceId && crumbTitle ? (
-        <p className="crumbs">
-          <a href="/files">Files and folders</a> / <a href={`/sources/${encodeURIComponent(sourceId)}`}>{crumbTitle}</a> /{' '}
-          <a href={organiseHref({ source: sourceId })}>Organise with AI</a>
-        </p>
+        <Crumbs
+          trail={[
+            { href: '/files', label: 'Files and folders' },
+            { href: `/sources/${encodeURIComponent(sourceId)}`, label: crumbTitle },
+            { href: organiseHref({ source: sourceId }), label: 'Organise with AI' },
+          ]}
+        />
       ) : null}
       <h1>Organising run</h1>
       <p className="lede" data-testid="organise-run-state">
@@ -777,21 +770,25 @@ async function RunPage({ runId, sourceParam, stopped }: { runId: string; sourceP
           ended.
         </p>
       ) : null}
-      {phase !== 'ended' ? (
-        <>
-          <JobWatcher jobId={view.id} label="Organising" checkHref={here} />
-          <p>
-            <a href={here} data-testid="organise-run-check">Check again</a>
-          </p>
-        </>
-      ) : null}
-      {mayStop(view) ? (
-        <ActionForm action={stopRunAction} aria-label="Stop the run" testId="organise-stop-form">
-          <input type="hidden" name="jobId" value={view.id} />
-          {sourceId ? <input type="hidden" name="sourceId" value={sourceId} /> : null}
-          <SubmitButton className="danger">Stop the run</SubmitButton>
-          <p className="hint">A request already on its way finishes and is counted; nothing more is sent, and the run&apos;s approval ends.</p>
-        </ActionForm>
+      {phase !== 'ended' || mayStop(view) ? (
+        <div className={`card ${styles.going}`}>
+          {phase !== 'ended' ? (
+            <>
+              <JobWatcher jobId={view.id} label="Organising" checkHref={here} />
+              <p>
+                <a className="link" href={here} data-testid="organise-run-check">Check again</a>
+              </p>
+            </>
+          ) : null}
+          {mayStop(view) ? (
+            <ActionForm action={stopRunAction} aria-label="Stop the run" testId="organise-stop-form">
+              <input type="hidden" name="jobId" value={view.id} />
+              {sourceId ? <input type="hidden" name="sourceId" value={sourceId} /> : null}
+              <SubmitButton className="danger">Stop the run</SubmitButton>
+              <p className="hint">A request already on its way finishes and is counted; nothing more is sent, and the run&apos;s approval ends.</p>
+            </ActionForm>
+          ) : null}
+        </div>
       ) : null}
       {view.status === 'failed' && view.error ? (
         <p className="notice danger" role="alert" data-testid="organise-run-error" data-code={view.error.code} title={`code: ${view.error.code}`}>
@@ -806,46 +803,52 @@ async function RunPage({ runId, sourceParam, stopped }: { runId: string; sourceP
 
       {result ? (
         <>
-          <h2>What it sends and what it cost</h2>
-          <RunTotals result={result} />
-          <h2>Each source</h2>
-          <ul className={styles.sources} data-testid="organise-run-sources">
-            {result.sources.map((s, index) => (
-              <li key={s.sourceId} data-testid="organise-run-source" data-source={s.sourceId} data-outcome={s.outcome}>
-                <a className={styles.sourceTitle} href={`/sources/${encodeURIComponent(s.sourceId)}`}>
-                  {runSourceName(titleOf.get(s.sourceId), index, result.sources.length)}
-                </a>{' '}
-                <span
-                  className={`tag ${styles.outcome}`}
-                  data-tone={outcomeTone(s.outcome)}
-                  data-code={s.outcome}
-                  title={codeTitle(organiseRunOutcomeTerms, s.outcome)}
-                >
-                  {labelOf(organiseRunOutcomeTerms, s.outcome)}
-                </span>
-                <div className="hint">{organiseRunOutcomeTerms[s.outcome]?.meaning}</div>
-                {/* A source marked never send to AI is never shown as sent. */}
-                {s.outcome !== 'never_send' && s.requests.length ? (
-                  <ul className={styles.requests}>
-                    {s.requests.map(r => {
-                      const href = sentHref(r);
-                      return (
-                        <li key={r.part} data-testid="organise-run-request" data-status={r.status} data-outcome={r.outcome ?? ''}>
-                          {requestWords(r)}
-                          {href ? (
-                            <>
-                              {' '}
-                              · <a href={href}>What was sent</a>
-                            </>
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <div className="card">
+            <h2>What it sends and what it cost</h2>
+            <RunTotals result={result} />
+          </div>
+          <div className="card">
+            <h2>Each source</h2>
+            <ul className={r.rows} data-testid="organise-run-sources">
+              {result.sources.map((s, index) => (
+                <li key={s.sourceId} className={r.row} data-testid="organise-run-source" data-source={s.sourceId} data-outcome={s.outcome}>
+                  <div className={r.head}>
+                    <a className={styles.sourceTitle} href={`/sources/${encodeURIComponent(s.sourceId)}`}>
+                      {runSourceName(titleOf.get(s.sourceId), index, result.sources.length)}
+                    </a>{' '}
+                    <span
+                      className={`tag ${styles.outcome}`}
+                      data-tone={outcomeTone(s.outcome)}
+                      data-code={s.outcome}
+                      title={codeTitle(organiseRunOutcomeTerms, s.outcome)}
+                    >
+                      {labelOf(organiseRunOutcomeTerms, s.outcome)}
+                    </span>
+                  </div>
+                  <div className="hint">{organiseRunOutcomeTerms[s.outcome]?.meaning}</div>
+                  {/* A source marked never send to AI is never shown as sent. */}
+                  {s.outcome !== 'never_send' && s.requests.length ? (
+                    <ul className={styles.requests}>
+                      {s.requests.map(r => {
+                        const href = sentHref(r);
+                        return (
+                          <li key={r.part} data-testid="organise-run-request" data-status={r.status} data-outcome={r.outcome ?? ''}>
+                            {requestWords(r)}
+                            {href ? (
+                              <>
+                                {' '}
+                                · <a href={href}>What was sent</a>
+                              </>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
         </>
       ) : phase === 'ended' ? (
         <p data-testid="organise-run-nothing">Nothing was sent and nothing was spent.</p>
@@ -853,58 +856,42 @@ async function RunPage({ runId, sourceParam, stopped }: { runId: string; sourceP
         <p className="hint">The run has not started its first request yet.</p>
       )}
 
-      <h2>Suggestions</h2>
-      <p data-testid="organise-run-suggestions" data-stored={stored} data-waiting={suggestions.ok ? suggestions.data.total : ''}>
-        {stored === 0 ? 'This run has stored no suggestions' : `This run stored ${stored} suggestion${stored === 1 ? '' : 's'}`}
-        {suggestions.ok && stored > 0 ? `; ${suggestions.data.total} still wait${suggestions.data.total === 1 ? 's' : ''} for a person to confirm or reject ${suggestions.data.total === 1 ? 'it' : 'them'}` : ''}.
-      </p>
-      {suggestions.ok && suggestions.data.total > 0 ? (
-        <p>
-          <a className="button" href={decideHref} data-testid="organise-run-decide">
-            Confirm or reject the suggestions
-          </a>
+      <div className="card">
+        <h2>Suggestions</h2>
+        <p data-testid="organise-run-suggestions" data-stored={stored} data-waiting={suggestions.ok ? suggestions.data.total : ''}>
+          {stored === 0 ? 'This run has stored no suggestions' : `This run stored ${stored} suggestion${stored === 1 ? '' : 's'}`}
+          {suggestions.ok && stored > 0 ? `; ${suggestions.data.total} still wait${suggestions.data.total === 1 ? 's' : ''} for a person to confirm or reject ${suggestions.data.total === 1 ? 'it' : 'them'}` : ''}.
         </p>
-      ) : null}
-      <p className="hint">
-        Nothing is labelled, created or filed until a person confirms a suggestion. An approval lets POII send and spend; it confirms
-        nothing.
-      </p>
+        {suggestions.ok && suggestions.data.total > 0 ? (
+          <p>
+            <a className="button" href={decideHref} data-testid="organise-run-decide">
+              Confirm or reject the suggestions
+            </a>
+          </p>
+        ) : null}
+        <p className="hint">
+          Nothing is labelled, created or filed until a person confirms a suggestion. An approval lets POII send and spend; it confirms
+          nothing.
+        </p>
+      </div>
       {sourceId ? (
         <p className="row">
-          <a href={`/sources/${encodeURIComponent(sourceId)}`}>Back to the source</a>
-          <a href={organiseHref({ source: sourceId })}>Organise again</a>
+          <a className="link" href={`/sources/${encodeURIComponent(sourceId)}`}>Back to the source</a>
+          <a className="link" href={organiseHref({ source: sourceId })}>Organise again</a>
         </p>
       ) : null}
-      <details className={styles.technical} data-testid="organise-run-technical">
-        <summary>Technical details</summary>
-        <dl className="meta">
-          <div>
-            <dt>Run (job)</dt>
-            <dd className="mono break">{view.id}</dd>
-          </div>
-          <div>
-            <dt>Codes</dt>
-            <dd className="mono break">
-              status {view.status} · stop {result?.stop ?? 'none yet'}
-              {view.error ? ` · error ${view.error.code}` : ''}
-            </dd>
-          </div>
-          {result ? (
-            <div>
-              <dt>Approval</dt>
-              <dd className="mono break">{result.consentId}</dd>
-            </div>
-          ) : null}
-          {result?.sources.some(x => x.reason) ? (
-            <div>
-              <dt>Why a source failed</dt>
-              <dd className="mono break">
-                {result.sources.filter(x => x.reason).map(x => `${runSourceName(titleOf.get(x.sourceId), result.sources.indexOf(x), result.sources.length)}: ${x.reason}`).join(' · ')}
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-      </details>
+      <TechnicalDetails
+        testId="organise-run-technical"
+        rows={[
+          ['Run (job)', view.id],
+          ['Codes', `status ${view.status} · stop ${result?.stop ?? 'none yet'}${view.error ? ` · error ${view.error.code}` : ''}`],
+          ['Approval', result?.consentId],
+          [
+            'Why a source failed',
+            result?.sources.filter(x => x.reason).map(x => `${runSourceName(titleOf.get(x.sourceId), result.sources.indexOf(x), result.sources.length)}: ${x.reason}`).join(' · '),
+          ],
+        ]}
+      />
     </section>
   );
 }

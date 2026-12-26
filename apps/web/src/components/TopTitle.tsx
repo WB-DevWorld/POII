@@ -8,8 +8,9 @@
 // nothing new.
 // The bar never changes height for it (a late font or a long title would move the whole page: fonts.spec.ts): the
 // title has room for two lines (globals.css .top-title), which the bar's 44 px buttons already give it. A title that
-// needs more, at the person's text size or spacing or once the font arrives, is not shown at all rather than cut: the
-// page's own heading has it whole. A ResizeObserver on the words decides, so it follows every such change.
+// needs more, at the person's text size or spacing or once the font arrives, ends after a whole word with "…": the
+// page's own heading has it whole. One whose first word alone does not fit is not shown. A ResizeObserver on the words
+// decides, so it follows every such change.
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { primaryNav } from '@/lib/navigation';
@@ -27,21 +28,42 @@ export function TopTitle() {
     const heading = document.querySelector('main h1');
     setTitle(heading?.textContent?.replace(/\s+/g, ' ').trim() || null);
   }, [pathname, routeLabel]);
+  const full = routeLabel ?? title ?? 'POII';
   useEffect(() => {
     const room = box.current;
     const inside = words.current;
     if (!room || !inside || typeof ResizeObserver === 'undefined') return;
-    // Set on the element itself, at once (React does not own this attribute), so the bar is right before it is drawn.
-    const fit = () => room.toggleAttribute('data-long', inside.offsetHeight > room.clientHeight + 1);
+    // Set on the elements themselves, at once, so the bar is right before it is drawn. React writes the words again only
+    // when the title changes, and then this runs again.
+    const parts = full.split(' ');
+    const fits = (count: number) => {
+      const text = count === parts.length ? full : `${parts.slice(0, count).join(' ').replace(/[\s,;:.(–-]+$/, '')}…`;
+      if (inside.textContent !== text) inside.textContent = text;
+      return inside.offsetHeight <= room.clientHeight + 1;
+    };
+    const fit = () => {
+      let count = parts.length;
+      if (!fits(count)) {
+        // The most words that fit, by halves: `low` always fits, or is the one word tried last.
+        let low = 1;
+        while (count - low > 1) {
+          const middle = Math.floor((low + count) / 2);
+          if (fits(middle)) low = middle;
+          else count = middle;
+        }
+        count = low;
+      }
+      room.toggleAttribute('data-long', !fits(count));
+    };
     const watch = new ResizeObserver(fit);
     watch.observe(inside);
     watch.observe(room);
     fit();
     return () => watch.disconnect();
-  }, []);
+  }, [full]);
   return (
     <p ref={box} className="top-title" aria-hidden="true" data-testid="top-title">
-      <span ref={words} className="top-title-words">{routeLabel ?? title ?? 'POII'}</span>
+      <span ref={words} className="top-title-words">{full}</span>
     </p>
   );
 }

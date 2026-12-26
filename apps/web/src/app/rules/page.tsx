@@ -79,19 +79,21 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
   return (
     <section className={s.page}>
       <header className={s.head}>
-        <h1>Rules</h1>
-        <p className={s.lede} data-testid="page-purpose">
-          A rule files sources and labels them for you: at once for every source it matches, and then for every new one.
-        </p>
+        <div className={s.headWords}>
+          <h1>Rules</h1>
+          <p className="lede" data-testid="page-purpose">
+            A rule files sources and labels them for you: at once for every source it matches, and then for every new one.
+          </p>
+        </div>
         {canConfirm ? (
-          <p>
+          <p className={s.headActions}>
             <a className="button" href="#new-rule" data-testid="main-action">
               New rule
             </a>
           </p>
         ) : null}
         {!canConfirm ? (
-          <p className="notice warn" role="status">
+          <p className={`notice warn ${s.whole}`} role="status">
             Rules are the owner’s: only a person with authority creates, changes, runs or undoes one.
           </p>
         ) : null}
@@ -111,7 +113,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
           “invoice” in its title in your Bills project and add the tag “bills”.
         </p>
       ) : null}
-      <p className={s.hint}>
+      <p className={`${s.hint} ${s.note}`}>
         What a rule did is marked “by rule”, and undoing a rule takes out exactly that. A rule never changes a source or its records.
       </p>
 
@@ -257,7 +259,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Search
                 </div>
               </div>
             </fieldset>
-            <p className={s.hint}>The rule applies at once to every source it matches, then to each new source; never to a duplicate or a restore.</p>
+            <p className={`${s.hint} ${s.before}`}>The rule applies at once to every source it matches, then to each new source; never to a duplicate or a restore.</p>
             <SubmitButton>Create and apply the rule</SubmitButton>
           </ActionForm>
         </section>
@@ -281,18 +283,26 @@ function RuleItem({ rule, names, canConfirm, undo, remove }: ItemProps) {
         </span>
       </div>
       <dl className={s.facts}>
-        <dt>When</dt>
-        <dd data-testid="rule-when">
-          <Phrases parts={when} terms={ruleConditionTerms} />
-        </dd>
-        <dt>Then</dt>
-        <dd data-testid="rule-then">
-          <Phrases parts={then} terms={ruleActionTerms} />
-        </dd>
-        <dt>Still standing</dt>
-        <dd data-testid="rule-applied">{standing.length ? `${andList(standing)}.` : 'Nothing it did stands now.'}</dd>
-        <dt>Last applied</dt>
-        <dd>{rule.lastAppliedAt ? formatDay(rule.lastAppliedAt) : 'Never'}</dd>
+        <div className={s.fact}>
+          <dt>When</dt>
+          <dd data-testid="rule-when">
+            <Phrases parts={when} terms={ruleConditionTerms} />
+          </dd>
+        </div>
+        <div className={s.fact}>
+          <dt>Then</dt>
+          <dd data-testid="rule-then">
+            <Phrases parts={then} terms={ruleActionTerms} />
+          </dd>
+        </div>
+        <div className={s.fact}>
+          <dt>Still standing</dt>
+          <dd className={s.quiet} data-testid="rule-applied">{standing.length ? `${andList(standing)}.` : 'Nothing it did stands now.'}</dd>
+        </div>
+        <div className={s.fact}>
+          <dt>Last applied</dt>
+          <dd className={s.quiet}>{rule.lastAppliedAt ? formatDay(rule.lastAppliedAt) : 'Never'}</dd>
+        </div>
       </dl>
 
       {canConfirm ? (
@@ -306,12 +316,14 @@ function RuleItem({ rule, names, canConfirm, undo, remove }: ItemProps) {
             <input type="hidden" name="enabled" value={rule.enabled ? 'false' : 'true'} />
             <SubmitButton className="secondary">{rule.enabled ? 'Turn off' : 'Turn on'}</SubmitButton>
           </ActionForm>
-          <a className={s.linkButton} href={`/rules?undo=${rule.id}#confirm-${rule.id}`} data-testid="rule-undo">
-            Undo…
-          </a>
-          <a className={s.linkButton} href={`/rules?remove=${rule.id}#confirm-${rule.id}`} data-testid="rule-remove">
-            Delete…
-          </a>
+          <span className={s.ways}>
+            <a className={s.linkButton} href={`/rules?undo=${rule.id}#confirm-${rule.id}`} data-testid="rule-undo">
+              Undo…
+            </a>
+            <a className={s.linkButton} href={`/rules?remove=${rule.id}#confirm-${rule.id}`} data-testid="rule-remove">
+              Delete…
+            </a>
+          </span>
         </div>
       ) : null}
 

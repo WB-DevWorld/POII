@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+FROM mirror.gcr.io/library/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /app
 RUN npm install -g pnpm@11.19.0
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
@@ -26,7 +26,7 @@ RUN pnpm --filter @poii/contracts build && pnpm --filter @poii/mcp-tools build &
 # dependencies and resolve, at the same versions, through pnpm's hoisted node_modules/.pnpm/node_modules. Besides
 # those, it drops only @types/pg and pg-cloudflare, which pg loads on Cloudflare Workers alone. A package the API needs
 # only as an optionalDependency (a platform binary, say) would be dropped too: make it a regular dependency.
-FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS prod-deps
+FROM mirror.gcr.io/library/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS prod-deps
 WORKDIR /app
 RUN npm install -g pnpm@11.19.0
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
@@ -35,7 +35,7 @@ COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/mcp-tools/package.json packages/mcp-tools/package.json
 RUN pnpm install --frozen-lockfile --prod --no-optional --filter "@poii/api..."
 
-FROM public.ecr.aws/docker/library/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+FROM mirror.gcr.io/library/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 # The image runs `node` and nothing else (compose.dokploy.yaml, the Dokploy backup schedule), so the package managers
 # the Node image ships stay in the build stages: npm, npx, corepack and Yarn. npm's own bundled packages were where
 # every known vulnerability among the Node packages of this image sat (infra/scripts/image-vuln-scan.mjs, 2026-12-04).

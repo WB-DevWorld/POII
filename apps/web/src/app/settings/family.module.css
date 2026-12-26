@@ -1,0 +1,145 @@
+/* What Settings and the pages it gathers share, on top of components/SettingsRows.module.css: one rhythm for a row's
+   folds, its tile and its figures, so AI spending, People, Assistants, Tokens and Backup read as one family (ADR-0023
+   §3). A class that changes one from another stylesheet is doubled, so it wins whatever order the two load in. */
+
+/* A row's folds ("Revoke…", "Technical details"): quiet words side by side under the row's own words, past its tile;
+   one that is open takes the whole width, so its form is never squeezed. */
+.folds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 var(--space-5);
+  min-width: 0;
+}
+
+.folds > details {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.folds > details[open] {
+  flex: 1 0 100%;
+  padding-bottom: var(--space-2);
+}
+
+.folds > details > summary {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: var(--text-ui);
+}
+
+.folds > details > summary:hover,
+.folds > details[open] > summary {
+  color: var(--fg);
+}
+
+.folds > details > form,
+.folds > details > p {
+  margin-top: var(--space-1);
+}
+
+/* Two forms in one fold ("Save", then "Take AI away") are two steps, never one row of touching buttons. */
+.folds > details > form + form {
+  margin-top: var(--space-4);
+}
+
+/* The 40 px tile, or a person's 36 px mark, and the gap after it. */
+@media (width >= 43.75em) {
+  .pastTile {
+    padding-left: 3.375rem;
+  }
+
+  .pastFace {
+    padding-left: 3.125rem;
+  }
+}
+
+/* A row's state: at the right of its words; on a phone always under them, at their edge, so the rows of a list look
+   alike whether their state is one short word or a long one. */
+.tags.tags {
+  margin-block: 0;
+}
+
+@media (width < 43.75em) {
+  .tags.tags {
+    flex-basis: 100%;
+    margin-left: 3.375rem;
+  }
+}
+
+/* An approval in its list: its lines a small step apart, not a paragraph's. */
+.approval.approval {
+  gap: var(--space-2);
+}
+
+.approval > :is(p, dl) {
+  margin-block: 0;
+}
+
+/* A row of three lines or more: its tile stands level with the name, not halfway down. */
+.top.top {
+  align-items: flex-start;
+}
+
+/* Figures stand in columns, so the same figure is at the same place in every row and every card. The columns follow
+   the card's own width (.card is a size container): two on a phone, one where the text is very large. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-1) 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.figures dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.figures dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A date is long: narrow, the last figure takes a line of its own. */
+@container (width < 36rem) {
+  .five > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (width >= 36rem) {
+  .five {
+    grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) minmax(0, 1.8fr);
+  }
+}
+
+/* The models of each tier (components/AiModelsTable.tsx draws its own rows): the same columns. */
+.models dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  font-variant-numeric: tabular-nums;
+}
+
+/* A line of its own under a figure: where the limit comes from. */
+.under {
+  display: block;
+}
+
+/* A part of a card under its first: a line, then its sub-heading. */
+.part {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line-soft);
+}
+
+/* A notice between cards is as wide as they are. */
+.wide.wide {
+  max-width: none;
+}
+
+/* The first line of a card or a row that has no heading: the box's own room is above it. */
+.lead {
+  margin-top: 0;
+}

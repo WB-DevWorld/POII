@@ -3,11 +3,13 @@ import type { BackupView, JobView } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { TechnicalDetails } from '@/components/TechnicalDetails';
-import rows from '@/components/PlainRows.module.css';
+import { Icon } from '@/components/Icon';
+import r from '@/components/SettingsRows.module.css';
 import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { apiTry } from '@/lib/api';
 import { formatTime as when } from '@/lib/format';
 import { formatBytes, formatLabel, holdsLine } from '@/lib/backup';
+import f from '../settings/family.module.css';
 import { removeBackupFileAction, startBackupAction } from './actions';
 import { BackupJob } from './BackupJob';
 import { RestoreForm } from './RestoreForm';
@@ -35,7 +37,7 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
       <p className="lede" data-testid="page-purpose">
         Save everything in this workspace as one file you keep somewhere else, and bring such a file back into an empty POII.
       </p>
-      <div className="grid-2">
+      <div className={styles.pair}>
         <div className="card">
           <h2>Make a backup</h2>
           <p className="hint">
@@ -101,16 +103,22 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
         ) : (
           // Not a registry (ADR-0023 §6): each backup leads with when it was made, which is what a person knows it by, then
           // what it holds; its id, file name and hashes sit under "Technical details". One column, readable on a phone.
-          <ul data-testid="backup-list" className={rows.rows}>
+          <ul data-testid="backup-list" className={r.rows}>
             {backups.data.map(backup => (
-              <li key={backup.id} className={rows.row} data-testid="backup-row" data-backup-id={backup.id} data-format-version={backup.formatVersion}>
-                <p className={rows.title}>Backup made {when(backup.createdAt)}</p>
-                <p className={rows.meta}>
-                  {holdsLine(backup.counts)}
-                  {backup.byteLength === null ? '' : ` · ${formatBytes(backup.byteLength)}`} · {formatLabel(backup)}
-                </p>
+              <li key={backup.id} className={r.row} data-testid="backup-row" data-backup-id={backup.id} data-format-version={backup.formatVersion}>
+                <div className={r.head}>
+                  <span className={r.tile}><Icon name="backup" /></span>
+                  <div className={r.text}>
+                    <p className={r.title}>Backup made {when(backup.createdAt)}</p>
+                    <p className={r.meta}>
+                      {holdsLine(backup.counts)}
+                      {backup.byteLength === null ? '' : ` · ${formatBytes(backup.byteLength)}`} · {formatLabel(backup)}
+                    </p>
+                  </div>
+                </div>
+                <div className={`${f.folds} ${f.pastTile} ${styles.under}`}>
                 {backup.available ? (
-                  <p className={rows.actions}>
+                  <p className={r.actions}>
                     <a href={`/backup/files/${backup.id}`} download={backup.fileName} data-testid="download-backup">
                       Download<span className="visually-hidden"> the backup made {when(backup.createdAt)}</span>
                     </a>
@@ -135,6 +143,7 @@ export default async function BackupPage({ searchParams }: { searchParams: Promi
                     ['Written to', backup.destination ? `${backup.destination.target}${backup.destination.objectKey ? `: ${backup.destination.objectKey}` : ''}` : null],
                   ]}
                 />
+                </div>
               </li>
             ))}
           </ul>

@@ -6,6 +6,8 @@ import {
 } from '../src/lib/home';
 import { KEYBOARD_MIN_PX, keyboardInset } from '../src/lib/home-dock';
 import { browseViewTerms } from '../src/lib/labels';
+import { BACKUP_SAMPLE, PLANT_SALE_SAMPLE, sampleSpan } from '../src/lib/sample';
+import { PLANT_SALE_CHAT, SATURDAY } from './first-use-sample';
 
 // Home (ADR-0023 §4): the pure parts of the page that replaced Start. The page itself is tested in the browser
 // (test/home.spec.ts).
@@ -99,4 +101,19 @@ test('the on-screen keyboard\'s height comes from the visual viewport, and only 
   // Never a negative or a broken figure.
   assert.equal(keyboardInset({ ...open, height: 900 }), 0);
   assert.equal(keyboardInset({ ...open, height: Number.NaN }), 0);
+});
+
+test('the samples: the plant sale is the first-use chat but for its opening line, and each suggestion quotes its decision', () => {
+  const words = (chat: string) => chat.split('\n').filter((_, line) => line !== 2).join('\n');
+  assert.equal(words(PLANT_SALE_SAMPLE.content), words(PLANT_SALE_CHAT));
+  // Not the same text, so a participant's own copy of the test's chat is never taken for the sample.
+  assert.notEqual(PLANT_SALE_SAMPLE.content, PLANT_SALE_CHAT);
+  // The Saturday date: the Sunday one, later in the chat, is then the person's next step.
+  assert.equal(PLANT_SALE_SAMPLE.decision, SATURDAY);
+  for (const sample of [PLANT_SALE_SAMPLE, BACKUP_SAMPLE]) {
+    const { startChar, endChar } = sampleSpan(sample);
+    assert.equal(sample.content.slice(startChar, endChar), sample.decision);
+    assert.equal(sample.content.split(sample.decision).length, 2, 'said once');
+    assert.match(sample.title, /^Sample: /);
+  }
 });

@@ -7,6 +7,7 @@ import {
   waitingFigure, waitingNav, waitingWords,
   DEVICE_WIDTHS, menuWords,
 } from '../src/lib/navigation';
+import { initials, MENU_LINE, menuLine, underPerson } from '../src/lib/menu-line';
 
 /** Every CSS module of the app, as text. */
 function moduleCss(): string[] {
@@ -251,7 +252,9 @@ test('the menu: one label and one short word per item, the current page found fr
   assert.deepEqual(current('/home'), ['Home']);
   assert.deepEqual(current('/files'), ['All files and folders']);
   assert.deepEqual(current('/files?view=waiting'), ['All files and folders']);
-  assert.deepEqual(current('/sources/abc'), ['Sources']);
+  assert.deepEqual(current('/sources/abc'), ['All files and folders']);
+  assert.deepEqual(current('/sources/abc/read'), ['All files and folders']);
+  assert.deepEqual(current('/sources/new'), ['All files and folders']);
   assert.deepEqual(current('/records?reviewState=candidate'), ['Waiting for review']);
   assert.deepEqual(current('/records?reviewState=confirmed'), ['All records']);
   assert.deepEqual(current('/records/abc/supersede'), ['All records']);
@@ -292,6 +295,11 @@ test('the menu\'s order and words are the decided ones (ADR-0023 §4); five labe
   assert.deepEqual(
     [settingsNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav].map(i => i.label),
     ['Settings', 'Sources', 'Current decisions', 'All records', 'Topics and tags', 'Rules', 'Import', 'Export', 'Backup', 'Tokens', 'AI spending', 'Glossary', 'People', 'Shared links', 'Assistants', 'Account'],
+  );
+  // The rarely needed ones stand last there, under "Advanced" (the owner's audit request of 2026-12-25): none left the menu.
+  assert.deepEqual(
+    [settingsNav, ...moreNav, peopleNav, sharingNav, connectorNav, accountNav].filter(i => i.advanced).map(i => i.label),
+    ['Rules', 'Tokens', 'Glossary', 'Shared links', 'Assistants'],
   );
   // The rail of a tablet shows New chat and the ways in under their short words: few enough to fit a short screen, each
   // a short word that is part of its label. Everything else is one press away, in the drawer the rail's button opens
@@ -383,7 +391,7 @@ test('the three device classes switch where lib/navigation says, in every media 
 test('the menu\'s own words are the decided ones, each written once (lib/navigation)', () => {
   assert.deepEqual(menuWords, {
     title: 'Menu', open: 'Open the menu', close: 'Close the menu', searchGo: 'Search', shortcutHint: 'moves here',
-    projects: 'Projects', allProjects: 'All projects', recent: 'Recent', noName: 'You',
+    projects: 'Projects', allProjects: 'All projects', recent: 'Recent', advanced: 'Advanced', noName: 'You',
   });
   // The component writes none of them itself.
   const appNav = readFileSync(join(__dirname, '..', 'src', 'components', 'AppNav.tsx'), 'utf8');
@@ -397,4 +405,23 @@ test('no name in the menu is cut to one line with an ellipsis: a project or a re
   const menu = css.slice(css.indexOf('----- 4 navigation'), css.indexOf('----- 5 components')).replace(/\/\*[\s\S]*?\*\//g, '');
   const cutting = [...menu.matchAll(/([^{}]+)\{[^{}]*text-overflow\s*:\s*ellipsis[^{}]*\}/g)].map(m => m[1]!.trim());
   assert.deepEqual(cutting, []);
+});
+
+test("a project's or a recent item's name is one line of the menu, cut after a word and never inside a letter", () => {
+  assert.equal(menuLine('Refine POII infrastructure'), undefined);
+  const long = 'Delivery planning, summary for the depot team';
+  assert.equal(menuLine(long), 'Delivery planning, summary for');
+  // No space to cut at in the second half of the line: inside the word, never inside a letter or an emoji.
+  assert.equal(menuLine('a'.repeat(MENU_LINE + 5)), 'a'.repeat(MENU_LINE));
+  const family = '👩‍👩‍👧‍👦';
+  assert.equal(menuLine(family.repeat(MENU_LINE + 1)), family.repeat(MENU_LINE));
+  // The menu shows the rest from where the start ends: together they are always the whole name.
+  for (const name of [long, family.repeat(40), 'é'.repeat(40)]) assert.ok(name.startsWith(menuLine(name)!));
+});
+
+test("the person's row says who they are and what it holds, and only what this person has", () => {
+  assert.equal(initials('Sam Lee'), 'SL');
+  assert.equal(initials(' sam '), 'S');
+  assert.equal(underPerson(['manage_people', 'backup']), 'Settings, people, backup');
+  assert.equal(underPerson(['propose']), 'Settings');
 });

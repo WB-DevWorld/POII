@@ -21,7 +21,7 @@ Tests use `node --test` and Playwright. Test data is made up ([fixtures](../../f
 
 ## Running them
 
-- API tests make and drop their own databases. They need `TEST_DATABASE_URL` or `DATABASE_URL`, and a user that may create databases.
+- API tests make and drop their own databases. They need `TEST_DATABASE_URL`, with a user that may create databases. `DATABASE_URL` alone is not enough: without `TEST_DATABASE_URL` they are skipped and the run still passes, so check that it reports `skipped 0`.
 - One file: `cd apps/api && node --import tsx --test test/domain.test.ts`.
 - Browser tests need `pnpm build` first and a **fresh** database, because they share one person and one workspace ([KI-17](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-17)). They run one at a time.
 - One browser file: `pnpm --filter @poii/web exec playwright test test/home.spec.ts`.

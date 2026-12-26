@@ -780,6 +780,96 @@ API field: `registeredBy` (`GET /v1/connector/clients`; ADR-0015 §13)
 | Registered here | `owner` | The owner registered it in POII, on the Assistants page. |
 | Registered itself | `open_registration` | It registered itself while open registration was switched on (POII_CONNECTOR_OPEN_REGISTRATION). |
 
+### Saved chats: from which tool
+
+API field: `tool` (`GET /v1/captures/connections`, `GET /v1/captures/chats`; ADR-0026 §1). Shown on Assistants (`/settings/connector`).
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Claude Code | `claude_code` | Claude Code on your own computer, saving through POII’s hook. |
+| Claude | `claude` | Claude on the web, the desktop app or a phone, saving through the connector when you ask it to. |
+| ChatGPT | `chatgpt` | ChatGPT on the web, saving through the connector when you ask it to. |
+
+### Saved chats: how a tool saves
+
+API field: `way` (`GET /v1/captures/connections`; ADR-0026 §1)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Saved by POII’s hook | `hook` | A small program POII ships runs on your computer after each message and sends it to POII. |
+| Saved through the connector | `connector` | The assistant calls POII’s save tool through the connector, when you ask it to save the chat. |
+
+### Saved chats: how faithful the words are
+
+API field: `fidelity` (`GET /v1/captures/connections`, `GET /v1/captures/chats`; ADR-0026 §1). Also said in the first lines of every saved chat.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Saved word for word | `exact` | The words exactly as they were typed and answered, less any line that looked like a secret, which is withheld and marked. |
+| Retold by the assistant | `retold` | The assistant wrote its own copy of the chat into POII. POII cannot check these words against what was said. |
+
+### Saved chats: connections
+
+API field: `state` (`GET /v1/captures/connections`; ADR-0026 §5)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Waiting for the first message | `waiting` | Connected; nothing has arrived from the tool yet. |
+| Saving | `saving` | Chats from this tool are saved as they happen. |
+| Stopped | `stopped` | Nothing more is saved from this tool. What was saved stays. |
+
+### Saved chats: where a chat stands
+
+API field: `state` (`GET /v1/captures/chats`, and the reply of `POST /v1/captures/messages`; ADR-0026 §11)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Saving | `saving` | New messages of this chat are saved as they arrive. |
+| Finished | `ended` | The tool said the chat ended. If it goes on, its new messages are saved here again. |
+| Saving stopped | `stopped` | Saving was stopped for the tool this chat came from. What was saved stays. |
+| Stopped at POII’s limit | `limit` | The chat reached the most POII saves for one chat. Later messages are counted, not saved. |
+| Deleted in POII | `deleted` | Someone deleted this chat in POII. Its new messages are not saved; it is never brought back. |
+
+### Saved chats: messages not saved
+
+API field: `reason` (`refused` in the reply of `POST /v1/captures/messages`) and `notSaved` (`GET /v1/captures/chats`; ADR-0026 §8, §9)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Not saved: changed after it was saved | `changed` | The tool sent this message again with other words. The first words stay. |
+| Not saved: larger than POII’s limit | `too_large` | The message is longer than POII saves for one message. A note with its size stands in its place; nothing is cut silently. |
+| Not saved: the chat was deleted | `deleted` | Someone deleted the chat in POII, so its new messages are dropped and counted. |
+| Not saved: an answer without its prompt | `alone` | POII keeps an answer only when it follows a prompt that was typed, and this one’s prompt never arrived. |
+| Not saved: the chat reached POII’s limit | `limit` | The chat already holds the most POII saves for one chat, so this message is counted, not saved. |
+
+### Saved chats: why kept away from AI
+
+API field: `neverSendReason` (`GET /v1/captures/chats`; ADR-0026 §6). Whether a chat is kept away from AI is its source’s own setting; this says why saving set it.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Kept away from AI by its connection | `connection` | The tool was connected with "Keep chats from this tool away from AI". |
+| Kept away from AI at the tool’s request | `tool` | The tool asked POII to keep this chat away from AI. A tool can only ask for more care, never less. |
+| Contains a never-send passage | `passage` | A message in this chat contains a passage from a source marked never send to AI, so the whole chat is kept away from AI. |
+
+### Saved chats: what a tool sends
+
+API field: `saves` (`GET /v1/captures/chats`, and the capture request; ADR-0026 §3: the hook's `capture` setting)
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Prompts | `prompts` | The prompts the person sent are saved. |
+| Answers | `answers` | The assistant’s final answers are saved. |
+
+### Saved chats: new chats and AI
+
+API field: `aiAllowed` of a connection (`GET /v1/captures/connections`; ADR-0026 §6). Chosen when a tool is connected on the Assistants page, with nothing preselected; afterwards it can only be tightened there. Each chat keeps the setting it was saved with.
+
+| Shown as | Code | Meaning |
+| --- | --- | --- |
+| Keep chats from this tool away from AI | `false` | Each new chat saved from this tool is marked never send to AI. Only a person with authority can allow one later, in POII. |
+| Chats from this tool may be sent to AI | `true` | New chats saved from this tool may be sent to AI, like any source that allows it. The tool, or a copied never-send passage, can still keep one away from AI. |
+
 ### AI organising: why a suggestion was left out
 
 API field: `dropped` (the reply of an organising request; ADR-0021 §6). Nothing of an item left out was stored.

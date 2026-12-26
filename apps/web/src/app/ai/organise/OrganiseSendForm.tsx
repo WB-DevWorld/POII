@@ -20,6 +20,7 @@ import { aiReuseChoiceTerms, codeTitle, labelOf } from '@/lib/labels';
 import { executeOrganiseAction, type OrganiseSendState } from './actions';
 import { organiseHref } from './logic';
 import { OrganiseResult } from './OrganiseResult';
+import styles from './organise.module.css';
 
 type Props = {
   previewId: string;
@@ -84,7 +85,7 @@ export function OrganiseSendForm(props: Props) {
   const offer = gone ? null : reuse;
   const choices: ReuseChoice[] = repeat ? [repeat] : gone ? ['again'] : offer ? ['use', 'again'] : ['default'];
   return (
-    <form action={formAction} onSubmit={onSubmit} aria-label="Send to AI" data-testid="organise-send-form" aria-busy={pending}>
+    <form action={formAction} onSubmit={onSubmit} className={`card ${styles.form}`} aria-label="Send to AI" data-testid="organise-send-form" aria-busy={pending}>
       {problem ? (
         <div data-testid="organise-send-problem" data-code={problem.code}>
           <ProblemNotice

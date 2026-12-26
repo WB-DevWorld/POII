@@ -6,6 +6,7 @@ import { safeNextPath } from '@/lib/session';
 import { accessLobbySignInAction, signInAction } from './actions';
 import { accessLobbyMessage } from './accesslobby/flow';
 import { accessLobbyStatus } from './accesslobby/start';
+import s from './signin.module.css';
 
 const SIGNED_OUT: Record<string, string> = {
   all: 'Signed out on every device.',
@@ -25,8 +26,12 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
   // #17: AccessLobby is offered only when the API has it configured.
   const accessLobby = await accessLobbyStatus();
   const accessLobbyCode = first(params.accesslobby);
+  // Refused for this AccessLobby account (no grant, not connected): the next try asks AccessLobby for a new login, so
+  // another account can be chosen instead of AccessLobby reusing the one it is signed in with (peer guide §9).
+  const otherAccount = accessLobbyCode === 'no_access' || accessLobbyCode === 'not_linked';
+  const freshLogin = otherAccount || accessLobbyCode === 'session_ended' || accessLobbyCode === 'email_not_verified';
   return (
-    <section>
+    <section className={s.column}>
       {/* ADR-0015 §10: whoever signed out or is about to sign in, the copies kept for reading offline go. */}
       <ClearOfflineStore />
       <h1>Sign in</h1>
@@ -59,7 +64,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
           </details>
         </div>
       ) : null}
-      <p className="lede" data-testid="page-purpose">Sign in with your POII login and password. You stay signed in until you sign out or the session expires.</p>
+      <p className="lede" data-testid="page-purpose">POII keeps what you said, what you decided and where it came from. Sign in with your POII login and password. You stay signed in until you sign out or the session expires.</p>
       <ActionForm action={signInAction} className="card stack" aria-label="Sign in" testId="signin-form">
         <input type="hidden" name="next" value={next} />
         <label htmlFor="signin-login">Login</label>
@@ -74,17 +79,22 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
         <ActionForm action={accessLobbySignInAction} className="card stack" aria-label="Sign in with AccessLobby" testId="accesslobby-signin-form">
           <input type="hidden" name="next" value={next} />
           {/* After "session ended" or an unverified email, AccessLobby is asked for a new login (peer guide §9). */}
-          {accessLobbyCode === 'session_ended' || accessLobbyCode === 'email_not_verified' ? <input type="hidden" name="fresh" value="1" /> : null}
+          {freshLogin ? <input type="hidden" name="fresh" value="1" /> : null}
           <p className="hint">
             Works once your AccessLobby account is connected to this POII (Account page, after a password sign-in). If AccessLobby cannot be reached, this button says so; password sign-in above is unaffected.
           </p>
           <div className="row actions">
-            <SubmitButton className="secondary">{accessLobbyCode === 'session_ended' || accessLobbyCode === 'email_not_verified' ? 'Sign in with AccessLobby again' : 'Sign in with AccessLobby'}</SubmitButton>
+            <SubmitButton className="secondary">{otherAccount ? 'Use a different AccessLobby account' : freshLogin ? 'Sign in with AccessLobby again' : 'Sign in with AccessLobby'}</SubmitButton>
           </div>
         </ActionForm>
       ) : null}
+      <details className="hint" data-testid="what-is-poii">
+        <summary className="fold">What is POII?</summary>
+        A record of your conversations and files, and of the decisions, facts and open questions in them. Each one quotes the words it rests on, says who confirmed it and shows
+        what it replaced, so you and any AI you use can pick up where you stopped. To join someone&rsquo;s POII, ask its owner for an invitation link.
+      </details>
       <details className="hint">
-        <summary>For the person who set up POII</summary>
+        <summary className="fold">For the person who set up POII</summary>
         On first start the API creates the owner from <span className="mono">POII_OWNER_LOGIN</span> and{' '}
         <span className="mono">POII_OWNER_BOOTSTRAP_PASSWORD</span> while no sign-in user exists. Remove the password setting afterwards.
       </details>
