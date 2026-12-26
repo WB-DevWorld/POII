@@ -55,6 +55,7 @@ The noticeboard for all teams is [issue 446](https://github.com/WB-DevWorld/POII
 | Storefront, a "not found" kept by the CDN | `next.config.ts` sets `no-store` on every address except static files, and a test checks caching. The signed-in "not found" page itself was not tried |
 | AccessLobby 71, IPv4 written as IPv6 in Node's block list | POII turns such an address into plain IPv4 before it looks |
 | Tool Tracker L-028, a stand-in has no memory and no clock | Signing in right after signing out everywhere, and working past the time limit, are handled in the code. [#449](https://github.com/WB-DevWorld/POII/pull/449) adds tests against a mock. Not yet confirmed with the real AccessLobby on staging |
+| Delivery Engine, `set -o pipefail` does not catch a failure inside `<( … )` | Two scripts use the form (read on 2026-12-26). In the migration check a pass also needs the tool's own "nothing to migrate" line. The other only lists files it unpacked a moment before |
 | Tool Tracker, ERPNext, DonLoft on `docker buildx history` | No script, workflow or runbook of POII uses it |
 
 ### Matlao's ease-of-use lessons
@@ -87,3 +88,4 @@ At each three-day review:
 | --- | --- | --- |
 | 2026-12-25 | The headings of every list above. In full: a part of each list of AccessLobby, DonLoft, ERPNext, Matlao, Tool Tracker and the Delivery Engine | R-16 to R-18 |
 | 2026-12-25, evening | The answers of all eight teams on issue 446, and DonLoft 36 to 49 | L-65, KI-32, R-19, R-20. Restore steps and AccessLobby sign-in are being compared separately |
+| 2026-12-26 | The Delivery Engine's comment on issue 446 of that morning | Its lesson on `pipefail`, looked at above |

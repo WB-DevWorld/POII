@@ -31,6 +31,7 @@ All of this is **recommendation**. It is a list to choose from and not a plan: [
 | R-17 | Test many people using one workspace at the same moment, on a throwaway copy | Medium | [DonLoft 27](FROM_OTHER_TEAMS.md) |
 | R-18 | When production is set up, stop everything and start it again, and write down what happens | Small | [AccessLobby 21](FROM_OTHER_TEAMS.md) |
 | R-20 | Run one set of date tests in a time zone other than UTC | Small | [Delivery Engine 74](FROM_OTHER_TEAMS.md) |
+| R-21 | When several approved changes wait, join them on a scratch branch and run page weight and the sign-in browser tests before the first one merges | Small | [L-67](LESSONS_LEARNED.md#l-67) |
 
 ## For POII, later
 

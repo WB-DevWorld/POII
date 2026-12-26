@@ -18,6 +18,7 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
   - [L-07](#l-07) Deploy the commit that was built, not the one the run is labelled with
   - [L-08](#l-08) CI time is a budget too
   - [L-09](#l-09) Two green changes can make a red main
+  - [L-67](#l-67) Test approved changes together before they merge together
   - [L-10](#l-10) Finish first, then ask for approval
   - [L-11](#l-11) Stacked branches and squash merges fight each other
   - [L-12](#l-12) Numbered migrations need one hand
@@ -174,6 +175,15 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 - **What happened:** `main` failed after changes merged that had each passed alone. One had tightened the type check, the other added a file that broke it.
 - **Why:** Each was tested against an older `main`.
 - **Do this:** Require the branch to be up to date, or use a merge queue. If that costs too much, fix `main` before anything else merges.
+
+<a id="l-67"></a>
+
+### L-67 · Test approved changes together before they merge together
+
+- **From:** T18 · [#426](https://github.com/WB-DevWorld/POII/pull/426), [#448](https://github.com/WB-DevWorld/POII/pull/448), [#450](https://github.com/WB-DevWorld/POII/pull/450)
+- **What happened:** On 2026-12-26 eight changes that had waited for approval merged within eight minutes. [#426](https://github.com/WB-DevWorld/POII/pull/426) and [#448](https://github.com/WB-DevWorld/POII/pull/448) had each passed every check alone. Together the Reader needed 170.1 KB of JavaScript, against a limit of 170.0 KB. `main` failed, and the staging deploy had to wait for a repair ([#450](https://github.com/WB-DevWorld/POII/pull/450)). CI stops at its first failure, so it never reached a second one: a sign-in test from one change expected dates in the form that the other had changed. The repair's local run found it.
+- **Why:** This is [L-09](#l-09) again. A limit shared by all pages is spent by every change, and each branch saw only its own part. The longer changes wait for approval, the more of them merge at once.
+- **Do this:** Before several approved changes merge close together, join them on a scratch branch and run at least the page weight check and the sign-in browser tests. Run the later steps too when an early one fails. Watch what is left of a shared limit, not only whether it is passed.
 
 <a id="l-10"></a>
 
