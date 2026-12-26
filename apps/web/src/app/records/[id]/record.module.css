@@ -497,7 +497,8 @@
 }
 
 /* A link in a small line: a 44 px target around its words (::after) that opens no gap between the lines and leaves
-   the link's own box off the words beside it. */
+   the link's own box off the words beside it. In pixels, not rem: a line of
+   large text is tall enough by itself, and the target must not run out below the list. */
 .evidenceFrom a,
 .known a {
   position: relative;
@@ -509,7 +510,7 @@
 .known a::after {
   content: '';
   position: absolute;
-  inset: min(0px, calc((100% - var(--target)) / 2)) 0;
+  inset: min(0px, calc((100% - 44px) / 2)) 0;
 }
 
 .part a {
