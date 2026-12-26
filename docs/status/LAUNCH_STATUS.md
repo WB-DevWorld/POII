@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-26 08:04 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-26 08:19 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -40,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 26 December 08:04 UTC |
+| Staging serves `5f56648`, the newest `main`; database migrations are current (0023) | `/health/version` and `/health/ready`, last read 26 December 08:19 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -77,7 +77,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 26 December 08:04 UTC |
+| Pull request | State at 26 December 08:19 UTC |
 | --- | --- |
 | #433 a refused AccessLobby sign-in says why and offers a different account | Its tests passed; it waits only for the owner's approval on GitHub, because it changes sign-in |
 | #438 the approved additions for after the launch, in the plan and marked as not built | Documents only, but it changes the build plan, so it needs the owner's approval; not urgent. Its tests passed |
@@ -170,7 +170,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-26 05:19 UTC: No change here since 05:04. POII staging is healthy on 5f56648 and AccessLobby's staging sign-in answers. The seven pull requests still wait for the owner's review. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
 - 2026-12-26 05:34 UTC: Other teams' work reviewed (135th): nothing asked of POII. The ERPNext, PIM and Bridge team accepted both of POII's later points on its product workflow and is building them today (CETECH-ERPNext issue 157, 05:15 UTC). A real sign-in passed on AccessLobby's newest staging release at the CETECH shop. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-26 05:49 UTC: No change here since 05:34. POII staging is healthy on 5f56648 and AccessLobby's staging sign-in answers. The seven pull requests still wait for the owner's review. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
 - 2026-12-26 06:04 UTC: Other teams' work reviewed (136th): nothing asked of POII, and no other team's staging or production version that POII uses has changed since 05:34. ERPNext's production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
@@ -182,3 +181,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-26 07:34 UTC: Other teams' work reviewed (139th): nothing asked of POII. The ERPNext team's checks for PIM 0.37.0 and Bridge 0.31.0 are running; both are for after the opening. Its production update, proposed for Sunday 27 December in the morning, still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
 - 2026-12-26 07:49 UTC: No change here since 07:34. The ERPNext team released PIM 0.37.0 and Bridge 0.31.0 for staging only; production is unchanged. POII staging is healthy on 5f56648 and AccessLobby's staging sign-in answers. The seven pull requests still wait for the owner's review. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
 - 2026-12-26 08:04 UTC: Other teams' work reviewed (140th): nothing asked of POII. The quiet hours on the shared staging server have begun and end at 14:00 UTC. The shops' teams expect Sunday's production update to stay on the earlier, tested versions; ERPNext's update still waits for the owner's confirmation. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC). POII staging is healthy on 5f56648.
+- 2026-12-26 08:19 UTC: No change here since 08:04. POII staging is healthy on 5f56648 and AccessLobby's staging sign-in answers. The seven pull requests still wait for the owner's review. The laptop is still not reachable, and the local copy of this file is behind (last: 25 December, 00:04 UTC).
