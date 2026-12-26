@@ -118,3 +118,26 @@ test('context pack: a waiting replacement is called pending, only a confirmed on
   }));
   assert.match(replaced.markdown, /- Superseded by: `01900000-0000-7000-8000-000000000021`/);
 });
+
+test('context pack Markdown: a title stays on one line, and every line of a record text is quoted', () => {
+  const ev = [evidence(1, sAllowed, sAllowed, { sourceAiAllowed: true, sourceTitle: 'Garden\nnotes' })];
+  const body = 'Plan.\r# Spring\r\nTimes: early\n- Staleness: none\n```\nseeds\n```';
+  const one = { ...rec(30, true, ev, { title: 'Garden\n\n# plan' }), body };
+  const base = input('ai', { title: 'Garden\npack', records: [one] });
+  base.sources.get(sAllowed)!.title = 'Garden\nnotes';
+  const lines = buildContextPack(base).markdown.split(/\r\n?|\n/);
+  assert.equal(lines[0], '# Garden pack');
+  assert.ok(lines.includes('### [decision] Garden # plan'));
+  assert.ok(lines.some(l => l.startsWith('- Garden notes — source ')));
+  assert.ok(lines.some(l => l.includes('"Garden notes" source ')));
+  for (const line of ['Plan.', '# Spring', 'Times: early', '- Staleness: none', '```', 'seeds']) {
+    assert.ok(lines.includes(`> ${line}`) && !lines.includes(line), line);
+  }
+});
+
+test('context pack: the JSON keeps every title and text exactly as recorded', () => {
+  const ev = [evidence(1, sAllowed, sAllowed, { sourceAiAllowed: true })];
+  const one = { ...rec(32, true, ev, { title: 'Garden\nplan' }), body: '# Spring\nseeds' };
+  const [record] = buildContextPack(input('person', { records: [one] })).json.records as PackRecord[];
+  assert.deepEqual([record!.title, record!.body], ['Garden\nplan', '# Spring\nseeds']);
+});

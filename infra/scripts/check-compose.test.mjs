@@ -243,6 +243,24 @@ describe('check_compose.py', { skip }, () => {
     fails(/migrate must not receive POII_CONNECTOR_RATE_LIMIT_PER_MINUTE/, c => { c.services.migrate.environment.POII_CONNECTOR_RATE_LIMIT_PER_MINUTE = '60'; });
   });
 
+  test('saving chats from connected tools reaches the API only, and is off with the API\'s own limits by default', () => {
+    const api = rendered.services.api.environment;
+    assert.equal(api.POII_CAPTURE_ENABLED, 'false');
+    for (const key of ['POII_CAPTURE_MAX_MESSAGE_CHARS', 'POII_CAPTURE_MAX_CHAT_CHARS', 'POII_CAPTURE_RATE_LIMIT_PER_MINUTE']) {
+      assert.equal(api[key], '', key);
+    }
+    const on = render({ POII_CAPTURE_ENABLED: 'true', POII_CAPTURE_RATE_LIMIT_PER_MINUTE: '30' }).services;
+    assert.equal(on.api.environment.POII_CAPTURE_ENABLED, 'true');
+    assert.equal(on.api.environment.POII_CAPTURE_RATE_LIMIT_PER_MINUTE, '30');
+    for (const name of ['db', 'storage-init', 'migrate', 'web']) {
+      assert.ok(!JSON.stringify(on[name]).includes('POII_CAPTURE_'), `${name} receives nothing of it`);
+    }
+    fails(/POII_CAPTURE_ENABLED must default to false/, c => { c.services.api.environment.POII_CAPTURE_ENABLED = 'true'; });
+    fails(/api must receive POII_CAPTURE_ENABLED/, c => { delete c.services.api.environment.POII_CAPTURE_ENABLED; });
+    fails(/POII_CAPTURE_MAX_CHAT_CHARS must have no default/, c => { c.services.api.environment.POII_CAPTURE_MAX_CHAT_CHARS = '10000'; });
+    fails(/web must not receive POII_CAPTURE_ENABLED/, c => { c.services.web.environment.POII_CAPTURE_ENABLED = 'false'; });
+  });
+
   test('error tracking reaches the API and the web app only, and has no default', () => {
     const dsn = 'https://publickey@errors.example.com/1';
     for (const name of ['api', 'web']) {

@@ -1,21 +1,29 @@
 .story {
-  max-width: 70ch;
-  margin: 1rem 0 2rem;
-  padding: 1rem 1.25rem;
+  min-width: 0;
+  padding: 1.5rem;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
 }
 
+@media (width < 43.75em) {
+  .story {
+    padding: 1.125rem 1rem;
+  }
+}
+
+.story > :last-child {
+  margin-bottom: 0;
+}
+
+/* The card's title, a section heading's size (globals.css h2); the parts under it have small headings. */
 .heading {
-  margin-top: 0;
-  font-size: var(--text-xl);
+  margin: 0 0 0.75rem;
 }
 
 .sub {
-  font-size: var(--text-lg);
-  margin: 1.25rem 0 0.5rem;
+  margin: 1.5rem 0 0.5rem;
 }
 
 .now {
@@ -34,36 +42,86 @@
   overflow-wrap: anywhere;
 }
 
-/* The quote, tinted and edged in the record's kind colour (data-kind on the list, globals.css section 6). Long
-   reading: sans, 17.5 px, 1.7 (ADR-0023 §3). */
+/* The exact words, under the yellow marker as everywhere (ADR-0023 §3). Long reading: sans, 17.5 px, 1.7. */
 .quote {
-  margin: 0 0 0.25rem;
-  padding: 0.75rem 1rem;
-  border-left: 3px solid var(--kind-line, var(--accent));
-  background: var(--kind-bg, var(--bg));
+  margin: 0;
   font-size: var(--text-reading);
   line-height: var(--leading-reading);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
+.quote mark {
+  padding: 0.125rem 0.1875rem;
+  border-radius: 0.25rem;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.quotes > li + li {
+  margin-top: 1rem;
+}
+
 .meta {
   color: var(--muted);
   font-size: var(--text-sm);
-  margin: 0 0 0.75rem;
+  margin: 0.375rem 0 0;
 }
 
-.meta a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
+/* A 44 px target around a link's words (::after) that opens no gap between the lines and leaves the link's own box off
+   the words beside it. In pixels, not rem: a line of
+   large text is tall enough by itself, and the target must not run out below the list. */
+.meta a,
+.related a {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.meta a::after,
+.related a::after {
+  content: '';
+  position: absolute;
+  inset: min(0px, calc((100% - 44px) / 2)) 0;
+}
+
+/* The records said around it: the title, then what it is, at the row's end or under a title that needs the room. */
+.related {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.related li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.125rem 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line-soft);
+  overflow-wrap: anywhere;
+}
+
+.related li:first-child {
+  padding-top: 0.25rem;
+  border-top: 0;
+}
+
+.related li:last-child {
+  padding-bottom: 0;
+}
+
+.about {
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 /* The story as a timeline: the time, a dot on a line, what happened. The dot says what kind of step it was:
    dashed for a suggestion, green for a confirmation or a stage reached, red for a rejection, hollow for a step
    still ahead. The words say it too; the dots only help the eye. */
 .timeline {
-  --when-width: 9.5rem;
+  --when-width: 10.25rem;
   --dot-col: 1.25rem;
   list-style: none;
   padding: 0;
@@ -98,10 +156,13 @@
   display: block;
 }
 
+.timeline:not(:has(+ .ahead)) li:last-child {
+  padding-bottom: 0;
+}
+
 .when {
   color: var(--muted);
   font-size: var(--text-sm);
-  text-align: right;
   padding-top: 0.1rem;
 }
 
@@ -151,7 +212,6 @@
   .when {
     grid-column: 2;
     grid-row: 1;
-    text-align: left;
   }
   .dot {
     grid-column: 1;

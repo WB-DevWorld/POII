@@ -4,9 +4,10 @@
 // contract gains a code without a label.
 //
 // Two layers: the codes in `@poii/contracts` are what the API, the MCP server, exports and agents use, and they
-// never change here. Each code has exactly one label for people, defined only in this file. A page shows the
-// label and keeps the code in `data-code` (and in the tooltip), so a test, a script or a curious reader can
-// still see exactly which code a word stands for. Change a label here and in docs/glossary.md together.
+// never change here. Each code has exactly one label for people, defined only in this file or, for the words of a record
+// itself, in record-labels.ts, which this file gives out again. A page shows the label and keeps the code in `data-code`
+// (and in the tooltip), so a test, a script or a curious reader can still see exactly which code a word stands for.
+// Change a label there and in docs/glossary.md together.
 import type {
   AiAllowanceState,
   AiCapScope,
@@ -27,6 +28,14 @@ import type {
   AssignmentMadeBy,
   AssignmentState,
   AssignmentView,
+  CaptureChatState,
+  CaptureConnectionState,
+  CaptureFidelity,
+  CaptureNeverSendReason,
+  CaptureRefusedReason,
+  CaptureSaves,
+  CaptureTool,
+  CaptureWay,
   ChatCoverage,
   ChatItemLabel,
   ChatScopeKind,
@@ -40,15 +49,12 @@ import type {
   ImportDecision,
   ImportItemStatus,
   ImportItemView,
-  ActorKind,
   AnchorResult,
-  Authority,
   BrowseView,
   EvidenceRole,
   IdentifierKind,
   KnownByState,
   LabelKind,
-  LifecycleStatus,
   LinkKind,
   LinkMadeBy,
   MemberRole,
@@ -57,100 +63,21 @@ import type {
   OpeningScreen,
   OrganiseRunSourceOutcome,
   OrganiseRunStop,
-  RecordKind,
-  ReviewState,
   RuleAction,
   RuleCondition,
   ShareLinkKind,
   ShareLinkState,
   ShareViewerClient,
   SourceView,
-  StatedRole,
-  StatementMode,
   SuggestionKind,
-  TimeStatus,
 } from '@poii/contracts';
+import {
+  actorKindTerms, authorityTerms, lifecycleStatusTerms, recordKindTerms, reviewStateTerms, statedRoleTerms, statementModeTerms, timeStatusTerms,
+  type Term, type Vocabulary,
+} from './record-labels';
 import type { ThemeChoice } from './theme';
 
-export type Term = { label: string; meaning: string };
-
-type Vocabulary<C extends string> = Record<C, Term>;
-
-export const recordKindTerms: Vocabulary<RecordKind> = {
-  fact: { label: 'Fact', meaning: 'Something that is or was true.' },
-  requirement: { label: 'Requirement', meaning: 'Something that must be true or must be done.' },
-  decision: { label: 'Decision', meaning: 'A choice that was made.' },
-  question: { label: 'Open question', meaning: 'Something not yet answered or decided.' },
-};
-
-/**
- * A shape for each kind, shown beside its word and in its colour, so a kind never depends on colour alone (the
- * reading-first sketches: "kind is shown by word, shape and colour together"). Decorative: always aria-hidden.
- */
-export const recordKindShapes: Record<RecordKind, string> = { decision: '◆', requirement: '■', fact: '●', question: '▲' };
-
-/** The kinds counted in a heading ("Decisions · 3"). */
-export const recordKindPlurals: Record<RecordKind, string> = {
-  fact: 'Facts',
-  requirement: 'Requirements',
-  decision: 'Decisions',
-  question: 'Open questions',
-};
-
-/** The shape for a kind; a code this table does not know gets none. */
-export function shapeOf(kind: string): string {
-  return (recordKindShapes as Record<string, string>)[kind] ?? '';
-}
-
-export const reviewStateTerms: Vocabulary<ReviewState> = {
-  candidate: {
-    label: 'Awaiting review',
-    meaning: 'Saved, but nobody with authority has confirmed it yet. Agents and exports treat it as unconfirmed.',
-  },
-  confirmed: { label: 'Confirmed', meaning: 'A person with authority confirmed it. The confirmation is recorded with name and time.' },
-  rejected: { label: 'Rejected', meaning: 'A person with authority rejected it, with a reason. It is kept for history.' },
-};
-
-export const lifecycleStatusTerms: Vocabulary<LifecycleStatus> = {
-  proposed: { label: 'Proposed', meaning: 'Suggested, not decided.' },
-  decided: { label: 'Decided', meaning: 'Agreed, not yet carried out.' },
-  implemented: { label: 'Implemented', meaning: 'Carried out or put in place.' },
-  observed: { label: 'Seen in practice', meaning: 'Someone saw it to be true in reality, at the observed time.' },
-  unknown: { label: 'Stage not known', meaning: 'Nobody has said where it stands. Not the same as "no".' },
-};
-
-export const statedRoleTerms: Vocabulary<StatedRole> = {
-  owner: { label: 'Owner', meaning: 'The workspace owner said it.' },
-  assistant: { label: 'AI assistant', meaning: 'An AI assistant said or wrote it. Never counts as the owner speaking.' },
-  third_party: { label: 'Someone else', meaning: 'A person other than the owner said it, such as a colleague or supplier.' },
-  unknown: { label: 'Role not known', meaning: 'It is not recorded in which role it was said.' },
-};
-
-export const statementModeTerms: Vocabulary<StatementMode> = {
-  quoted: { label: 'Exact quote', meaning: 'The words are quoted exactly from the source.' },
-  pasted: { label: 'Pasted text', meaning: 'Text pasted in as it was, for example from a chat.' },
-  paraphrased: { label: 'In other words', meaning: 'A summary or paraphrase of what the source says.' },
-  ai_extracted: { label: 'Drafted by AI', meaning: 'An AI drafted it from the source. It stays awaiting review until a person confirms it.' },
-};
-
-export const timeStatusTerms: Vocabulary<TimeStatus> = {
-  known: { label: 'Known', meaning: 'The time is known and recorded.' },
-  unknown: { label: 'Not known', meaning: 'Nobody has recorded the time. Not the same as "never".' },
-  not_applicable: { label: 'Not applicable', meaning: 'A time does not make sense for this record.' },
-  conflicting: { label: 'Sources disagree', meaning: 'Sources give different times. Each competing value is listed.' },
-};
-
-export const actorKindTerms: Vocabulary<ActorKind> = {
-  person: { label: 'Person', meaning: 'A human.' },
-  ai_assistant: { label: 'AI assistant', meaning: 'An AI assistant such as ChatGPT or Claude.' },
-  agent_token: { label: 'Agent with a token', meaning: 'A program or AI agent using an access token.' },
-  system: { label: 'POII itself', meaning: 'A change POII made on its own, such as re-anchoring a passage.' },
-};
-
-export const authorityTerms: Vocabulary<Authority> = {
-  owner: { label: 'owner', meaning: 'The workspace owner, who can confirm anything.' },
-  delegated: { label: 'delegated', meaning: 'Someone the owner gave authority to confirm.' },
-};
+export * from './record-labels';
 
 /** A person's role in the workspace (ADR-0016): fixed when they join; to change it, remove them and invite them again. */
 export const memberRoleTerms: Vocabulary<MemberRole> = {
@@ -740,18 +667,87 @@ export const organiseRunStopTerms: Vocabulary<OrganiseRunStop> = {
   unavailable: { label: 'Stopped: AI not available', meaning: 'AI, the provider or the tier could no longer be used, or the person who started the run may no longer use AI. Nothing more was sent.' },
 };
 
-/** The label for a code; an unknown code is shown as it is, so nothing is ever hidden. */
-export function labelOf(terms: Record<string, Term>, code: string | null | undefined): string {
-  if (!code) return '';
-  return terms[code]?.label ?? code.replace(/_/g, ' ');
-}
+/** ADR-0026 §1 and §11: how faithful a saved chat's words are (`fidelity` of a saved chat or connection). */
+export const captureFidelityTerms: Vocabulary<CaptureFidelity> = {
+  exact: { label: 'Saved word for word', meaning: 'The words exactly as they were typed and answered, less any line that looked like a secret, which is withheld and marked.' },
+  retold: {
+    label: 'Retold by the assistant',
+    meaning: 'The assistant wrote its own copy of the chat into POII. POII cannot check these words against what was said.',
+  },
+};
 
-/** Tooltip text: what the word means, plus the code the API and agents use. */
-export function codeTitle(terms: Record<string, Term>, code: string | null | undefined): string | undefined {
-  if (!code) return undefined;
-  const meaning = terms[code]?.meaning;
-  return meaning ? `${meaning} (code: ${code})` : `code: ${code}`;
-}
+/** ADR-0026 §1: the tool a chat was saved from (`tool` of a saved chat or connection). */
+export const captureToolTerms: Vocabulary<CaptureTool> = {
+  claude_code: { label: 'Claude Code', meaning: 'Claude Code on your own computer, saving through POII’s hook.' },
+  claude: { label: 'Claude', meaning: 'Claude on the web, the desktop app or a phone, saving through the connector when you ask it to.' },
+  chatgpt: { label: 'ChatGPT', meaning: 'ChatGPT on the web, saving through the connector when you ask it to.' },
+};
+
+/** ADR-0026 §1: how a tool saves chats (`way` of a connection). */
+export const captureWayTerms: Vocabulary<CaptureWay> = {
+  hook: { label: 'Saved by POII’s hook', meaning: 'A small program POII ships runs on your computer after each message and sends it to POII.' },
+  connector: { label: 'Saved through the connector', meaning: 'The assistant calls POII’s save tool through the connector, when you ask it to save the chat.' },
+};
+
+/** ADR-0026 §11: where a saved chat stands (`state` of a saved chat). */
+export const captureChatStateTerms: Vocabulary<CaptureChatState> = {
+  saving: { label: 'Saving', meaning: 'New messages of this chat are saved as they arrive.' },
+  ended: { label: 'Finished', meaning: 'The tool said the chat ended. If it goes on, its new messages are saved here again.' },
+  stopped: { label: 'Saving stopped', meaning: 'Saving was stopped for the tool this chat came from. What was saved stays.' },
+  limit: { label: 'Stopped at POII’s limit', meaning: 'The chat reached the most POII saves for one chat. Later messages are counted, not saved.' },
+  deleted: { label: 'Deleted in POII', meaning: 'Someone deleted this chat in POII. Its new messages are not saved; it is never brought back.' },
+};
+
+/** ADR-0026 §8, §9 and §11: why POII did not keep a message's text (`reason` of a refused message, and the counts). */
+export const captureRefusedReasonTerms: Vocabulary<CaptureRefusedReason> = {
+  changed: { label: 'Not saved: changed after it was saved', meaning: 'The tool sent this message again with other words. The first words stay.' },
+  too_large: {
+    label: 'Not saved: larger than POII’s limit',
+    meaning: 'The message is longer than POII saves for one message. A note with its size stands in its place; nothing is cut silently.',
+  },
+  deleted: { label: 'Not saved: the chat was deleted', meaning: 'Someone deleted the chat in POII, so its new messages are dropped and counted.' },
+  alone: { label: 'Not saved: an answer without its prompt', meaning: 'POII keeps an answer only when it follows a prompt that was typed, and this one’s prompt never arrived.' },
+  limit: { label: 'Not saved: the chat reached POII’s limit', meaning: 'The chat already holds the most POII saves for one chat, so this message is counted, not saved.' },
+};
+
+/** ADR-0026 §5: where a connected tool stands (`state` of a connection). */
+export const captureConnectionStateTerms: Vocabulary<CaptureConnectionState> = {
+  waiting: { label: 'Waiting for the first message', meaning: 'Connected; nothing has arrived from the tool yet.' },
+  saving: { label: 'Saving', meaning: 'Chats from this tool are saved as they happen.' },
+  stopped: { label: 'Stopped', meaning: 'Nothing more is saved from this tool. What was saved stays.' },
+};
+
+/** ADR-0026 §6: why saving made a chat never send to AI (`neverSendReason` of a saved chat). */
+export const captureNeverSendReasonTerms: Vocabulary<CaptureNeverSendReason> = {
+  connection: { label: 'Kept away from AI by its connection', meaning: 'The tool was connected with "Keep chats from this tool away from AI".' },
+  tool: { label: 'Kept away from AI at the tool’s request', meaning: 'The tool asked POII to keep this chat away from AI. A tool can only ask for more care, never less.' },
+  passage: {
+    label: 'Contains a never-send passage',
+    meaning: 'A message in this chat contains a passage from a source marked never send to AI, so the whole chat is kept away from AI.',
+  },
+};
+
+/** ADR-0026 §3: what a tool sends of a chat (`saves` of a saved chat; the hook's `capture` setting). */
+export const captureSavesTerms: Vocabulary<CaptureSaves> = {
+  prompts: { label: 'Prompts', meaning: 'The prompts the person sent are saved.' },
+  answers: { label: 'Answers', meaning: 'The assistant’s final answers are saved.' },
+};
+
+/**
+ * ADR-0026 §6: a connection's never-send choice for the chats it saves from now on (`aiAllowed` of a connection; a
+ * boolean, so not a contract enum). Chosen when the tool is connected, with nothing preselected; afterwards only
+ * tightened on the Assistants page.
+ */
+export const captureAiChoiceTerms: Record<'true' | 'false', Term> = {
+  false: {
+    label: 'Keep chats from this tool away from AI',
+    meaning: 'Each new chat saved from this tool is marked never send to AI. Only a person with authority can allow one later, in POII.',
+  },
+  true: {
+    label: 'Chats from this tool may be sent to AI',
+    meaning: 'New chats saved from this tool may be sent to AI, like any source that allows it. The tool, or a copied never-send passage, can still keep one away from AI.',
+  },
+};
 
 /** Everything the glossary page and docs/glossary.md list, in this order. */
 export const glossary: { heading: string; field: string; terms: Record<string, Term> }[] = [
@@ -822,6 +818,15 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Assistants: what they may do', field: 'scopes (connector)', terms: connectorScopeTerms },
   { heading: 'Assistants: connections', field: 'state (connector connections)', terms: connectorGrantStateTerms },
   { heading: 'Assistants: how they were registered', field: 'registeredBy (connector)', terms: connectorRegisteredByTerms },
+  { heading: 'Saved chats: from which tool', field: 'tool (saved chats)', terms: captureToolTerms },
+  { heading: 'Saved chats: how a tool saves', field: 'way (saved chats)', terms: captureWayTerms },
+  { heading: 'Saved chats: how faithful the words are', field: 'fidelity (saved chats)', terms: captureFidelityTerms },
+  { heading: 'Saved chats: connections', field: 'state (saved chat connections)', terms: captureConnectionStateTerms },
+  { heading: 'Saved chats: where a chat stands', field: 'state (saved chats)', terms: captureChatStateTerms },
+  { heading: 'Saved chats: messages not saved', field: 'reason (saved chat messages)', terms: captureRefusedReasonTerms },
+  { heading: 'Saved chats: why kept away from AI', field: 'neverSendReason (saved chats)', terms: captureNeverSendReasonTerms },
+  { heading: 'Saved chats: what a tool sends', field: 'saves (saved chats)', terms: captureSavesTerms },
+  { heading: 'Saved chats: new chats and AI', field: 'aiAllowed (saved chat connections)', terms: captureAiChoiceTerms },
   { heading: 'AI organising: why a suggestion was left out', field: 'dropped (AI organising)', terms: suggestionLeftOutReasonTerms },
   { heading: 'Organising runs: each source', field: 'sources[].outcome (organising run)', terms: organiseRunOutcomeTerms },
   { heading: 'Organising runs: why they ended', field: 'stop (organising run)', terms: organiseRunStopTerms },

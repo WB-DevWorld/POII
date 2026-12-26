@@ -1,5 +1,7 @@
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { startCleanInstall, type CleanInstall } from './clean-install';
+import { SUNDAY } from './first-use-sample';
+import { expectNoSeriousAxeFindings, expectSoundLayout } from './screens';
 import { expect, test } from './security-guard';
 
 // Home (ADR-0023 §4; Start until then), the current picture and the record's story (ADR-0015 §3), against the real
@@ -19,7 +21,26 @@ async function post(request: APIRequestContext, path: string, body: unknown, sta
   return r.json();
 }
 
-test('first use on an empty install: try the sample, confirm its decision, mark the open question, see the current picture', async ({ page }) => {
+/** Selects words of the text being read, as a person does with the pointer. */
+async function selectText(page: Page, words: string) {
+  await page.locator('#reading-text').evaluate((root, text) => {
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-o]'))) {
+      const node = el.firstChild;
+      const at = (node?.textContent ?? '').indexOf(text);
+      if (node && at >= 0) {
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + text.length);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        return;
+      }
+    }
+    throw new Error(`not found: ${text}`);
+  }, words);
+}
+
+test('first use on an empty install: try the backup sample, confirm its decision, mark the open question, see the current picture', async ({ page }) => {
   test.setTimeout(180_000);
   const databaseUrl = process.env.DATABASE_URL;
   test.skip(!databaseUrl, 'needs DATABASE_URL (as the API under test does) to create the empty database of the clean install');
@@ -44,7 +65,46 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   await expect(page.getByTestId('start-bring').getByRole('link', { name: 'Paste a chat' })).toHaveClass('button');
   await expect(page.getByTestId('start-ask-form').getByRole('button', { name: 'Send', exact: true })).toHaveClass(/secondary/);
 
-  await page.getByRole('button', { name: 'Try a sample conversation' }).click();
+  // The two first steps: side by side on a computer; on a phone under each other, both above the docked message box, its
+  // controls saying their whole words.
+  const bring = page.getByTestId('start-bring');
+  const sample = page.getByTestId('start-try');
+  await expect(bring.getByRole('heading', { level: 2 })).toHaveText('Bring in a conversation');
+  await expect(bring.getByRole('link')).toHaveText(['Paste a chat', 'Upload a file', 'Open an export']);
+  await expect(sample.getByRole('heading', { level: 2 })).toHaveText('Try a sample first');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [bringWide, sampleWide] = [(await bring.boundingBox())!, (await sample.boundingBox())!];
+  expect(sampleWide.y, 'side by side on a computer').toBe(bringWide.y);
+  expect(sampleWide.x).toBeGreaterThanOrEqual(bringWide.x + bringWide.width);
+  expect(sampleWide.y + sampleWide.height, 'on the first screen of a computer').toBeLessThanOrEqual(900);
+  await expectSoundLayout(page, 'Home with nothing in POII, on a computer');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = page.getByTestId('start-ask-poii');
+  await expect(box).toHaveCSS('position', 'fixed');
+  const chipsTop = (await page.getByTestId('ask-chips').boundingBox())!.y;
+  for (const [name, control] of [
+    ['Open an export', bring.getByRole('link', { name: 'Open an export' })],
+    ['the sample', sample.getByRole('button', { name: 'Try a sample conversation' })],
+  ] as const) {
+    const at = (await control.boundingBox())!;
+    expect(at.y + at.height, `${name} is above the docked box on the first screen of a phone`).toBeLessThanOrEqual(chipsTop);
+  }
+  expect(await page.getByTestId('ask-menu-button').locator('[data-how="without_ai"] > span').evaluate(el => el.scrollWidth - el.clientWidth), 'its words are not cut').toBeLessThanOrEqual(0);
+  expect(
+    await page.getByTestId('home-look-in').evaluate((el: HTMLSelectElement) => {
+      const style = getComputedStyle(el);
+      const pen = document.createElement('canvas').getContext('2d')!;
+      pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText(el.selectedOptions[0]!.text).width;
+    }),
+    '"All of my workspace" is not cut',
+  ).toBeGreaterThanOrEqual(-0.5);
+  await expectSoundLayout(page, 'Home with nothing in POII, on a phone');
+  await expectNoSeriousAxeFindings(page, 'Home with nothing in POII, on a phone');
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // The second sample, the backup time, from its own, quieter button.
+  await page.getByRole('button', { name: 'Another sample: choosing a backup time' }).click();
   await expect(page).toHaveURL(/\/read\?notice=sample/);
   await expect(page.getByTestId('reading-text')).toHaveAttribute('data-kind', 'conversation');
   await expect(page.getByTestId('message')).toHaveCount(3);
@@ -61,21 +121,7 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   await page.getByTestId('mark-close').click();
   await expect(page).not.toHaveURL(/mark=/);
   await expect(page.getByTestId('reader')).toBeVisible();
-  await page.locator('#reading-text').evaluate((root, text) => {
-    for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-o]'))) {
-      const node = el.firstChild;
-      const at = (node?.textContent ?? '').indexOf(text);
-      if (node && at >= 0) {
-        const range = document.createRange();
-        range.setStart(node, at);
-        range.setEnd(node, at + text.length);
-        window.getSelection()!.removeAllRanges();
-        window.getSelection()!.addRange(range);
-        return;
-      }
-    }
-    throw new Error(`not found: ${text}`);
-  }, question);
+  await selectText(page, question);
   await page.getByTestId('select-to-mark').getByRole('link', { name: 'Open question' }).click();
   await page.getByTestId('new-mark').getByRole('button', { name: 'Save for review' }).click();
   await expect(page).toHaveURL(/notice=marked/);
@@ -103,6 +149,59 @@ test('first use on an empty install: try the sample, confirm its decision, mark 
   await page.goto(`${clean.webUrl}/sources`);
   // Counted in the page itself: the menu's "Recent" names the same source once more.
   await expect(page.getByRole('main').getByRole('link', { name: 'Sample: choosing a backup time', exact: true })).toHaveCount(1);
+});
+
+test('the sample offered first is the plant sale: one suggestion, the Saturday date, and Sunday then replaces it; asked again, nothing is added', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const databaseUrl = process.env.DATABASE_URL;
+  test.skip(!databaseUrl, 'needs DATABASE_URL (as the API under test does) to create the empty database of the clean install');
+  await clean?.stop();
+  clean = await startCleanInstall(databaseUrl!, `sample_${runId}`);
+  // Without JavaScript: a plain form, whose button sends no name.
+  const plain = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const first = await plain.newPage();
+  await first.goto(`${clean.webUrl}/`);
+  await first.getByRole('button', { name: 'Try a sample conversation' }).click();
+  await expect(first).toHaveURL(/\/read\?notice=sample-replaced/);
+  const reading = first.url().replace(/\?.*$/, '');
+  await expect(first.getByTestId('notice')).toHaveText(
+    'This is a made-up sample conversation. One suggestion is already marked: open its label and confirm it. Then read on: a later message changes the day. Mark that decision too, and say that it replaces the first.',
+  );
+  await plain.close();
+
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(reading);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sample: planning a plant sale');
+  await expect(page.getByTestId('mark-tag')).toHaveCount(1);
+  await page.getByRole('link', { name: /^Decision, awaiting review: Hold the plant sale on Saturday 14 June$/ }).click();
+  await page.getByTestId('mark-confirm').getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page).toHaveURL(/notice=confirmed/);
+
+  // The next step the chat asks for: the later decision, which replaces the one just confirmed.
+  await page.getByTestId('mark-close').click();
+  await expect(page).not.toHaveURL(/mark=/);
+  for (const fold of await page.getByTestId('fold').all()) await fold.locator('summary').click();
+  await selectText(page, SUNDAY);
+  await page.getByTestId('select-to-mark').getByRole('link', { name: 'Decision' }).click();
+  await page.getByTestId('new-mark').getByRole('button', { name: 'Save for review' }).click();
+  await expect(page).toHaveURL(/notice=marked/);
+  await page.getByTestId('mark-replace-form').getByRole('radio', { name: /Saturday 14 June/ }).check();
+  await page.getByTestId('mark-replace-form').getByRole('button', { name: 'Confirm, and it replaces an earlier decision' }).click();
+  await expect(page).toHaveURL(/notice=confirmed-replacing/);
+
+  // From "New here?": the same sample again adds nothing and says so; the other sample is there too, with its own chat.
+  await page.goto(`${clean.webUrl}/`);
+  const newHere = page.getByTestId('start-new-here');
+  await newHere.getByRole('button', { name: 'Try the two-minute sample conversation' }).click();
+  await expect(page).toHaveURL(`${reading}?notice=deduplicated`);
+  await expect(page.getByTestId('mark-tag')).toHaveCount(2);
+  await page.goto(`${clean.webUrl}/`);
+  await newHere.getByRole('button', { name: 'Another sample: choosing a backup time' }).click();
+  await expect(page).toHaveURL(/\/read\?notice=sample/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sample: choosing a backup time');
+  await expect(page.getByTestId('mark-tag')).toHaveCount(1);
+  await context.close();
 });
 
 test('a record tells its story: where it came from, what happened, and the way back to the passage', async ({ page, request }) => {

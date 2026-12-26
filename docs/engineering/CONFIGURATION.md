@@ -74,6 +74,17 @@ Off by default. Needs password sign-in and a public https `POII_API_BASE_URL`.
 | `POII_CONNECTOR_REFRESH_TOKEN_DAYS` | 30 | Yes |
 | `POII_CONNECTOR_RATE_LIMIT_PER_MINUTE` | 60 | Yes |
 
+## Saving chats from connected tools
+
+Off by default: while off, its routes answer 404 ([ADR-0026](../adr/0026-capture-from-connected-tools.md)). How to switch it on: [the staging runbook](../runbooks/staging-deploy.md).
+
+| Setting | Default | On the server | Meaning |
+| --- | --- | --- | --- |
+| `POII_CAPTURE_ENABLED` | `false` | Yes | Chats are saved as they happen |
+| `POII_CAPTURE_MAX_MESSAGE_CHARS` | 200000 | Yes | A longer message is kept as a note of its size |
+| `POII_CAPTURE_MAX_CHAT_CHARS` | 5000000 | Yes | Saving a chat stops here |
+| `POII_CAPTURE_RATE_LIMIT_PER_MINUTE` | 120 | Yes | Requests from one connection |
+
 ## Storage, uploads and search
 
 | Setting | Default | On the server | Meaning |

@@ -24,13 +24,14 @@ export const metadata: Metadata = {
 };
 export const dynamic = 'force-dynamic';
 
+// A calm centred card, as the page for an address POII does not have (app/not-found.tsx).
 function Refused({ refusal }: { refusal: Refusal }) {
   return (
-    <section className={s.column}>
+    <section className={`card empty ${s.short}`}>
       <h1>{refusal.title}</h1>
-      <p className="lede" data-testid="invitation-refused">{refusal.message}</p>
+      <p data-testid="invitation-refused">{refusal.message}</p>
       {refusal.signIn ? (
-        <p>
+        <p className="row actions">
           <a className="button" href="/signin">Sign in</a>
         </p>
       ) : null}
@@ -67,7 +68,7 @@ export default async function InvitationPage({ params }: { params: Promise<{ sec
       <p className="lede" data-testid="invitation-role" data-code={check.role}>
         You are invited to join as {/^[AEIOU]/.test(role) ? 'an' : 'a'} <strong>{role.toLowerCase()}</strong>. {memberRoleTerms[check.role].meaning}
       </p>
-      <p className="hint" data-testid="invitation-until">
+      <p className={`hint ${s.until}`} data-testid="invitation-until">
         This link works once, until {formatTime(check.expiresAt)}. You choose your own login and password; nobody else sees your password.
       </p>
       {me && me.actor.kind === 'person' ? (

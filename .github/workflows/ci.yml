@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 75
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:17
+        image: mirror.gcr.io/library/postgres:17.12-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: poii
           POSTGRES_PASSWORD: test-only-password
@@ -144,10 +144,13 @@ jobs:
       # no trace and no HTML report (playwright.config.ts), so they reach no artifact either. The connector is on in
       # this run (ADR-0015 §13; it needs local-signin, and its API origin is the default loopback one), so the
       # Assistants page is checked with it on (connector-settings.signin.spec.ts); the smoke above checks it off.
+      # Saving chats from connected tools is on in this run too (ADR-0026), so the page's capture part is checked
+      # with it on (saving-chats.signin.spec.ts); the smoke above checks it off.
       - name: Sign-in journey under local-signin (Playwright)
         env:
           POII_E2E_IDENTITY: local-signin
           POII_CONNECTOR_ENABLED: "true"
+          POII_CAPTURE_ENABLED: "true"
           DATABASE_URL: postgres://poii:test-only-password@127.0.0.1:5432/poii_e2e_signin
           SMOKE_API_PORT: "3101"
           SMOKE_WEB_PORT: "3100"
@@ -232,11 +235,11 @@ jobs:
         run: |
           docker network create poii-ci
           docker run -d --name poii-ci-db --network poii-ci \
-            -e POSTGRES_USER=poii -e POSTGRES_PASSWORD=test-only-password -e POSTGRES_DB=poii public.ecr.aws/docker/library/postgres:17
+            -e POSTGRES_USER=poii -e POSTGRES_PASSWORD=test-only-password -e POSTGRES_DB=poii mirror.gcr.io/library/postgres:17.12-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
           # pg_isready inside the container answers over the unix socket while the server is still starting its
           # TCP listener, so the check runs from another container over the network and must also run a query.
           for attempt in $(seq 1 60); do
-            if docker run --rm --network poii-ci -e PGPASSWORD=test-only-password public.ecr.aws/docker/library/postgres:17 sh -c 'pg_isready -h poii-ci-db -U poii -d poii >/dev/null && psql -h poii-ci-db -U poii -d poii -tAc "select 1" >/dev/null'; then break; fi
+            if docker run --rm --network poii-ci -e PGPASSWORD=test-only-password mirror.gcr.io/library/postgres:17.12-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9 sh -c 'pg_isready -h poii-ci-db -U poii -d poii >/dev/null && psql -h poii-ci-db -U poii -d poii -tAc "select 1" >/dev/null'; then break; fi
             sleep 1
           done
           docker run --rm --network poii-ci \

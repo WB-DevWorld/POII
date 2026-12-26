@@ -236,7 +236,7 @@ test('the current picture: a decision is its sentence, the quote it came from an
   expect(changes.map(c => c.text)).toContain(questionTitle);
   const confirmedQuestion = changed.locator('li').filter({ hasText: questionTitle }).filter({ has: page.locator('[data-code="confirm"]') });
   await expect(confirmedQuestion.getByTestId('change-row-what')).toHaveText(`${questionTitle} was confirmed`);
-  await expect(confirmedQuestion.getByTestId('change-row-where')).toContainText(/^By .+ · \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
+  await expect(confirmedQuestion.getByTestId('change-row-where')).toContainText(/^By .+ · \d{1,2} \w{3} \d{4}, \d{2}:\d{2} UTC/);
   await expect(confirmedQuestion.getByTestId('change-kind')).toHaveText('Confirmed');
   expect(await confirmedQuestion.evaluate(el => {
     const what = el.querySelector('[data-testid="change-row-what"]')!;

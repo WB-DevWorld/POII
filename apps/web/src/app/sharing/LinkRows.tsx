@@ -25,8 +25,8 @@ export function LinkRows({ links, labelledBy, item }: { links: ShareLinkView[]; 
       {links.map(link => {
         const made = <span data-testid="share-link-made">{formatTime(link.createdAt)}</span>;
         return (
-          <li key={link.id} className={r.row} data-share-link-id={link.id} data-state={link.state} data-target-gone={link.targetGone || undefined}>
-            <div className={r.head}>
+          <li key={link.id} className={`${r.row} ${s.row}`} data-share-link-id={link.id} data-state={link.state} data-target-gone={link.targetGone || undefined}>
+            <div className={`${r.head} ${s.head}`}>
               <span className={r.tile}><Icon name="share" /></span>
               <div className={r.text}>
                 {item ? (
@@ -47,7 +47,7 @@ export function LinkRows({ links, labelledBy, item }: { links: ShareLinkView[]; 
                   {link.state === 'revoked' ? `turned off ${formatTime(link.revokedAt)}` : `works until ${formatTime(link.expiresAt)}`}
                 </p>
               </div>
-              <p className={r.tags}>
+              <p className={`${r.tags} ${s.tags}`}>
                 <CodeTag terms={shareLinkStateTerms} code={link.state} tone={link.state === 'active' ? 'ok' : undefined} testId="share-link-state" />
                 {link.includeNeverSend ? (
                   <span className="tag danger" data-code="include_never_send" title="This link also shows never-send material (includeNeverSend: true)">

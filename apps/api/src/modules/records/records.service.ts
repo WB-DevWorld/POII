@@ -25,6 +25,7 @@ import { countsNow, withCurrentFacts, withQuotes } from '../views/views.service.
 import {
   appendVersion, changeRecord, findRecord, loadDetail, recomputeRecordAiAllowed, toSummaries,
 } from './records.repository.js';
+import { checkReplacement, lockReplacements } from './replacements.js';
 
 type CreateRecord = z.output<typeof CreateRecordRequest>;
 type UpdateRecord = z.output<typeof UpdateRecordRequest>;
@@ -340,28 +341,51 @@ export class RecordsService {
   /**
    * The only way a record becomes confirmed: an approval by a person with authority, naming the antecedent. The
    * approval names who confirmed and carries the authority of their role: `owner`, or `delegated` for an approver.
+   * A record is replaced by at most one confirmed record, and replacements never form a loop (replacements.ts): `409
+   * already_replaced` names the record to replace instead, which `antecedentRecordId` then takes; `409 replacement_loop`.
+   * The kinds may differ (a decision answers a question), and the antecedent may itself still wait for review.
    */
   async confirm(ctx: RequestContext, id: string, input: Confirm): Promise<RecordDetail> {
     requireCapability(ctx.actor, 'confirm');
     const authority = approvalAuthority(ctx.actor);
     if (ctx.actor.kind !== 'person' || !authority) throw new AppError(403, 'authority_required', 'Only a person with authority can confirm');
     await this.db.orm.transaction(async tx => {
+      await lockReplacements(tx, ctx.workspace.id);
       const row = await findRecord(tx, ctx.workspace.id, id, true);
       if (row.reviewState === 'rejected') throw conflict('record_rejected', 'A rejected record cannot be confirmed');
       if (row.reviewState === 'confirmed') throw conflict('already_confirmed', 'The record is already confirmed');
-      const antecedentRecordId = input.antecedentRecordId ?? row.supersedesRecordId ?? null;
+      // Lower case, as PostgreSQL gives ids, so they can be compared here.
+      const antecedentRecordId = input.antecedentRecordId?.toLowerCase() ?? row.supersedesRecordId ?? null;
+      let supersedesRecordId = row.supersedesRecordId;
       if (antecedentRecordId) {
-        if (antecedentRecordId === id) throw badRequest('invalid_antecedent', 'A record cannot replace itself');
-        await findRecord(tx, ctx.workspace.id, antecedentRecordId);
+        if (antecedentRecordId === row.id) throw badRequest('invalid_antecedent', 'A record cannot replace itself');
+        const antecedent = await this.findReplaced(tx, ctx, antecedentRecordId);
+        if (antecedent.reviewState === 'rejected') throw conflict('cannot_supersede_rejected', 'A rejected record cannot be superseded');
+        const writtenFor = !row.supersedesRecordId || row.supersedesRecordId === antecedentRecordId
+          ? null : await this.findReplaced(tx, ctx, row.supersedesRecordId);
+        supersedesRecordId = await checkReplacement(tx, row, antecedentRecordId, writtenFor);
       }
+      const moved = supersedesRecordId !== row.supersedesRecordId;
       const approvalId = newId();
       await tx.insert(approval).values({
         id: approvalId, recordId: id, approvedByActorId: ctx.actor.id, authority, antecedentRecordId, note: input.note ?? null,
       });
-      await changeRecord(tx, id, { reviewState: 'confirmed' }, 'confirm', ctx.actor.id, input.note ?? null);
-      await audit(tx, ctx, 'record.confirmed', 'record', id, { approvalId, authority, antecedentRecordId });
+      await changeRecord(tx, id, { reviewState: 'confirmed', ...(moved ? { supersedesRecordId } : {}) }, 'confirm', ctx.actor.id, input.note ?? null);
+      await audit(tx, ctx, 'record.confirmed', 'record', id, {
+        approvalId, authority, antecedentRecordId, ...(moved ? { writtenToReplaceRecordId: row.supersedesRecordId } : {}),
+      });
     });
     return loadDetail(this.db.orm, ctx.workspace.id, id);
+  }
+
+  /**
+   * A record that a confirmation replaces, held against deletion and rejection until it is done. The weak lock an
+   * approval's foreign key takes anyway: it never waits for an update of the record's flags, so it adds no deadlock.
+   */
+  private async findReplaced(tx: Exec, ctx: RequestContext, id: string): Promise<RecordRow> {
+    const row = (await tx.select().from(record).where(and(eq(record.id, id), eq(record.workspaceId, ctx.workspace.id))).for('key share'))[0];
+    if (!row) throw notFound('Record');
+    return row;
   }
 
   async reject(ctx: RequestContext, id: string, input: Reject): Promise<RecordDetail> {
@@ -401,6 +425,7 @@ export class RecordsService {
   async remove(ctx: RequestContext, id: string): Promise<void> {
     requireCapability(ctx.actor, 'delete');
     await this.db.orm.transaction(async tx => {
+      await lockReplacements(tx, ctx.workspace.id);
       const row = await findRecord(tx, ctx.workspace.id, id, true);
       const confirmedSuccessors = await tx.select({ id: record.id }).from(record)
         .where(and(eq(record.supersedesRecordId, id), eq(record.reviewState, 'confirmed')));

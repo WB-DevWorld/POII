@@ -181,6 +181,22 @@ The connector lets claude.ai or ChatGPT reach POII as a remote MCP server after 
 
 **Behind Cloudflare later** ([cloudflare.md](cloudflare.md)): every Dokploy domain is a Traefik router of its own, and Traefik applies a TLS option to a host only when every router of that host names it. When one does not, the host falls back to Traefik's default options and the server accepts direct connections again, with nothing visibly broken. So authenticated origin pulls (that runbook's step 15) take one label per router: `POII_TRAEFIK_WEB_LABEL` for `web`, and on `api` one of the eight slots `POII_TRAEFIK_API_LABEL`, `POII_TRAEFIK_API_LABEL_2` … `POII_TRAEFIK_API_LABEL_8` per domain (`/health` and up to seven connector paths). `compose.dokploy.yaml` renders each unset slot as an inert label, and `check_compose.py` allows nothing in a slot but the origin-pull option. The order does not matter: with the connector on first, cloudflare.md steps 10 and 15 list all the routers; with origin pulls on first, step 3 above adds the new ones. Either way, the proof is cloudflare.md step 15's `curl` loop, which asks every path, the connector's included, without Cloudflare's certificate and must get no answer on any. The proxy must also not cache these paths, nor block Anthropic's or OpenAI's servers on them, discovery included.
 
+## Saving chats from connected tools
+
+POII can save chats from Claude Code, Claude and ChatGPT while they happen (ADR-0026; routes and limits: [`docs/api.md`](../api.md)). It is **off** until the owner switches it on, and switching it on needs no new image and no PR. Claude Code sends to one public path of its own; Claude and ChatGPT save through the connector, so they need the section above first.
+
+1. **[Dokploy] Environment** of the Compose service: `POII_CAPTURE_ENABLED=true`. Optional, each empty or unset keeps the API's default: `POII_CAPTURE_MAX_MESSAGE_CHARS` (200000), `POII_CAPTURE_MAX_CHAT_CHARS` (5000000), `POII_CAPTURE_RATE_LIMIT_PER_MINUTE` (120).
+2. **[Dokploy] Domains**, for Claude Code: host `<staging host>`, path `/v1/captures/messages`, service `api`, container port `3001`, HTTPS, **Strip Path: disabled**, exactly like the `/health` domain. Route nothing else of `/v1/captures`: the rest is for the signed-in owner, through the web app. If authenticated origin pulls are on, the new router needs its label in the same Deploy ("The connector", step 3); with six connector paths and `/health`, it takes the last of the eight slots. Then Deploy.
+3. **Check**, from any computer, with no sign-in:
+
+   ```
+   curl -si -X POST https://<staging host>/v1/captures/messages -H 'content-type: application/json' -d '{}'
+   ```
+
+   It answers `401` with a JSON body. A redirect to `/signin` means the path still reaches the web app; a JSON `404` means saving is off.
+4. **Connect Claude Code**, in POII itself: signed in as the owner, open **Assistants**, choose whether its chats may be sent to AI, and press **Connect Claude Code**. The page shows, once, the text to paste into a project on your computer ([`docs/claude-code-hook.md`](../claude-code-hook.md)). Then send Claude Code one prompt: the page counts it.
+5. **Switching it off:** `POII_CAPTURE_ENABLED=false`, Deploy. Nothing more is saved, and what was saved stays readable. To stop one tool only, press **Stop saving** on the Assistants page.
+
 ## After a successful deploy
 
 The workflow never pushes to `main` (the ruleset forbids it). The agent then opens a normal PR that:

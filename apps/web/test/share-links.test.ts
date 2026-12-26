@@ -89,7 +89,7 @@ test('a link names its item as the API names it now, or by its kind once the ite
   assert.equal(name('story', { targetTitle: 'Keep one region' }), 'Keep one region');
   assert.equal(name('picture'), 'The current picture, every project');
   assert.equal(name('picture', { projectId: PROJECT, targetTitle: 'Lanternfish' }), 'The current picture of Lanternfish');
-  assert.equal(name('context_pack', { targetMadeAt: '2026-11-26T10:38:12.000Z' }), 'Context pack made 2026-11-26 10:38 UTC');
+  assert.equal(name('context_pack', { targetMadeAt: '2026-11-26T10:38:12.000Z' }), 'Context pack made 26 Nov 2026, 10:38 UTC');
   // Gone: no name from the API.
   assert.equal(name('conversation'), 'A conversation');
   assert.equal(name('story'), 'A record');

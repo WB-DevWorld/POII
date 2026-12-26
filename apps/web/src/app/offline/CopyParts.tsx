@@ -1,5 +1,6 @@
 import { encodeMeta, OFFLINE_META_NAME, type CopyMeta, type NotKept } from '@/lib/offline-store';
 import { formatTime } from '@/lib/format';
+import p from '../problem.module.css';
 import s from './offline.module.css';
 
 // The parts every offline copy shares (ADR-0015 §10): the `<meta>` the service worker reads before it keeps anything,
@@ -32,12 +33,12 @@ const NOT_KEPT: Record<NotKept, string> = {
 /** Shown instead of a copy: says why, and shows nothing of the item. */
 export function NotKeptPage({ item, reason }: { item: string; reason: NotKept }) {
   return (
-    <section data-testid="offline-not-kept" data-reason={reason}>
+    <section className={`card empty ${p.calm}`} data-testid="offline-not-kept" data-reason={reason}>
       <CopyMetaTag meta={{ v: 1, keep: false, item, reason }} />
       <h1>Not kept for reading offline</h1>
       <p>{NOT_KEPT[reason]}</p>
       <p>
-        <a href="/offline">Everything kept on this device</a>
+        <a className="link" href="/offline">Everything kept on this device</a>
       </p>
     </section>
   );

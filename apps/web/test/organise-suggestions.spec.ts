@@ -151,8 +151,8 @@ async function seed(name: string, newTag = `Kubernetes-${name}-${runId}`): Promi
   return { ...s, sourceId, title, ownerId, newTag, quotes: { billing: billingQuote, invoices: invoicesQuote } };
 }
 
-/** "Organising run of 2026-12-04 14:05 UTC, 1 source, finished": a seeded run as All suggestions names it. */
-const RUN_WORDS = String.raw`[Oo]rganising run of \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC, 1 source, finished`;
+/** "Organising run of 4 Dec 2026, 14:05 UTC, 1 source, finished": a seeded run as All suggestions names it. */
+const RUN_WORDS = String.raw`[Oo]rganising run of \d{1,2} \w{3} \d{4}, \d{2}:\d{2} UTC, 1 source, finished`;
 
 /**
  * An organising run (ADR-0021 §9) that stored three of the five suggestions on `d`'s source: the billing label and the

@@ -1,23 +1,139 @@
-/* A shared page (ADR-0016 slice 2): the line that says what the guest is reading, and text kept as it was written.
-   The line is a note in the New look: a sunken surface, radius 14, at the body size. Its edge is transparent, so it
-   only shows where the system draws its own colours (forced colours). */
+/* A shared page (ADR-0016 slice 2), what a guest reads. It has no menu, and the mark stands centred over it: so the
+   title, its tags and the line that says what this is are centred, over cards as wide as the column, whose own words
+   start at the start of the line (ADR-0023 §3). */
+.shared > h1 {
+  text-align: center;
+}
+
+.facts,
+.shared .facts :global(.tags) {
+  justify-content: center;
+  text-align: center;
+}
+
+.shared > :global(.lede) {
+  margin-inline: auto;
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* What the guest is reading, then until when and who may read it, in the quieter colour. */
 .banner {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  align-items: baseline;
-  min-height: var(--target);
-  padding: var(--space-3) var(--space-4);
-  margin: 0 0 var(--space-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  font-size: var(--text-md);
+  max-width: 36em;
+  margin: var(--space-3) auto var(--space-5);
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.banner > strong {
+  display: block;
+  font-weight: 500;
+}
+
+.banner > span {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* A link that does not open: a card a little below the mark, as wide as an invitation's. */
+.short {
+  max-width: 35rem;
+  margin: var(--space-6) auto 0;
 }
 
 .body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* What the record says: reading text. */
+.words {
+  margin: 0;
+  font-size: var(--text-reading);
+  line-height: var(--leading-reading);
+}
+
+/* The record's facts, two and two; under what the record says when it says more than its title. */
+.about.about {
+  margin: 0 0 var(--space-2);
+}
+
+.words + .about.about {
+  margin-top: var(--space-4);
+}
+
+@container (width >= 30rem) {
+  .about.about {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+}
+
+/* The conversation itself: its card keeps the text's own last margin from adding to the card's. */
+.text article {
+  margin-inline: auto;
+}
+
+.text article > :last-child {
+  margin-bottom: 0;
+}
+
+.text:global(.card) {
+  padding-bottom: var(--space-5);
+}
+
+/* A card ends with the room of its own edge, not with its last line's margin too. */
+.shared :global(.card) > p:last-child {
+  margin-bottom: var(--space-2);
+}
+
+.cards,
+.plain {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A card's first line: the words that were recorded, as a card's title, then their tags. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  flex: 1 1 14rem;
+  min-width: 0;
+  font-size: var(--text-card);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+/* The exact words of a source: the yellow marker, and only here (ADR-0023 §3). */
+.quote {
+  margin: var(--space-3) 0;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.quote mark {
+  padding: 0.125rem 0.1875rem;
+  border-radius: 0.25rem;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.evidence + .evidence {
+  margin-top: var(--space-3);
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--line-soft);
 }
 
 .pack {

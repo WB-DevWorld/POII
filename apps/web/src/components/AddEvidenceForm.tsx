@@ -2,7 +2,7 @@
 
 import type { ActionState } from '@/lib/action-state';
 import type { Span } from '@/lib/offsets';
-import { recordKindTerms, reviewStateTerms } from '@/lib/labels';
+import { recordKindTerms, reviewStateTerms } from '@/lib/record-labels';
 import { CodeTag } from './Badges';
 import { ActionForm, SubmitButton } from './ActionForm';
 import { SpanFields, useSpanSelection } from './SpanPicker';

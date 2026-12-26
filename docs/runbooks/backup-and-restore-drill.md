@@ -25,6 +25,11 @@ The runner backs up the install's only workspace; if there is none, or more than
 
 Each run also writes one row to `ops_backup_run` (start, finish, target, object key, byte length, SHA-256, status `running`/`succeeded`/`failed`, error), records a `workspace.backup` audit event (`via: backup-cli`) and an `export_run` whose manifest names the target, the object key and the encryption. `GET /health/version` shows the last run as `backup: { lastRunAt, lastTarget, lastStatus }`. Readiness never depends on it.
 
+**A database newer than the running version (after a rollback).** A backup copies only the tables and columns its own version knows. So when the database has a migration this version does not ship, a table it neither backs up nor leaves out on purpose (`NOT_BACKED_UP` in `apps/api/src/modules/backup/registry.ts`, each with its reason), or a column it does not know on a table it backs up, the backup is refused before anything is written (`database_newer`, `apps/api/src/modules/backup/newer-database.ts`). There is no file, no `export_run` and no audit event. The scheduled run is marked `failed` (alert `PoiiBackupFailed`, and `PoiiBackupMissing` after 26 hours). `latest.json` keeps pointing at the last good backup, and retention deletes nothing, so no older good backup is pushed out. The message names what it found. What to do:
+1. Keep the last backup made by the newer version, and leave it out of any clean-up.
+2. Until the newer version is deployed again, take a full PostgreSQL dump (`pg_dump -Fc`) and a copy of the storage volume, and keep them with that backup.
+3. After rolling forward, make a new backup and check that it succeeded.
+
 ## 2. Configuration
 
 | Variable | Meaning |

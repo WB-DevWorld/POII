@@ -7,6 +7,8 @@
 .group { margin: 0; padding: 0; border: 0; border-radius: 0; min-width: 0; }
 .title { padding: 0 var(--space-2); margin-bottom: 0.375rem; font-size: var(--text-sm); font-weight: 500; color: var(--muted); }
 .choice { min-height: var(--target); gap: var(--space-1); }
+/* In the menu the three choices fit one line of the side menu; larger text still wraps them. */
+.form:not(.onPage) .choice { padding-inline: 0.375rem; }
 .tick { display: none; flex: none; width: 0.4rem; height: 0.7rem; margin: -0.15rem 0.15rem 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .choice[aria-pressed="true"] .tick { display: block; }
 @media (forced-colors: active) {

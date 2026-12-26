@@ -42,13 +42,14 @@ export default async function SettingsPage() {
                     <span className={`${r.title} ${s.label}`}>{item.label}</span>
                     <span className={r.meta}>{line}</span>
                   </span>
+                  <span className={s.on}><Icon name="right" /></span>
                 </a>
               </li>
             ))}
           </ul>
         </div>
       ) : null}
-      <div className="card" data-testid="settings-theme-card">
+      <div className={`card ${s.theme}`} data-testid="settings-theme-card">
         <ThemeSwitch onPage testId="settings-theme" />
       </div>
       {signedIn ? (

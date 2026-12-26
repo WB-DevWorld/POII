@@ -14,6 +14,7 @@ It is also the way back when a release's migration fails. A release with a migra
 2. In Dokploy, set `API_IMAGE` and `WEB_IMAGE` of the affected environment to the previous digests and redeploy. The `migrate` service runs again and is a no-op for migrations already applied. An image built before the containers ran as a normal user runs as root again; that is harmless, and the next deploy's `storage-init` gives whatever it wrote back to the app user ([staging-deploy.md, The Compose service](staging-deploy.md#the-compose-service)).
 3. Check `GET /health/ready` reports the previous `version` (SHA) and `status: ready`.
 4. Record the observation in `LIVE-ENVIRONMENT-FACTS.md` with the time and digests.
+5. If the newer version ran migrations, the previous version refuses to make backups until you roll forward (`database_newer`; the scheduled run shows `failed`). That is on purpose: its backup would leave the newer data out. Keep the newer version's last backup, take a `pg_dump -Fc` and a copy of the storage volume while you stay on the previous version, and make a new backup after rolling forward ([backup-and-restore-drill.md](backup-and-restore-drill.md)). A version older than this check makes such a backup without saying so: never count one made after a rollback as good.
 
 Expand/contract migrations (ADR-0003) mean the previous application runs against the newer schema. A contract migration is only shipped after the previous digest is no longer a rollback target.
 
@@ -152,3 +153,14 @@ Before production activation:
 4. Rehearse the next release on the restored data: set `API_IMAGE` and `WEB_IMAGE` of the isolated environment to the next release's digests and redeploy. `migrate` must end without an error, `GET /health/version` must show `migrations.applied` equal to `migrations.latest`, the counts must be unchanged, and a known source and record must open. A restore can look complete and still stop the release after it. When no newer release exists yet, write that down and do this step with the first one that brings a migration.
 
 Record pass/fail, measured time, both releases and the backup object key in `CURRENT-WORK.md`. The drill is a prerequisite for the owner's activation phrase.
+
+## 4. Check that each record was replaced once
+
+POII refuses a confirmation that would replace a record a second time or close a loop of replacements. Data from before that rule, or from a backup made before it (a restore brings back exactly what the file held), can still hold such cases. This command lists them. It only reads, in a read-only transaction, and changes nothing:
+
+- Locally: `pnpm --filter @poii/api replacements:check`.
+- On the server, in the running `api` container: `node dist/ops/replacements-check.js`.
+
+It reads `DATABASE_URL` and prints one JSON line per case, with ids only: `replacements.check.more_than_once` (`workspaceId`, `recordId`, `replacedBy`: the confirmed records that each replaced it) and `replacements.check.loop` (`workspaceId`, `recordIds`: records that replaced each other in a circle). The last line, `replacements.check.finished`, gives both counts. `--workspace <id>` checks one workspace only.
+
+Exit code: `0` no case, `2` at least one case, `1` the check could not run (nothing is known then). A case is not repaired by the command: the owner opens `/records/<id>` for each id and decides. Of several replacements in force, a new decision that replaces one of them can be written; a confirmed record itself is never changed.

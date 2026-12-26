@@ -22,9 +22,9 @@ import { isoFromInput, parseConflictLines, type TimeConflictValue } from '@/lib/
 import { guessMediaType, readTextUpload, uploadRefusal, uploadRefusalCode } from '@/lib/upload';
 import { recordsListReturn } from '@/lib/notices';
 import { readingReturn } from '@/lib/reading';
-import { retryKey } from '@/lib/retry-key';
+import { sendOnce } from '@/lib/retry-key';
 import { SESSION_COOKIE } from '@/lib/session';
-import { SAMPLE_CONVERSATION, SAMPLE_DECISION, SAMPLE_TITLE, sampleSpan } from '@/lib/sample';
+import { BACKUP_SAMPLE, BACKUP_SAMPLE_VALUE, PLANT_SALE_SAMPLE, sampleSpan } from '@/lib/sample';
 
 class InputProblem extends Error {
   constructor(message: string, readonly code = 'invalid_input') {
@@ -220,33 +220,39 @@ export async function createSourceAction(_state: ActionState, fd: FormData): Pro
 }
 
 /**
- * ADR-0015 §3, the Start screen of an empty workspace: bring in the made-up sample conversation (lib/sample.ts)
- * with one suggestion already marked, and open it for reading. Bringing it in again changes nothing.
+ * Home (ADR-0015 §3, ADR-0023 §4): bring in a made-up sample conversation (lib/sample.ts), the plant sale or, from its
+ * own button, the backup time, with one suggestion already marked, and open it for reading. Bringing it in again
+ * changes nothing.
  */
-export async function createSampleAction(_state: ActionState, _fd: FormData): Promise<ActionState> {
+export async function createSampleAction(_state: ActionState, fd: FormData): Promise<ActionState> {
+  const backup = fd.get('sample') === BACKUP_SAMPLE_VALUE;
+  const sample = backup ? BACKUP_SAMPLE : PLANT_SALE_SAMPLE;
   let sourceId: string;
+  let again: boolean;
   try {
     const source = await apiJson<SourceView>('/v1/sources', {
       method: 'POST',
-      body: { title: SAMPLE_TITLE, kind: 'paste', content: SAMPLE_CONVERSATION, mediaType: 'text/markdown', origin: { sample: true } },
+      body: { title: sample.title, kind: 'paste', content: sample.content, mediaType: 'text/markdown', origin: { sample: true } },
     });
     sourceId = source.id;
-    if (!source.deduplicated) {
+    again = source.deduplicated ?? false;
+    if (!again) {
       await apiJson<RecordDetail>('/v1/records', {
         method: 'POST',
         body: {
           kind: 'decision',
-          title: 'Run the nightly backup at 02:30 UTC',
+          title: sample.decisionTitle,
           statementMode: 'quoted',
           statedRole: 'unknown',
-          evidence: [{ sourceId: source.id, ...sampleSpan(SAMPLE_DECISION) }],
+          evidence: [{ sourceId: source.id, ...sampleSpan(sample) }],
         },
       });
     }
   } catch (error) {
     return failure(error);
   }
-  redirect(`/sources/${sourceId}/read?notice=sample`);
+  // Each sample's notice says its own next step; a sample brought in before says that it was here already.
+  redirect(`/sources/${sourceId}/read?notice=${backup ? 'sample' : again ? 'deduplicated' : 'sample-replaced'}`);
 }
 
 export async function addRevisionAction(_state: ActionState, fd: FormData): Promise<ActionState> {
@@ -346,27 +352,24 @@ async function recordFieldsFrom(fd: FormData): Promise<Omit<CreateRecordRequest,
 }
 
 /**
- * A new record's Idempotency-Key: a send whose answer was lost, sent again, gets the record the first one made instead
- * of a second one (lib/retry-key.ts; docs/quality/experience-audit.md, EA-005).
- */
-/**
- * Makes a record, sent with a retry key (quality audit EA-005), so a send whose answer was lost and is sent again
- * gets the record the first made. But if that record was rejected or deleted since, the same passage marked again
- * the same way is the person's new choice: a replayed answer naming a record that is gone or rejected is sent once
- * more with a key that names it, and so makes a new record (and so on, a few times at most).
+ * Makes a record so that a send whose answer was lost, sent again within 10 minutes, gets the record the first made
+ * instead of a second one, wherever the clock stands between the two sends (quality audit EA-005; lib/retry-key.ts).
+ * A record rejected or deleted since, or made 10 minutes or longer ago, is not that answer: the same passage marked
+ * again the same way is then the person's new choice, and makes a new record.
  */
 async function postRecord(body: object): Promise<RecordDetail> {
   const { cookies } = await import('next/headers');
   const session = (await cookies()).get(SESSION_COOKIE)?.value;
-  let key = retryKey('record', session, body);
-  for (let attempt = 0; ; attempt++) {
-    const { body: record, replayed } = await apiJsonReply<RecordDetail>('/v1/records', { method: 'POST', body, idempotencyKey: key });
-    if (!replayed || attempt === 4) return record;
-    const now = await apiTry<RecordDetail>(`/v1/records/${record.id}`);
-    const gone = now.ok ? now.data.reviewState === 'rejected' : now.problem.status === 404;
-    if (!gone) return record;
-    key = retryKey('record', session, { after: record.id, body });
-  }
+  return sendOnce<RecordDetail>({
+    kind: 'record',
+    session,
+    body,
+    send: key => apiJsonReply<RecordDetail>('/v1/records', { method: 'POST', body, idempotencyKey: key }),
+    counts: async record => {
+      const now = await apiTry<RecordDetail>(`/v1/records/${record.id}`);
+      return now.ok ? now.data.reviewState !== 'rejected' : now.problem.status !== 404;
+    },
+  });
 }
 
 export async function createRecordAction(_state: ActionState, fd: FormData): Promise<ActionState> {

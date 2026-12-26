@@ -21,6 +21,8 @@ export type NavItem = {
    * Without it, everyone who can read sees the item. The API refuses what a role may not do whatever the menu shows.
    */
   needs?: Capability;
+  /** Rarely needed: listed last under the person, below "Advanced". */
+  advanced?: true;
 };
 
 /**
@@ -40,6 +42,8 @@ export const menuWords = {
   projects: 'Projects',
   allProjects: 'All projects',
   recent: 'Recent',
+  /** Over the rarely needed pages, last under the person. */
+  advanced: 'Advanced',
   /** Over the lists and setup pages at the foot when POII has no name to show. */
   noName: 'You',
 } as const;
@@ -86,7 +90,7 @@ export const primaryNav: NavItem[] = [
   waitingNav,
   // What is decided now, what is open, what waits and what changed (ADR-0015 §3).
   { href: '/picture', label: 'The current picture', short: 'Picture', icon: 'picture', current: section('/picture') },
-  { href: '/files', label: 'All files and folders', short: 'Files', icon: 'files', current: section('/files') },
+  { href: '/files', label: 'All files and folders', short: 'Files', icon: 'files', current: pathname => section('/files')(pathname) || section('/sources')(pathname) },
 ];
 
 /**
@@ -101,9 +105,10 @@ export const spendingTodayNav: NavItem = { href: '/settings/ai', label: 'AI spen
  * points" 2). Sources and Current decisions stay here until their pages fold (ADR-0023 §5).
  */
 export const moreNav: NavItem[] = [
-  // The flat list folded into All files and folders (ADR-0023 §5); the item leads to its active sources there until
-  // the menu of step 2 gives it its new place.
-  { href: '/files?archived=active', label: 'Sources', short: 'Sources', icon: 'sources', current: section('/sources') },
+  // The flat list folded into All files and folders (ADR-0023 §5); the item leads to its active sources there. It is
+  // never marked as the page shown: a file being read is part of All files and folders, which carries that mark, so
+  // reading one does not fold this list open.
+  { href: '/files?archived=active', label: 'Sources', short: 'Sources', icon: 'sources', current: () => false },
   { href: '/records?kind=decision&current=true', label: 'Current decisions', short: 'Decisions', icon: 'decisions', current: decided },
   {
     href: '/records',
@@ -114,18 +119,18 @@ export const moreNav: NavItem[] = [
   },
   // Labels and rules (ADR-0015 §6): topics, tags and mentions, and the rules that file and label new sources.
   { href: '/labels', label: 'Topics and tags', short: 'Topics', icon: 'labels', current: section('/labels') },
-  { href: '/rules', label: 'Rules', short: 'Rules', icon: 'rules', current: section('/rules') },
+  { href: '/rules', label: 'Rules', short: 'Rules', icon: 'rules', current: section('/rules'), advanced: true },
   // Importing adds sources: an approver may, a viewer may not.
   { href: '/imports', label: 'Import', short: 'Import', icon: 'import', current: section('/imports'), needs: 'propose' },
   { href: '/export', label: 'Export', short: 'Export', icon: 'export', current: section('/export') },
   // The owner's alone: making and restoring backups, and the tokens AI tools use.
   { href: '/backup', label: 'Backup', short: 'Backup', icon: 'backup', current: section('/backup'), needs: 'backup' },
-  { href: '/tokens', label: 'Tokens', short: 'Tokens', icon: 'tokens', current: section('/tokens'), needs: 'manage_tokens' },
+  { href: '/tokens', label: 'Tokens', short: 'Tokens', icon: 'tokens', current: section('/tokens'), needs: 'manage_tokens', advanced: true },
   // AI spending (ADR-0015 §11): the limits and what was spent. Offered to whoever may spend (`ai_execute`, ADR-0022): the
   // owner, and an approver the owner allows AI, who finds their own daily limits there. Anyone who can read may still
   // open the page and read the figures.
   { href: '/settings/ai', label: 'AI spending', short: 'Spending', icon: 'spending', current: section('/settings/ai'), needs: 'ai_execute' },
-  { href: '/glossary', label: 'Glossary', short: 'Glossary', icon: 'glossary', current: section('/glossary') },
+  { href: '/glossary', label: 'Glossary', short: 'Glossary', icon: 'glossary', current: section('/glossary'), advanced: true },
 ];
 
 /**
@@ -154,6 +159,7 @@ export const sharingNav: NavItem = {
   icon: 'share',
   current: section('/sharing'),
   needs: 'share',
+  advanced: true,
 };
 
 /**
@@ -168,6 +174,7 @@ export const connectorNav: NavItem = {
   icon: 'connector',
   current: section('/settings/connector'),
   needs: 'manage_connectors',
+  advanced: true,
 };
 
 /**
@@ -213,7 +220,12 @@ export const MENU_ID = 'menu';
 export const MENU_SEARCH_ID = 'menu-search';
 
 /** A line of the menu that leads somewhere and has no icon: a project, or a recent item. */
-export type MenuLink = { href: string; label: string };
+export type MenuLink = {
+  href: string;
+  label: string;
+  /** How much of a long label the menu's one line shows (lib/menu-line); left out when it shows all of it. */
+  cut?: number;
+};
 
 /** How many projects and how many recent items the menu lists before "All projects" and "All files and folders". */
 export const MENU_PROJECTS = 5;

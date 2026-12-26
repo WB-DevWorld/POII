@@ -166,11 +166,11 @@ test('a run as people read it, and the run each suggestion came from, through th
     id: R, createdAt: '2026-12-04T14:05:00.000Z', status: 'succeeded' as const,
     result: { v: 1, stop: 'finished', sources: [{ sourceId: S, requests: [request(P1), request(P2)] }, { sourceId: T, requests: [] }] },
   };
-  assert.equal(runLabel(finished), 'Organising run of 2026-12-04 14:05 UTC, 2 sources, finished');
-  assert.equal(runLabel({ ...finished, result: { ...finished.result, stop: 'cap_reached' } }), 'Organising run of 2026-12-04 14:05 UTC, 2 sources, stopped: limit reached');
-  assert.equal(runLabel({ id: A, createdAt: finished.createdAt, status: 'queued', result: null }), 'Organising run of 2026-12-04 14:05 UTC, waiting to start');
-  assert.equal(runLabel({ id: A, createdAt: finished.createdAt, status: 'running', result: { ...finished.result, stop: null } }), 'Organising run of 2026-12-04 14:05 UTC, 2 sources, still going');
-  assert.equal(runLabel({ id: A, createdAt: finished.createdAt, status: 'cancelled', result: null }), 'Organising run of 2026-12-04 14:05 UTC, cancelled');
+  assert.equal(runLabel(finished), 'Organising run of 4 Dec 2026, 14:05 UTC, 2 sources, finished');
+  assert.equal(runLabel({ ...finished, result: { ...finished.result, stop: 'cap_reached' } }), 'Organising run of 4 Dec 2026, 14:05 UTC, 2 sources, stopped: limit reached');
+  assert.equal(runLabel({ id: A, createdAt: finished.createdAt, status: 'queued', result: null }), 'Organising run of 4 Dec 2026, 14:05 UTC, waiting to start');
+  assert.equal(runLabel({ id: A, createdAt: finished.createdAt, status: 'running', result: { ...finished.result, stop: null } }), 'Organising run of 4 Dec 2026, 14:05 UTC, 2 sources, still going');
+  assert.equal(runLabel({ id: A, createdAt: finished.createdAt, status: 'cancelled', result: null }), 'Organising run of 4 Dec 2026, 14:05 UTC, cancelled');
   const byPreview = runsByPreview([finished, { id: A, createdAt: finished.createdAt, status: 'queued', result: null }]);
   assert.deepEqual([...byPreview.keys()], [P1, P2]);
   assert.deepEqual(byPreview.get(P2), { id: R, label: runLabel(finished) });

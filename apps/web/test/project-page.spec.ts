@@ -1,6 +1,6 @@
 import { expect, test } from './security-guard';
 
-// A project's own page (ADR-0023 §4, step 4): Overview, Chats, Files and folders, Records, Connections, each its own
+// A project's own page (ADR-0023 §4, step 4): Overview, Chats, Files and folders, Records, Timeline, Connections, each its own
 // address, read on the server so that every section works without JavaScript.
 
 const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
@@ -38,7 +38,7 @@ test('a project page: where it stands, its files and folders, and its records, w
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Harbour depot ${runId}`);
   await expect(page.getByTestId('project-purpose')).toHaveText(`Moving the depot to the harbour (${runId}).`);
   const sections = page.getByTestId('project-sections');
-  await expect(sections.getByRole('link')).toHaveText(['Overview', 'Chats', /^Files and folders\s*1$/, 'Records', 'Connections']);
+  await expect(sections.getByRole('link')).toHaveText(['Overview', /^Chats\s*0$/, /^Files and folders\s*1$/, /^Records\s*2$/, 'Timeline', 'Connections']);
   await expect(sections.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('project-files-count')).toHaveText('1');
 
@@ -57,6 +57,14 @@ test('a project page: where it stands, its files and folders, and its records, w
   await expect(page.getByText('No chats filed here yet.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'All 1 files and folders' })).toHaveAttribute('href', `/projects/${project.id}?section=files`);
 
+  // Its last five weeks: a day for each, one picture with a sentence, and the same days in words.
+  const activity = page.getByTestId('project-activity');
+  await expect(activity.getByRole('heading', { name: 'Five weeks of this project' })).toBeVisible();
+  await expect(activity.locator('[data-day]')).toHaveCount(35);
+  await expect(activity.getByRole('img')).toHaveAccessibleName(/^Activity by day from .+ to .+\. The busiest day is .+, with 1 file and 1 decision\.$/);
+  await activity.getByText('Each day in words').click();
+  await expect(activity.getByTestId('project-activity-days').getByRole('listitem')).toHaveText([/1 file and 1 decision$/]);
+
   await sections.getByRole('link', { name: 'Files and folders' }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${project.id}\\?section=files$`));
   await expect(page.getByTestId('project-folders')).toContainText('Planning');
@@ -67,6 +75,54 @@ test('a project page: where it stands, its files and folders, and its records, w
   await expect(sections.getByRole('link', { name: 'Records' })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator(`[data-testid="project-decision"][data-record-id="${decision.id}"]`)).toBeVisible();
   await expect(page.locator(`[data-testid="project-question"][data-record-id="${question.id}"]`)).toBeVisible();
+  await context.close();
+});
+
+test('Timeline: every chat, file and decision of a project in date order, a page at a time, without JavaScript', async ({ browser, request }) => {
+  const post = async <T>(path: string, data: unknown): Promise<T> => {
+    const r = await request.post(`${api}${path}`, { data });
+    expect(r.ok(), `${path}: ${r.status()} ${await r.text()}`).toBe(true);
+    return (await r.json()) as T;
+  };
+  const project = await post<{ id: string }>('/v1/projects', { name: `Tide tables ${runId}` });
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto(`/projects/${project.id}?section=timeline`);
+  const timeline = page.getByTestId('project-timeline');
+  await expect(timeline).toContainText('Nothing here yet.');
+
+  // 51 files, then a decision and the one that replaces it: 53 entries, 50 on the first page.
+  const content = `The ferry waits for the tide (${runId}).\n`;
+  const ids: string[] = [];
+  for (let n = 1; n <= 51; n++) ids.push((await post<{ id: string }>('/v1/sources', { title: `Tide note ${n} ${runId}`, kind: 'paste', content: `${content}${n}` })).id);
+  await post('/v1/filing', { sourceIds: ids, projectId: project.id });
+  const decide = async (title: string, supersedesRecordId?: string) => {
+    const made = await post<{ id: string }>('/v1/records', {
+      kind: 'decision', title, statementMode: 'quoted', statedRole: 'owner', supersedesRecordId,
+      evidence: [{ sourceId: ids[0], startChar: 0, endChar: content.length - 1 }],
+    });
+    await post(`/v1/records/${made.id}/confirm`, {});
+    return made.id;
+  };
+  const first = await decide(`Wait for the tide (${runId})`);
+  const second = await decide(`Sail at any tide (${runId})`, first);
+
+  await page.reload();
+  await expect(page.getByTestId('project-sections').getByRole('link', { name: 'Timeline' })).toHaveAttribute('aria-current', 'page');
+  const rows = timeline.locator('li');
+  await expect(rows).toHaveCount(50);
+  await expect(rows.nth(0)).toHaveAttribute('data-record-id', second);
+  await expect(rows.nth(0)).toContainText('Decided now');
+  await expect(rows.nth(1)).toHaveAttribute('data-record-id', first);
+  await expect(rows.nth(1)).toContainText('Replaced');
+  await expect(rows.nth(2)).toHaveAttribute('data-source', ids[50]!);
+  await expect(timeline.getByTestId('timeline-day').first().getByRole('heading', { level: 3 })).toHaveText(/^\w{3} \d{1,2} \w{3}$/);
+  await expect(timeline).toContainText('Showing 1–50 of 53');
+  await timeline.getByRole('link', { name: 'Older' }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.last()).toHaveAttribute('data-source', ids[0]!);
+  await timeline.getByRole('link', { name: 'Newer' }).click();
+  await expect(rows).toHaveCount(50);
   await context.close();
 });
 

@@ -6,7 +6,7 @@ import { DraftForm } from '@/app/offline/DraftForm';
 import type { ActionState } from '@/lib/action-state';
 import type { DraftSpec } from '@/lib/offline-drafts-forms';
 import { titleFromExcerpt, type Span } from '@/lib/offsets';
-import { labelOf, recordKindTerms } from '@/lib/labels';
+import { labelOf, recordKindTerms } from '@/lib/record-labels';
 import { SubmitButton } from './ActionForm';
 import { RecordFields } from './RecordFields';
 import { SpanFields, spanSummary, useSpanSelection, type EvidenceRoleValue } from './SpanPicker';

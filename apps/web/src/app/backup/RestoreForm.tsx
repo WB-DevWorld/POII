@@ -112,11 +112,13 @@ export function RestoreForm() {
         </p>
       </noscript>
       <label htmlFor="restore-file">Backup file (.ndjson.gz, or an older .json)</label>
-      <input id="restore-file" name="backup" type="file" accept=".gz,.json,application/gzip,application/json" ref={input} required disabled={busy} />
+      <input id="restore-file" className={styles.file} name="backup" type="file" accept=".gz,.json,application/gzip,application/json" ref={input} required disabled={busy} />
       {/* The page's one main action is "Make a backup" (ADR-0023 §6); Restore is the quieter button. */}
-      <button type="submit" className="secondary" disabled={busy} aria-disabled={busy}>
-        {busy ? 'Working…' : 'Restore'}
-      </button>
+      <div className="row actions">
+        <button type="submit" className="secondary" disabled={busy} aria-disabled={busy}>
+          {busy ? 'Working…' : 'Restore'}
+        </button>
+      </div>
       {phase.kind === 'working' ? (
         <div className={styles.progress} role="status" aria-live="polite" data-testid="restore-progress">
           <p>
