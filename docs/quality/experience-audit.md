@@ -49,8 +49,9 @@ Lines are never deleted or renumbered. Each line names the next check; a line cl
 - **What:** when POII stores a save but the browser never hears back, the page cannot know it was stored. Sending again must not make a second record.
 - **Found 2026-12-23** (`main` `831d45c`, local Chromium, the answer dropped after the server stored the request): "Mark this passage", sent again after a reload, made **a second record** for the same passage. "Add a source" did not (POII answers the same content with the source it has) and "Edit record" did not (no second version).
 - **Fixed in #405** (`main` `ac0db5d`): the two web actions that make a record send an Idempotency-Key derived from the person's session, the request and a 10-minute window (`apps/web/src/lib/retry-key.ts`), so the retry is answered with the record the first send made. A replay naming a record rejected or deleted since is sent once more with a new key, so marking the same passage again after rejecting it makes a new record. Tests: `offline-drafts.spec.ts` (source, record edit, mark; mark after reject or delete) and `retry-key.test.ts`.
-- **Left:** the note then said "Not sent: POII could not be reached", which may be untrue when POII stored it (EA-014, fixed since). And when a ten-minute mark of the clock falls between the two sends, a second record is still made. A CI run found that on 2026-12-24; #444 fixes it and is not merged yet.
-- **Next check:** the mark journey with the answer dropped, on staging, once #444 is merged.
+- **Window edge fixed in #444** (`main` `89c15ac`, 2026-12-26; found 2026-12-24 by CI run 51680360545): a send just before a 10-minute mark of the clock and its retry just after it got two keys, so a second record was made. The key now has no time in it; a replayed record is the answer while POII recorded it less than 10 minutes ago and it still counts, otherwise the request is sent again under a key naming it and makes a new record (`sendOnce` in `retry-key.ts`). `retry-key.test.ts` runs a fixed clock on both sides of a mark.
+- **Left:** the note then said "Not sent: POII could not be reached", which may be untrue when POII stored it (EA-014, fixed since).
+- **Next check:** the mark journey with the answer dropped, on staging, against `89c15ac` (#444) or later.
 
 ### EA-006 · The image scan failed on main · S1 · Fixed, recheck
 

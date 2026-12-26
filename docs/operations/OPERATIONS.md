@@ -32,7 +32,7 @@ What was last seen on each is in [LIVE-ENVIRONMENT-FACTS.md](../../LIVE-ENVIRONM
 | What happened | The containers' output. POII's own events are JSON lines; an error answer carries a request id to look for | The deploy tool's log view |
 | Who did what | `audit_event` in the database | — |
 
-Still to be proven: one alert from start to end ([KI-10](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-10)). `compose.dokploy.yaml` sets no limit for container logs; [#440](https://github.com/WB-DevWorld/POII/pull/440) adds one, and waits for approval.
+Still to be proven: one alert from start to end ([KI-10](../lessons/KNOWN_ISSUES_AND_TECHNICAL_DEBT.md#ki-10)). `compose.dokploy.yaml` sets no limit for container logs; [#440](https://github.com/WB-DevWorld/POII/pull/440) adds one, with a restart setting that survives a Docker crash and safer restore steps.
 
 ## Regular work
 

@@ -671,7 +671,7 @@ If you read only five: [L-17](#l-17) and [L-16](#l-16) (settings), [L-29](#l-29)
 ### L-62 · Do not let one computer be the only way to merge
 
 - **From:** T18 · [#444](https://github.com/WB-DevWorld/POII/pull/444)
-- **What happened:** On 25 December the one computer that could open and merge pull requests was offline. [#444](https://github.com/WB-DevWorld/POII/pull/444) had passed every check by 00:10 UTC and was still open in the evening.
+- **What happened:** On 25 December the one computer that could open and merge pull requests was offline. [#444](https://github.com/WB-DevWorld/POII/pull/444) had passed every check by 00:10 UTC and waited until 11:00 UTC the next day.
 - **Why:** The bot's identity was set up once, where the work began, and never a second time.
 - **Do this:** Have a second place that can merge, with the same rules, and try it once before you need it.
 

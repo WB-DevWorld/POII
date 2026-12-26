@@ -54,6 +54,7 @@ The noticeboard for all teams is [issue 446](https://github.com/WB-DevWorld/POII
 | DonLoft 37, output through `tee` | Every check whose output goes through `tee` runs with `pipefail`. The one place without it only writes a list |
 | Storefront, a "not found" kept by the CDN | `next.config.ts` sets `no-store` on every address except static files, and a test checks caching. The signed-in "not found" page itself was not tried |
 | AccessLobby 71, IPv4 written as IPv6 in Node's block list | POII turns such an address into plain IPv4 before it looks |
+| Tool Tracker L-028, a stand-in has no memory and no clock | Signing in right after signing out everywhere, and working past the time limit, are handled in the code. [#449](https://github.com/WB-DevWorld/POII/pull/449) adds tests against a mock. Not yet confirmed with the real AccessLobby on staging |
 | Tool Tracker, ERPNext, DonLoft on `docker buildx history` | No script, workflow or runbook of POII uses it |
 
 ### Matlao's ease-of-use lessons

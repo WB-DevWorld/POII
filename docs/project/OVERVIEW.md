@@ -55,7 +55,7 @@ Release one covers bringing material in (paste, upload, whole ChatGPT and Claude
 | PDF and office files | The locked-down reader only ([#337](https://github.com/WB-DevWorld/POII/pull/337)). The formats are in [#442](https://github.com/WB-DevWorld/POII/pull/442) |
 | Saving chats from connected tools as they happen | The design only ([ADR-0026](../adr/0026-capture-from-connected-tools.md)). Claude Code is in [#426](https://github.com/WB-DevWorld/POII/pull/426), Claude and ChatGPT in [#442](https://github.com/WB-DevWorld/POII/pull/442) |
 
-Neither pull request is merged. [#426](https://github.com/WB-DevWorld/POII/pull/426) has passed CI and waits for the owner's approval. [#442](https://github.com/WB-DevWorld/POII/pull/442) is a draft: it passed CI on 2026-12-25, and is rebased and tested again once [#426](https://github.com/WB-DevWorld/POII/pull/426), [#439](https://github.com/WB-DevWorld/POII/pull/439) and [#441](https://github.com/WB-DevWorld/POII/pull/441) are on `main`. Both replace the older [branches `land/*`](https://github.com/WB-DevWorld/POII/branches/all?query=land%2F).
+The table is true for `main` `89c15ac` (2026-12-26). Each pull request says on its own page whether it has merged since. [#442](https://github.com/WB-DevWorld/POII/pull/442) is rebased and tested again once [#426](https://github.com/WB-DevWorld/POII/pull/426), [#439](https://github.com/WB-DevWorld/POII/pull/439) and [#441](https://github.com/WB-DevWorld/POII/pull/441) are on `main`. Both replace the older [branches `land/*`](https://github.com/WB-DevWorld/POII/branches/all?query=land%2F).
 
 The owner decided on 2026-12-24 that the four are finished before the launch.
 
