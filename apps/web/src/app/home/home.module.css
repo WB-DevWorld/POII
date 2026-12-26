@@ -469,6 +469,14 @@
   font-size: var(--text-sm);
 }
 
+/* On one line it fills the column to within a few pixels, and letters are drawn a little wider on some machines. Where
+   there is room beside the column, the line may use it before it breaks. */
+@media (min-width: 75em) {
+  .newHere {
+    margin-inline-end: -4rem;
+  }
+}
+
 /* Stronger than the global button.secondary and its hover (0,1,1 and 0,2,1), so the link look holds. */
 .newHere .quietButton,
 .newHere .quietButton:hover,
