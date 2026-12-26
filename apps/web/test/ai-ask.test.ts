@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AiConsentView, ChatCitationView, ChatTurnView, ReadingBlock } from '@poii/contracts';
+import type { AiConsentView, ChatCitationLabel, ChatCitationView, ChatTurnView } from '@poii/contracts';
 import {
   announcement, answerEnd, answerHeading, answerModel, approvalBody, carriedWords, checkSheetHref, checkSummary, citedByWords, citeParam, itemCodeNames,
-  numberedPlaces, passageContext, replyCostLine,
-  shortTime, sourcesWords, withoutItemCodes, ASK_MESSAGE_MAX, askHref, beforeParam, chatHref, chatReadingHref, consentCovers, consentModelWords,
-  consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, howOf, leftOutWords, leftWordsAll, mayChooseTier, modelChoices,
-  modelsLeftOut, offersTopModel, sentSinceDrawn, shortModelName,
+  numberedPlaces, replyCostLine,
+  shortTime, sourcesWords, withoutItemCodes, ASK_MESSAGE_MAX, askHref, attachmentFailureCode, beforeParam, chatHref, chatReadingHref, consentCovers,
+  consentModelWords, consentsForChat, coveringConsent, coversNewChat, failureOpening, failureWords, howOf, leftOutWords, leftWordsAll, mayChooseTier,
+  modelChoices, modelsLeftOut, offersTopModel, sentSinceDrawn, shortModelName,
   turnPageBefore, evidenceHref, evidenceParam, evidenceTurn,
-  formKeyOf, howChoice, howChoices, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
-  pinnedOf, placeHref, placeName, previewHref, removedWords, replacedConsent, sentHref, startingHow, turnAnchor, turnParam, type HowContext,
+  formKeyOf, howChoice, howChoices, itemName, labelCountWords, leftWords, lookedLines, modelValue, notFromConfirmed, parseMessage, parseModel, parseStartForm,
+  pinnedOf, placeHref, placeName, previewHref, readingParam, removedWords, replacedConsent, scopeHref, sentHref, startingHow, taskOfMode, turnAnchor, turnParam,
+  type HowContext,
 } from '../src/lib/ai-ask';
 import { enterSends } from '../src/lib/ai-ask-enter';
 
@@ -197,6 +198,18 @@ test('the addresses: /ask, a chat at a turn, its preview and what was sent, and 
   assert.equal(chatHref(CHAT, { again: 2, notice: 'ask-top' }, 'ask-message'), `/ask/${CHAT}?again=2&notice=ask-top#ask-message`);
   // Only a code goes into the address, never text.
   assert.equal(chatHref(CHAT, { failed: 'cap_reached' }), `/ask/${CHAT}?failed=cap_reached`);
+  // The jobs reading files attached (ADR-0024 §6 with ADR-0025): only ids, at most five.
+  const J = (n: number) => `01a27669-6794-706c-a7a8-6eedf74ef4${String(n).padStart(2, '0')}`;
+  assert.equal(chatHref(CHAT, { reading: [J(1), 'nope', J(2)] }, turnAnchor(1)), `/ask/${CHAT}?reading=${J(1)}%2C${J(2)}#turn-1`);
+  assert.equal(chatHref(CHAT, { reading: [] }), `/ask/${CHAT}`);
+  assert.deepEqual(readingParam(`${J(1)},${J(1)},x,${J(2)}`), [J(1), J(2)]);
+  assert.equal(readingParam([1, 2, 3, 4, 5, 6].map(J).join(',')).length, 5);
+  assert.deepEqual(readingParam(undefined), []);
+  // A reading that ended without attaching: its refusal, or POII's own failure.
+  assert.equal(attachmentFailureCode('attachment_never_send'), 'attachment_never_send');
+  assert.equal(attachmentFailureCode('attachment_too_large'), 'attachment_too_large');
+  assert.equal(attachmentFailureCode('reading_failed'), 'attachment_failed');
+  assert.equal(attachmentFailureCode(null), 'attachment_failed');
   assert.equal(chatHref(CHAT, { failed: 'Your message contains…', notice: '<b>' }), `/ask/${CHAT}`);
   assert.equal(previewHref(CHAT, 4), `/ask/${CHAT}/turns/4/preview`);
   // Owner decision 34: with JavaScript, "Ask every time" opens the check as a sheet over the chat.
@@ -235,8 +248,23 @@ test('a citation names the source and revision, or the record and version, and o
   assert.equal(placeHref({ ...passage, available: false }), null);
 });
 
+test('ADR-0025 §3: a cited passage of a file, and a turn\'s passage item, also name where it lies, in the Reader\'s words', () => {
+  const passage = {
+    recordId: null, recordVersionNo: null, sourceId: SOURCE, revisionId: REVISION, revisionNo: 1, startChar: 5, endChar: 30, title: 'Harbour report', available: true,
+  };
+  assert.equal(placeName({ ...passage, place: { kind: 'page', from: 3, to: 3 } }), 'Harbour report, revision 1, page 3');
+  assert.equal(placeName({ ...passage, place: { kind: 'page', from: 4, to: 5 } }), 'Harbour report, revision 1, pages 4 to 5');
+  assert.equal(placeName({ ...passage, place: { kind: 'sheet', sheet: 'Prices', range: 'B2:D9' } }), 'Harbour report, revision 1, sheet Prices, B2:D9');
+  assert.equal(placeName({ ...passage, place: { kind: 'slide', from: 7, to: 7, notes: true } }), 'Harbour report, revision 1, slide 7, notes');
+  assert.equal(placeName({ ...passage, place: { kind: 'paragraph', from: 12, to: 12, heading: 'Pricing' } }), "Harbour report, revision 1, paragraph 12, under 'Pricing'");
+  const item = { ...passage, key: 'M2', kind: 'passage' as const, label: 'source' as const, place: { kind: 'page' as const, from: 3, to: 3 } };
+  assert.equal(itemName(item), 'Harbour report, revision 1, page 3');
+  // Once gone, nothing of where it was.
+  assert.equal(placeName({ ...passage, available: false, place: { kind: 'page', from: 3, to: 3 } }), 'No longer available');
+});
+
 const counts = (over: Partial<ChatTurnView['counts']> = {}): ChatTurnView['counts'] => ({
-  statementsKept: 0, statementsRemoved: 0, citationsKept: 0, citationsRemoved: 0,
+  statementsKept: 0, statementsModel: 0, statementsRemoved: 0, citationsKept: 0, citationsRemoved: 0,
   found: { confirmed: 0, replaced: 0, candidate: 0, source: 0 }, sent: { confirmed: 0, replaced: 0, candidate: 0, source: 0 }, neverSendLeftOut: 0, ...over,
 });
 
@@ -260,10 +288,16 @@ test('"Where POII looked" comes from the turn’s own counts: the scope, the wor
 test('what the citation check removed, and "Not from confirmed records"', () => {
   assert.equal(removedWords(counts()), null);
   assert.match(removedWords(counts({ citationsRemoved: 2, statementsRemoved: 1 }))!, /^POII removed 2 citations and 1 statement it could not check/);
-  const st = (...labels: Array<'confirmed' | 'replaced' | 'candidate' | 'source'>) => ({ citations: labels.map(label => ({ label })) });
+  const st = (...labels: ChatCitationLabel[]) => ({ citations: labels.map(label => ({ label })) });
   assert.equal(notFromConfirmed([st('source'), st('candidate')]), true);
   assert.equal(notFromConfirmed([st('source', 'confirmed')]), false);
   assert.equal(notFromConfirmed([]), false);
+  // ADR-0024 §7 and §9: an earlier chat is never a confirmed record; a statement of the model's own cites nothing and
+  // carries its own label, so an answer made only of those is not "Not from confirmed records".
+  assert.equal(notFromConfirmed([st('earlier_answer'), st('earlier_message')]), true);
+  assert.equal(notFromConfirmed([st(), st()]), false);
+  assert.equal(notFromConfirmed([st(), st('confirmed')]), false);
+  assert.equal(notFromConfirmed([st(), st('source')]), true);
 });
 
 test('why there is no answer, in plain words; an unknown code is shown, never hidden', () => {
@@ -516,31 +550,6 @@ test('a reply’s cost in one line: what it cost and what is left today', () => 
   assert.equal(replyCostLine(cost), 'This reply $0.0110. Left today $1.99 of $2.00.');
 });
 
-test('where a passage sits: the words around it in its block, and the message it is in', () => {
-  const text = 'Title line\nuser prompt: We said we would ship on Friday, not on Monday, because of the review.\nassistant: Fine.';
-  const start = text.indexOf('ship on Friday');
-  const end = start + 'ship on Friday'.length;
-  const header = 'user prompt: '.length;
-  const msgStart = text.indexOf('user prompt');
-  const msgEnd = text.indexOf('\nassistant');
-  const blocks: ReadingBlock[] = [
-    { type: 'note', start: 0, end: 10, ranges: [[0, 10]] },
-    { type: 'message', index: 1, role: 'user', speaker: 'user prompt', at: '2026-12-04T09:00:00.000Z', start: msgStart, end: msgEnd, ranges: [[msgStart + header, msgEnd]] },
-    { type: 'message', index: 2, role: 'assistant', speaker: 'assistant', at: null, start: msgEnd + 1, end: text.length, ranges: [[msgEnd + 12, text.length]] },
-  ];
-  const at = passageContext(text, blocks, start, end);
-  assert.deepEqual(at, {
-    before: 'We said we would ',
-    after: ', not on Monday, because of the review.',
-    message: { index: 1, speaker: 'user prompt', at: '2026-12-04T09:00:00.000Z' },
-  }, 'the message’s header line is left out');
-  const short = passageContext(text, blocks, start, end, 10);
-  assert.equal(short?.before, '…we would ', 'long words around it are shortened at a space');
-  assert.equal(short?.after, ', not on…');
-  assert.equal(passageContext('plain words here', [{ type: 'paragraph', start: 0, end: 16, ranges: [[0, 16]] }], 6, 11)?.message, null, 'a document has no message');
-  assert.equal(passageContext(text, [], start, end), null, 'no block holds it');
-});
-
 test('the evidence panel shows the question the address names when the page shows it, else the newest answered one', () => {
   const turns = [{ turnNo: 1, answer: {} }, { turnNo: 2, answer: {} }, { turnNo: 3, answer: null }];
   assert.equal(evidenceTurn(turns, 1)?.turnNo, 1);
@@ -578,4 +587,40 @@ test('owner decision 34: the short sheet of Check before it is sent says what go
     checkSummary({ turnNo: 2, historyFrom: 1, items: [passage(FILE_A), passage(FILE_B)], model: 'claude-sonnet-5-5', estimatedCostUsd: 0.0412, remainingDailyCapUsd: 1.2 }),
     'Your question, the chat so far and 2 passages from 2 files to Claude Sonnet 5.5, at most $0.0412. Left today $1.20.',
   );
+});
+
+test('ADR-0024 §3: "Work with a model" has its own task, its own words for the ways of answering, and its own approvals', () => {
+  assert.equal(taskOfMode('model'), 'work');
+  assert.equal(taskOfMode('records'), 'ask');
+  assert.equal(howChoice('approve', undefined, 'model').label, 'Ask once: approve for this chat');
+  assert.match(howChoice('approve', undefined, 'model').meaning, /what the model may read/);
+  assert.match(howChoice('every_request', undefined, 'model').meaning, /before every step/);
+  assert.match(howChoice('consent', 'standing', 'model').label, /standing/);
+  assert.equal(howChoice('approve').label, howChoice('approve', undefined, 'records').label, 'the first mode keeps its words');
+  const work = consent({ id: '01900000-0000-7000-8000-0000000000f2', tasks: [{ task: 'work', tier: 'mid', model: 'claude-sonnet-5-5' }] });
+  const ask = consent({});
+  assert.deepEqual(consentsForChat([ask, work], ME, CHAT, 'work').map(c => c.id), [work.id], 'an approval for the first mode never covers this one');
+  assert.deepEqual(consentsForChat([ask, work], ME, CHAT).map(c => c.id), [ask.id], 'and the other way round');
+  assert.equal(coveringConsent([work], 'anthropic', 'mid', 'work')?.id, work.id);
+  assert.equal(coveringConsent([work], 'anthropic', 'mid'), null);
+  assert.equal(consentCovers(work, 'anthropic', 'mid', 'work'), true);
+  assert.equal(consentCovers(work, 'anthropic', 'top', 'work'), false);
+});
+
+test('ADR-0024 §13: the addresses of the scope page, of asking once, and of Go on', () => {
+  assert.equal(scopeHref(CHAT), `/ask/${CHAT}/scope`);
+  assert.equal(previewHref(CHAT, 2, 'approve'), `/ask/${CHAT}/turns/2/preview?how=approve`);
+  assert.equal(previewHref(CHAT, 2), `/ask/${CHAT}/turns/2/preview`);
+  assert.equal(chatHref(CHAT, { goOn: true }, 'ask-message'), `/ask/${CHAT}?goon=1#ask-message`);
+});
+
+test('ADR-0024: each refusal of this mode is told in words, and says that nothing was sent where nothing was', () => {
+  for (const code of ['attachment_not_text', 'attachment_never_send', 'attachment_too_large', 'attachment_limit', 'attachment_failed', 'attachment_reading', 'instructions_never_send', 'turn_limit_too_low', 'chat_scope_too_large', 'chat_mode_fixed']) {
+    const words = failureWords(code);
+    assert.ok(words && !words.includes(code), `${code} has words of its own`);
+  }
+  assert.match(failureWords('attachment_not_text'), /Nothing was attached and nothing was sent/);
+  assert.match(failureWords('attachment_not_text'), /PDFs, Word, PowerPoint and Excel files/, 'it no longer says only text is taken');
+  assert.match(failureWords('attachment_reading'), /still reading a file you attached/);
+  assert.match(failureWords('turn_limit_too_low'), /What the model may read/);
 });

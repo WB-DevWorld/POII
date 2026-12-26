@@ -21,6 +21,14 @@ type Fresh = { url: string; drop: () => Promise<void> };
 type Row = Record<string, unknown>;
 
 const CHAT_TABLES = ['chat', 'chat_turn', 'chat_material', 'chat_citation', 'chat_proposal'];
+/**
+ * ADR-0024 (migration 0029_work_with_a_model) puts its tables among them in a backup: a chat's own instructions before
+ * the turns that name them, a turn's reads before the material that names them, the rest after (chat-work-model.api.test.ts).
+ */
+const ALL_CHAT_TABLES = [
+  'chat', 'chat_instruction', 'chat_turn', 'chat_read', 'chat_material', 'chat_citation', 'chat_proposal',
+  'chat_scope', 'chat_scope_item', 'chat_key', 'chat_attachment', 'chat_round',
+];
 const AT = '2026-12-04T10:00:00.000Z';
 
 /** A message block as an imported conversation writes it: a header line, then every line quoted, so none can forge a header. */
@@ -216,13 +224,18 @@ describe('Ask POII data model: chats, turns, material, citations and proposals (
     const kinds = await orm.execute<{ v: string }>(sql`SELECT unnest(enum_range(NULL::source_kind))::text AS v`);
     assert.deepEqual(kinds.rows.map(r => r.v), ['paste', 'upload', 'import', 'chat']);
     const tables = await orm.execute<{ t: string }>(sql`SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'chat%' ORDER BY 1`);
-    assert.deepEqual(tables.rows.map(r => r.t), ['chat', 'chat_citation', 'chat_material', 'chat_proposal', 'chat_turn']);
+    // ADR-0024's eight tables are there too, from its own migration.
+    assert.deepEqual(tables.rows.map(r => r.t), [
+      'chat', 'chat_attachment', 'chat_citation', 'chat_instruction', 'chat_key', 'chat_material', 'chat_proposal', 'chat_read',
+      'chat_round', 'chat_round_reply', 'chat_scope', 'chat_scope_item', 'chat_turn',
+    ]);
     const columns = await orm.execute<{ c: string }>(sql`SELECT column_name AS c FROM information_schema.columns WHERE table_name = 'ai_preview' AND column_name IN ('chat_turn_id', 'history_from', 'left_out') ORDER BY 1`);
     assert.deepEqual(columns.rows.map(r => r.c), ['chat_turn_id', 'history_from', 'left_out']);
     const applied = await orm.execute<{ name: string }>(sql`SELECT name FROM poii_migrations WHERE name LIKE '%_chat.sql'`);
     assert.equal(applied.rows.length, 1, 'the chat migration is recorded');
     // Foreign keys: everything goes with the chat's source; a scope is set null; the material, the preview, the job and the
-    // candidate a proposal became carry none.
+    // candidate a proposal became carry none. ADR-0024's tables go with the chat or its turn too; the sources and chats
+    // they name carry none (chat-work-model.api.test.ts).
     const fks = await orm.execute<{ t: string; c: string; rule: string }>(sql`
       SELECT tc.table_name AS t, kcu.column_name AS c, rc.delete_rule AS rule
       FROM information_schema.table_constraints tc
@@ -233,10 +246,21 @@ describe('Ask POII data model: chats, turns, material, citations and proposals (
     assert.deepEqual(fks.rows.map(r => `${r.t}.${r.c} ${r.rule}`), [
       'ai_preview.chat_turn_id CASCADE',
       'chat.created_by_actor_id NO ACTION', 'chat.scope_source_id SET NULL', 'chat.source_id CASCADE', 'chat.workspace_id NO ACTION',
-      'chat_citation.chat_turn_id CASCADE', 'chat_material.chat_turn_id CASCADE',
+      'chat_attachment.attached_by_actor_id NO ACTION', 'chat_attachment.chat_id CASCADE', 'chat_attachment.chat_turn_id CASCADE',
+      'chat_attachment.workspace_id NO ACTION',
+      'chat_citation.chat_turn_id CASCADE',
+      'chat_instruction.chat_id CASCADE', 'chat_instruction.created_by_actor_id NO ACTION', 'chat_instruction.workspace_id NO ACTION',
+      'chat_key.chat_id CASCADE', 'chat_key.workspace_id NO ACTION',
+      'chat_material.chat_read_id CASCADE', 'chat_material.chat_turn_id CASCADE',
       'chat_proposal.chat_turn_id CASCADE', 'chat_proposal.proposed_by_actor_id NO ACTION',
+      'chat_read.chat_id CASCADE', 'chat_read.chat_turn_id CASCADE', 'chat_read.workspace_id NO ACTION',
+      'chat_round.chat_turn_id CASCADE', 'chat_round.workspace_id NO ACTION',
+      'chat_round_reply.chat_round_id CASCADE',
+      'chat_scope.chat_id CASCADE', 'chat_scope.created_by_actor_id NO ACTION', 'chat_scope.workspace_id NO ACTION',
+      'chat_scope_item.chat_scope_id CASCADE',
       'chat_turn.answer_revision_id CASCADE', 'chat_turn.answered_by_actor_id NO ACTION', 'chat_turn.asked_by_actor_id NO ACTION',
-      'chat_turn.chat_id CASCADE', 'chat_turn.message_revision_id CASCADE', 'chat_turn.workspace_id NO ACTION',
+      'chat_turn.chat_id CASCADE', 'chat_turn.instruction_id NO ACTION', 'chat_turn.message_revision_id CASCADE',
+      'chat_turn.workspace_id NO ACTION',
     ]);
   });
 
@@ -337,7 +361,8 @@ describe('Ask POII data model: chats, turns, material, citations and proposals (
     };
     for (const [row, constraint] of [
       [{ ...recordCitation, statementNo: 0 }, 'chat_citation_statement_no_check'],
-      [{ ...recordCitation, statementNo: 21 }, 'chat_citation_statement_no_check'],
+      // ADR-0024 §9: an answer keeps up to 40 statements (the first mode still keeps at most 20, in code).
+      [{ ...recordCitation, statementNo: 41 }, 'chat_citation_statement_no_check'],
       [{ ...recordCitation, citationNo: 6 }, 'chat_citation_no_check'],
       [{ ...recordCitation, itemKey: 'm1' }, 'chat_citation_item_key_check'],
       [{ ...recordCitation, label: 'awaiting' }, 'chat_citation_label_check'],
@@ -406,7 +431,7 @@ describe('Ask POII data model: chats, turns, material, citations and proposals (
     assert.equal(header.formatVersion, 2);
     const order = header.tables as string[];
     const at = order.indexOf('chat');
-    assert.deepEqual(order.slice(at, at + CHAT_TABLES.length), CHAT_TABLES, 'the chat tables come together, each after the one it points at');
+    assert.deepEqual(order.slice(at, at + ALL_CHAT_TABLES.length), ALL_CHAT_TABLES, 'the chat tables come together, each after the one it points at');
     for (const t of ['actor', 'source', 'source_revision']) assert.ok(order.indexOf(t) >= 0 && order.indexOf(t) < at, `${t} comes before the chat tables`);
     assert.ok(!order.includes('ai_preview'));
     const trailer = all.at(-1)!.trailer as { counts: Record<string, number> };

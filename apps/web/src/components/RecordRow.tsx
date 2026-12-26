@@ -3,7 +3,7 @@ import type { RecordSummary } from '@poii/contracts';
 import { actorName, formatDay } from '@/lib/format';
 import { statedRoleTerms, statementModeTerms } from '@/lib/labels';
 import { READ_WHERE_SAID, type RowProject, type RowQuote } from '@/lib/rows';
-import { AiBadge, CodeTag, KindBadge, ReviewBadge, StatusBadge } from './Badges';
+import { AiBadge, CodeTag, KindBadge, RetoldTag, ReviewBadge, StatusBadge } from './Badges';
 import s from './RecordRow.module.css';
 
 // One record in a list, by the rules of ADR-0023 §6: its sentence first; then the quote it came from and the way back
@@ -73,6 +73,7 @@ export function RecordRow({ record, quote, project, when, tags = LIST_TAGS, more
           ) : null}
           <p className={s.from}>
             {quote.sourceTitle ? `In “${quote.sourceTitle}” · ` : ''}
+            {quote.retold ? <><RetoldTag /> </> : null}
             {quote.href ? (
               <a href={quote.href} data-testid="record-row-read" aria-label={`${READ_WHERE_SAID}: ${record.title}`}>
                 {READ_WHERE_SAID}

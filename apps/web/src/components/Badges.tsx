@@ -1,6 +1,6 @@
 import type { AnchorResult, LifecycleStatus, ReviewState, StatedRole, StatementMode } from '@poii/contracts';
 import { actorName, describeTime, type ConflictSource, type TimeConflictValue } from '@/lib/format';
-import { anchorResultTerms } from '@/lib/labels';
+import { anchorResultTerms, captureFidelityTerms } from '@/lib/labels';
 import {
   codeTitle,
   labelOf,
@@ -66,6 +66,11 @@ export function AiBadge({ allowed }: { allowed: boolean }) {
       Never sent to AI
     </span>
   );
+}
+
+/** Beside a source whose words an assistant retold (ADR-0026, open question 8): POII cannot check them. */
+export function RetoldTag() {
+  return <CodeTag terms={captureFidelityTerms} code="retold" testId="retold" />;
 }
 
 export function AnchorBadge({ result }: { result: AnchorResult }) {

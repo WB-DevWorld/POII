@@ -1,5 +1,7 @@
-import type { ReadingBlock, ReadingLayout } from '@poii/contracts';
+import type { ReadingBlock, ReadingLayout, ReadingPart } from '@poii/contracts';
+import { FileText } from '@/components/FileParts';
 import { markedText } from '@/components/MarkedText';
+import { fileLayout, filePages } from '@/lib/file-parts';
 import { formatTime } from '@/lib/format';
 import { markdownSpans } from '@/lib/markdown';
 import r from '@/app/sources/[id]/read/reading.module.css';
@@ -8,6 +10,9 @@ import r from '@/app/sources/[id]/read/reading.module.css';
 // and its classes, so it reads exactly as the source will once it is brought in, Markdown styled but kept as written.
 // Read-only: no marks (nothing quotes it yet), no folds (a fold hides messages without marks, and here all are), no
 // selection to mark. Rendered on the server as text, never as HTML, so it reads the same without JavaScript.
+//
+// A file that is not text (ADR-0025 §4, §9), given its map (`parts`), is drawn as the Reader draws it, all of it at once:
+// under the headings of its pages, sheets and slides (components/FileParts.tsx `FileText`), its text not read as Markdown.
 
 /**
  * A conversation's text opens with what the import wrote above its messages: the title again, and a note with the
@@ -27,37 +32,53 @@ export function itemPreamble(text: string, layout: ReadingLayout): { blocks: Rea
   return { blocks: layout.blocks.slice(first), note };
 }
 
-export function ItemText({ text, layout, blocks, label }: { text: string; layout: ReadingLayout; blocks: readonly ReadingBlock[]; label: string }) {
-  const { renderLines } = markedText({ text, md: markdownSpans(text), marks: [], markHref: () => '#' });
+export function ItemText({
+  text, layout, blocks, parts, label,
+}: {
+  text: string;
+  layout: ReadingLayout;
+  blocks: readonly ReadingBlock[];
+  /** The map of a file that is not text (`ImportItemPreview.parts`); absent for every other item. */
+  parts?: readonly ReadingPart[] | null;
+  label: string;
+}) {
+  const { renderLines, renderRange } = markedText({ text, md: parts ? [] : markdownSpans(text), marks: [], markHref: () => '#' });
+  const draw = (block: ReadingBlock, i: number) => {
+    if (block.type === 'message') {
+      return (
+        <section key={i} className={r.message} data-testid="preview-message" data-role={block.role}>
+          <header className={r.messageHead}>
+            <span className={r.speaker}>{block.speaker}</span>
+            <span className={r.when}>{block.at ? formatTime(block.at) : 'time not recorded'}</span>
+          </header>
+          <div className={r.flow}>{renderLines(block)}</div>
+        </section>
+      );
+    }
+    if (block.type === 'heading') {
+      const Tag = `h${Math.min(6, block.level + 1)}` as 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+      return (
+        <Tag key={i} className={r.heading}>
+          {renderLines(block)}
+        </Tag>
+      );
+    }
+    return (
+      <p key={i} className={`${r.flow} ${block.type === 'note' ? r.note : r.paragraph}`}>
+        {renderLines(block)}
+      </p>
+    );
+  };
+  // A file read by pages, sheets or slides: one page holding all of it, each part under its heading. A Word file is
+  // read by paragraphs, its headings drawn as headings, like any document.
+  const file = parts ? fileLayout(parts, text) : null;
+  const page = parts && file?.paged ? filePages(parts, file, text, [], Number.POSITIVE_INFINITY)[0]! : null;
   return (
     <article className={r.text} aria-label={label} data-testid="item-preview" data-kind={layout.kind}>
-      {blocks.length ? (
-        blocks.map((block, i) => {
-          if (block.type === 'message') {
-            return (
-              <section key={i} className={r.message} data-testid="preview-message" data-role={block.role}>
-                <header className={r.messageHead}>
-                  <span className={r.speaker}>{block.speaker}</span>
-                  <span className={r.when}>{block.at ? formatTime(block.at) : 'time not recorded'}</span>
-                </header>
-                <div className={r.flow}>{renderLines(block)}</div>
-              </section>
-            );
-          }
-          if (block.type === 'heading') {
-            const Tag = `h${Math.min(6, block.level + 1)}` as 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
-            return (
-              <Tag key={i} className={r.heading}>
-                {renderLines(block)}
-              </Tag>
-            );
-          }
-          return (
-            <p key={i} className={`${r.flow} ${block.type === 'note' ? r.note : r.paragraph}`}>
-              {renderLines(block)}
-            </p>
-          );
-        })
+      {page ? (
+        <FileText sections={page.sections} renderBlock={part => draw(part.block, part.at)} renderRange={renderRange} />
+      ) : blocks.length ? (
+        blocks.map(draw)
       ) : (
         <p className="hint">This item has no text.</p>
       )}

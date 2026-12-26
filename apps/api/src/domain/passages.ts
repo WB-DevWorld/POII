@@ -11,7 +11,7 @@
 // block's slices within the passage, joined by line breaks; see readingLayout), so a message quoted by the importer
 // hashes like the same words pasted plainly as one paragraph.
 import { normalisedSha256 } from './normalise.js';
-import { readingLayout, type Range, type ReadingBlock } from './reading-layout.js';
+import { readingLayout, type MapPart, type Range, type ReadingBlock } from './reading-layout.js';
 
 /** The longest passage, in UTF-16 code units. Small enough that a passage's tsvector is far below PostgreSQL's 1 MB. */
 export const PASSAGE_MAX_CHARS = 2000;
@@ -95,9 +95,13 @@ function shownParts(text: string, ranges: Range[], first: number, from: number, 
 
 /**
  * The passages of one revision's text. `origin` is the source's origin; like readingLayout it only chooses which
- * conversation reader is tried first. Deterministic: the same text and origin always give the same passages.
+ * conversation reader is tried first. `parts`: the map of a file that is not text, as readingLayout takes it, so a
+ * file's passages are the blocks of its map (none crosses a page, sheet or slide; ADR-0025 §6) and none reads its text
+ * as Markdown or as a conversation. Deterministic: the same text, origin and map always give the same passages.
  */
-export function cutPassages(text: string, origin: Record<string, unknown> = {}, max = PASSAGE_MAX_CHARS): PassageCut[] {
+export function cutPassages(
+  text: string, origin: Record<string, unknown> = {}, max = PASSAGE_MAX_CHARS, parts?: readonly MapPart[] | null,
+): PassageCut[] {
   if (max < 2) throw new Error('A passage holds at least two characters');
   const passages: PassageCut[] = [];
   // Lines are counted incrementally: passages come in text order.
@@ -107,7 +111,7 @@ export function cutPassages(text: string, origin: Record<string, unknown> = {}, 
     for (; lineFrom < offset; lineFrom++) if (text.charCodeAt(lineFrom) === 10) line++;
     return line;
   };
-  for (const block of readingLayout(text, origin).blocks) {
+  for (const block of readingLayout(text, origin, parts).blocks) {
     const ranges = block.ranges;
     const shown = ranges.filter(([s, e]) => e > s);
     if (!shown.length) continue;

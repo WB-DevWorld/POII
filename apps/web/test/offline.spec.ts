@@ -1,5 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test';
-import { READING_CACHE, STATE_KEY } from '../src/lib/offline-store';
+import type { RecordDetail } from '@poii/contracts';
+import { MAX_TEXT_CHARS, READING_CACHE, STATE_KEY } from '../src/lib/offline-store';
+import { readerPassageHref } from '../src/lib/offsets';
 import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
 import { screenSeed } from './screens';
@@ -17,6 +19,21 @@ const api = `http://127.0.0.1:${process.env.SMOKE_API_PORT ?? 3001}`;
 const OFFLINE_HEADING = 'POII cannot be reached right now.';
 /** How long the worker may take to fetch and keep a copy after a page is shown. */
 const KEEPING = { timeout: 20_000 };
+// What the offline mark (app/offline/OfflineMark.tsx) and a copy page refusing an item (CopyParts.tsx) say, word for word.
+const MARK_NEVER_SEND = 'Not kept for reading offline: never sent to AI.';
+const MARK_TOO_LONG = 'Too long to keep for reading offline.';
+const COPY_NEVER_SEND = 'This item is never sent to AI, and what is never sent to AI is never kept on a device either.';
+const COPY_TOO_LONG = 'This item is too long to keep on this device.';
+
+/** The copy page of an item refuses it, with the reason in its data and in words, and shows nothing of the item. */
+async function refusedCopy(page: Page, path: string, reason: 'never_send' | 'too_long', words: string, word: string) {
+  await page.goto(path);
+  const refused = page.getByTestId('offline-not-kept');
+  await expect(refused, path).toHaveAttribute('data-reason', reason);
+  await expect(refused.getByRole('heading', { level: 1 }), path).toHaveText('Not kept for reading offline');
+  await expect(refused.locator('p').first(), path).toHaveText(words);
+  expect((await page.content()).includes(word), `${path}: nothing of the item`).toBe(false);
+}
 
 /** Waits until the service worker controls the page; its script URL and scope. */
 async function controlled(page: Page): Promise<{ script: string; scope: string }> {
@@ -263,9 +280,13 @@ test("a guest opening a share link gets no service worker and nothing in the bro
 
 // ----- offline reading (ADR-0015 §10, step 5) ------------------------------------------------------------------------
 
-test('a source and a record read online open offline from the device: script-free copies, styled, that say what they are; /offline lists them', async ({ page, context, baseURL }) => {
+test('a source and a record read online open offline from the device: script-free copies, styled, that say what they are; /offline lists them', async ({ page, context, baseURL, request }) => {
   test.setTimeout(120_000);
   const seed = await screenSeed();
+  // The record's copy cites a text source's passage by its lines, exactly as it always has (ADR-0025 §3 changes only files).
+  const decision = (await (await request.get(`${api}/v1/records/${seed.decisionId}`)).json()) as RecordDetail;
+  const citedLines = decision.evidence.filter(e => e.available).map(({ locator: { startLine: a, endLine: b } }) => (a === b ? `line ${a}` : `lines ${a}–${b}`));
+  expect(citedLines.length, 'the decision quotes a text source').toBeGreaterThan(0);
   const problems: string[] = [];
   page.on('pageerror', error => problems.push(error.message));
   await page.goto('/home');
@@ -320,9 +341,25 @@ test('a source and a record read online open offline from the device: script-fre
   await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `record:${seed.decisionId}`);
   await expect(page.getByTestId('record-title')).toContainText('Weekly delivery on Tuesdays');
   await expect(page.getByTestId('offline-evidence')).toContainText('We keep the weekly delivery on Tuesdays.');
+  await expect(page.getByTestId('offline-evidence-where')).toHaveText(citedLines);
   // ADR-0023 §6: a quoted passage leads with its words, and a line of the history with when it happened.
   expect(await page.getByTestId('offline-evidence').locator('li').first().evaluate(li => li.firstElementChild?.tagName)).toBe('BLOCKQUOTE');
   await expect(page.getByTestId('offline-history').locator('thead th').first()).toHaveText('When');
+  // A quoted passage links to that passage in the Reader, as the record page links it (a text source's too). Offline
+  // the worker matches the path, not the query: the link opens the source's kept copy, under the passage's own address.
+  const quoted = decision.evidence.find(e => e.available)!;
+  expect(quoted.sourceId, 'the decision quotes the source kept here').toBe(seed.sourceId);
+  const passageHref = readerPassageHref(seed.sourceId, quoted.revisionId ?? quoted.locator.revisionId, quoted.locator.startChar, quoted.locator.endChar);
+  await expect(page.getByTestId('offline-evidence-link').first()).toHaveAttribute('href', passageHref);
+  await page.getByTestId('offline-evidence-link').first().click();
+  await expect(page).toHaveURL(new URL(passageHref, baseURL).href);
+  await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `source:${seed.sourceId}`);
+  // The Reader's address of a passage at the locator's revision: offline, the same kept copy; for a source not kept,
+  // the offline page.
+  await page.goto(readerPassageHref(seed.sourceId, quoted.locator.revisionId, quoted.locator.startChar, quoted.locator.endChar));
+  await expect(page.getByTestId('offline-copy')).toHaveAttribute('data-item', `source:${seed.sourceId}`);
+  await page.goto(readerPassageHref(seed.linkedSourceId, null, 0, 4));
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(OFFLINE_HEADING);
 
   // A page never read is not there: the offline page.
   await page.goto(`/records/${seed.candidateId}`);
@@ -362,15 +399,19 @@ test('never-send material is never kept: its pages say so, offline it is not the
     expect(html, path).toContain('data-reason="never_send"');
     expect(html.includes(word), `${path}: nothing of the item`).toBe(false);
   }
+  // In words: the copy pages refuse both for the reason the marks give below.
+  await refusedCopy(page, `/offline/source/${secret.sourceId}`, 'never_send', COPY_NEVER_SEND, word);
+  await refusedCopy(page, `/offline/record/${secret.recordId}`, 'never_send', COPY_NEVER_SEND, word);
 
   await page.goto('/home');
   await controlled(page);
   await page.goto(`/sources/${secret.sourceId}/read`);
   await expect(page.getByTestId('offline-mark')).toHaveAttribute('data-state', 'never-send');
-  await expect(page.getByTestId('offline-mark')).toHaveText('Not kept for reading offline: never sent to AI.');
-  // A record quoting it inherits never-send.
+  await expect(page.getByTestId('offline-mark')).toHaveText(MARK_NEVER_SEND);
+  // A record quoting it inherits never-send, and its page says so in the same words.
   await page.goto(`/records/${secret.recordId}`);
   await expect(page.getByTestId('offline-mark')).toHaveAttribute('data-state', 'never-send');
+  await expect(page.getByTestId('offline-mark')).toHaveText(MARK_NEVER_SEND);
   // Read last: once its copy is there, the worker has dealt with the pages before it (it works one at a time).
   await readAndKeep(page, `/sources/${later.sourceId}/read`);
   await readAndKeep(page, `/sources/${seed.sourceId}/read`);
@@ -402,6 +443,26 @@ test('never-send material is never kept: its pages say so, offline it is not the
     expect((await page.content()).includes(word), `${path}: nothing of it`).toBe(false);
   }
   await context.setOffline(false);
+});
+
+test('a source whose text is too long to keep says so on its Reader, and its copy page refuses it for the same reason', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const word = `toolong${Date.now().toString(36)}`;
+  // One request: a pasted text just over MAX_TEXT_CHARS, in paragraphs of about a thousand characters.
+  const paragraph = `${'A long paste, written for the offline limit and nothing else. '.repeat(16)}\n\n`;
+  const content = `Long notes ${word}\n\n${paragraph.repeat(Math.ceil(MAX_TEXT_CHARS / paragraph.length) + 1)}`;
+  expect(content.length).toBeGreaterThan(MAX_TEXT_CHARS);
+  const source = await post(request, '/v1/sources', { title: `Long notes ${word}`, kind: 'paste', content });
+  try {
+    await refusedCopy(page, `/offline/source/${source.id}`, 'too_long', COPY_TOO_LONG, word);
+    await page.goto(`/sources/${source.id}/read`);
+    await expect(page.getByTestId('offline-mark')).toHaveAttribute('data-state', 'too-long');
+    await expect(page.getByTestId('offline-mark')).toHaveText(MARK_TOO_LONG);
+  } finally {
+    // A text this long is not left for the specs after this one.
+    const deleted = await request.delete(`${api}/v1/sources/${source.id}`, { data: {} });
+    expect(deleted.ok(), await deleted.text()).toBe(true);
+  }
 });
 
 test('after signing out nothing stays on the device: no copy, no reading store, no database; offline, nothing read before opens', async ({ page, context, baseURL }) => {

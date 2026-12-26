@@ -59,6 +59,9 @@ Off unless the issuer is set. Then the client id, the API address and the encryp
 | `POII_AI_OPENAI_MODEL_SMALL`, `POII_AI_OPENAI_MODEL`, `POII_AI_OPENAI_MODEL_TOP` | the same | No | |
 | `POII_AI_PREVIEW_TTL_SECONDS` | 900 | No | How long a preview can be sent |
 | `POII_AI_MAX_INPUT_CHARS`, `POII_AI_MAX_OUTPUT_TOKENS` | 100000 and 8000 | No | |
+| `POII_AI_WORK_TURN_LIMIT_USD` | 1.00 | No | "Work with a model" ([ADR-0024](../adr/0024-ask-poii-work-with-a-model.md)): the most one question may cost in a new chat |
+| `POII_AI_WORK_MAX_ROUNDS`, `POII_AI_WORK_MAX_REQUESTS` | 5 and 12 | No | The same: calls to the provider, and reads the model may ask for, for one question |
+| `POII_AI_WORK_MAX_READ_CHARS`, `POII_AI_WORK_MAX_INPUT_CHARS` | 250000 and 500000 | No | The same: characters in one read, and in one request |
 | `POII_AI_TIMEOUT_MS`, `POII_AI_ASK_TIMEOUT_MS` | 600000 and 120000 | No | Waiting for the provider |
 | `POII_AI_LOG_REQUEST_TEXT` | `false` | No | Keep the sent text in the audit log |
 
@@ -94,6 +97,8 @@ Off by default: while off, its routes answer 404 ([ADR-0026](../adr/0026-capture
 | `POII_DISK_ALERT_PERCENT` | 75 | No | When `/health/disk` says `low` |
 | `POII_UPLOAD_MAX_BYTES` | 4 GiB | No | Largest upload |
 | `POII_UPLOAD_CHUNK_BYTES` | 8 MiB | Yes | Size of a part |
+| `POII_FILE_MAX_BYTES` | 200 MB | No | Largest PDF, office file or picture kept as a source ([ADR-0025](../adr/0025-files-that-are-not-text.md)) |
+| `POII_FILE_READ_…` | [`file-reading/limits.ts`](../../apps/api/src/file-reading/limits.ts) | No | The limits on reading one such file: size, pages, sheets, cells, slides, time and memory |
 | `POII_UPLOAD_EXPIRE_HOURS` | 24 | No | When an unfinished upload is dropped |
 | `POII_JOBS_POLL_MS` | 1000 | No | How often jobs are looked for |
 | `POII_SEARCH_RANK_LIMIT` | 5000 | Yes | Passages ranked for one search ([why](../runbooks/search-speed.md)) |

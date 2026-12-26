@@ -460,7 +460,14 @@ const TRY_AGAIN_OR_REPORT = 'Wait a moment and try again; if it keeps happening,
 export type ProblemKind = 'input' | 'not_allowed' | 'failed';
 
 /** What `problemKind` and `problemWords` read of a problem (lib/api.ts `Problem`). */
-export type ProblemLike = { code: string; message: string; status?: number; issues?: readonly string[] };
+export type ProblemLike = {
+  code: string;
+  message: string;
+  status?: number;
+  issues?: readonly string[];
+  /** Plain words the server chose for the code, used before `explainCode`: a page's own codes stay out of every form's script. */
+  plain?: string;
+};
 
 /** Failures of POII or a service that carry no 5xx status: the web app's own codes, and the API's own timeout. */
 const FAILED_CODES: ReadonlySet<string> = new Set(['api_unreachable', 'api_timeout', 'unknown_error', 'internal', 'upload_failed', 'accesslobby_unavailable']);
@@ -525,6 +532,6 @@ export type ProblemWords = {
 /** A problem as a person reads it: what went wrong and what to do next. The code and the request stay for support. */
 export function problemWords(problem: ProblemLike): ProblemWords {
   // "Some values need fixing" introduces the list of them; without a list, the message itself says what to fix.
-  const plain = problem.code === 'validation_failed' && !problem.issues?.length ? null : explainCode(problem.code);
+  const plain = problem.code === 'validation_failed' && !problem.issues?.length ? null : (problem.plain ?? explainCode(problem.code));
   return { kind: problemKind(problem), what: plain ?? problem.message, next: plain ? null : nextStep(problem), explained: plain !== null };
 }

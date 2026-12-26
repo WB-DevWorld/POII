@@ -9,9 +9,12 @@ import {
   actor, aiUsage, approval, auditEvent, exportRun, folder, folderSource, label, labelAssignment, organisePassageDone, organiseRule, organiseSuggestion,
   personSetting, project, record, recordEvidence, recordVersion, source, sourceArrival, sourceLink, sourceProject, sourceRevision, sourceTombstone,
 } from '../../db/schema/index.js';
+import { sourceRevisionPart } from '../../db/schema/index.js'; // ADR-0025 files that are not text
 import { chat, chatCitation, chatMaterial, chatProposal, chatTurn } from '../../db/schema/index.js'; // ADR-0020 Ask POII
 import { captureChat, captureMessage } from '../../db/schema/index.js'; // ADR-0026 saving chats from connected tools
+import { chatAttachment, chatInstruction, chatKey, chatRead, chatRound, chatScope, chatScopeItem } from '../../db/schema/index.js'; // ADR-0024
 import type { Exec } from '../../db/types.js';
+import { originalStorageKey } from '../sources/originals.service.js'; // ADR-0023 §8
 
 /** The `restored` counts of v1 (RestoreResponse), so v1 and v2 restores report the same way. */
 export type V1CountKey =
@@ -39,6 +42,19 @@ export interface BackupTable {
   keyColumns?: readonly string[];
   /** The column holding a storage key of original bytes (written once per SHA-256 in the backup). */
   originalKey?: string;
+  /**
+   * The column that, when a row fills it, names the SHA-256 its original must have: a held original the text was made
+   * from (ADR-0023 §8, a conversation's raw export). Its bytes are carried only when they are in storage and hash to
+   * it; otherwise the row goes without an original, as it stands. A row that leaves the column empty is its own
+   * original: when its stored bytes are missing, the row's text is carried in their place, as before.
+   */
+  originalSha256?: string;
+  /**
+   * Where a row's held original must be kept: its content address, from the row's own values (for a revision,
+   * `sources/<its source>/originals/<originalSha256>`). A restore refuses a held original named under any other key,
+   * and refuses a row without one that would write into that folder, so a content address always holds its content.
+   */
+  heldOriginalKey?: (row: Record<string, unknown>) => string;
   /** Rows can be large (a source's whole text): fetched in batches of about this many bytes, measured by this SQL. */
   rowBytes?: SQL;
 }
@@ -70,6 +86,7 @@ const ofWorkspace = (column: PgColumn) => (_exec: Exec, ws: string) => eq(column
 const sourcesOf = (exec: Exec, ws: string) => exec.select({ id: source.id }).from(source).where(eq(source.workspaceId, ws));
 const recordsOf = (exec: Exec, ws: string) => exec.select({ id: record.id }).from(record).where(eq(record.workspaceId, ws));
 const chatTurnsOf = (exec: Exec, ws: string) => exec.select({ id: chatTurn.id }).from(chatTurn).where(eq(chatTurn.workspaceId, ws));
+const chatScopesOf = (exec: Exec, ws: string) => exec.select({ id: chatScope.id }).from(chatScope).where(eq(chatScope.workspaceId, ws));
 
 /** In restore order: every foreign key points at a table earlier in the list (or at the same table, linked last). */
 export const BACKUP_TABLES: readonly BackupTable[] = [
@@ -77,8 +94,16 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   { name: 'source', table: source, label: 'sources', scope: ofWorkspace(source.workspaceId), v1Key: 'sources', hasWorkspaceId: true },
   {
     name: 'source_revision', table: sourceRevision, label: 'source texts and originals', v1Key: 'revisions', hasWorkspaceId: false,
-    scope: (exec, ws) => inArray(sourceRevision.sourceId, sourcesOf(exec, ws)), originalKey: 'storageKey',
+    scope: (exec, ws) => inArray(sourceRevision.sourceId, sourcesOf(exec, ws)), originalKey: 'storageKey', originalSha256: 'originalSha256',
+    heldOriginalKey: row => originalStorageKey(String(row.sourceId), String(row.originalSha256)),
     rowBytes: sourceRevisionBytes(),
+  },
+  // ADR-0025 §3 and §9: the map of a file's text layer (where each page, sheet, slide, notes block and heading sits).
+  // Carried because it cannot always be made again: the extractor that made it may be gone, and a restore reads no file
+  // again. A read sheet's cell map can be large, so rows are fetched by size.
+  {
+    name: 'source_revision_part', table: sourceRevisionPart, label: 'pages, sheets and slides of files', v1Key: null, hasWorkspaceId: true,
+    scope: ofWorkspace(sourceRevisionPart.workspaceId), rowBytes: sourceRevisionPartBytes(),
   },
   { name: 'source_tombstone', table: sourceTombstone, label: 'notes of deleted sources', scope: ofWorkspace(sourceTombstone.workspaceId), v1Key: 'tombstones', hasWorkspaceId: true },
   { name: 'source_arrival', table: sourceArrival, label: 'arrivals', scope: ofWorkspace(sourceArrival.workspaceId), v1Key: 'sourceArrivals', hasWorkspaceId: true },
@@ -142,8 +167,20 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   // checked citations and the AI-drafted proposals. Carried so that never-send still reaches a restored chat's answers
   // (chat_turn.answer_ai_allowed, chat.ai_allowed_requested). The previews they name are not (ai_preview), so "What was
   // sent" answers not_held after a restore; the ledger rows are (ai_usage).
+  //
+  // ADR-0024 §12 ("Work with a model", migration 0029): a chat's own instructions come before its turns (a turn names the
+  // version its message carried), and a turn's reads before its material (a search item or a listed source names its
+  // read). The scope versions, keys, attachments and rounds follow. Carried so that never-send still reaches a restored
+  // chat's answers and its list of reads is still there; the reply items of each round are not (chat_round_reply), so a
+  // restored chat sends its history plain, and neither are the previews and consents, so "What was sent" answers
+  // not_held and a restored workspace starts with no consent.
   { name: 'chat', table: chat, label: 'Ask POII chats', scope: ofWorkspace(chat.workspaceId), v1Key: null, hasWorkspaceId: true, keyColumns: ['sourceId'] },
+  {
+    name: 'chat_instruction', table: chatInstruction, label: 'your own instructions for Ask POII chats', scope: ofWorkspace(chatInstruction.workspaceId),
+    v1Key: null, hasWorkspaceId: true,
+  },
   { name: 'chat_turn', table: chatTurn, label: 'Ask POII questions and answers', scope: ofWorkspace(chatTurn.workspaceId), v1Key: null, hasWorkspaceId: true },
+  { name: 'chat_read', table: chatRead, label: 'what the model asked to read', scope: ofWorkspace(chatRead.workspaceId), v1Key: null, hasWorkspaceId: true },
   {
     name: 'chat_material', table: chatMaterial, label: 'what Ask POII sent', v1Key: null, hasWorkspaceId: false,
     scope: (exec, ws) => inArray(chatMaterial.chatTurnId, chatTurnsOf(exec, ws)),
@@ -156,6 +193,14 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
     name: 'chat_proposal', table: chatProposal, label: 'Ask POII proposals', v1Key: null, hasWorkspaceId: false,
     scope: (exec, ws) => inArray(chatProposal.chatTurnId, chatTurnsOf(exec, ws)),
   },
+  { name: 'chat_scope', table: chatScope, label: 'what Ask POII chats may read', scope: ofWorkspace(chatScope.workspaceId), v1Key: null, hasWorkspaceId: true },
+  {
+    name: 'chat_scope_item', table: chatScopeItem, label: 'what each Ask POII chat names to read', v1Key: null, hasWorkspaceId: false,
+    scope: (exec, ws) => inArray(chatScopeItem.chatScopeId, chatScopesOf(exec, ws)),
+  },
+  { name: 'chat_key', table: chatKey, label: 'the keys of Ask POII chats', scope: ofWorkspace(chatKey.workspaceId), v1Key: null, hasWorkspaceId: true },
+  { name: 'chat_attachment', table: chatAttachment, label: 'files attached in Ask POII chats', scope: ofWorkspace(chatAttachment.workspaceId), v1Key: null, hasWorkspaceId: true },
+  { name: 'chat_round', table: chatRound, label: 'the steps of Ask POII answers', scope: ofWorkspace(chatRound.workspaceId), v1Key: null, hasWorkspaceId: true },
   // Saving chats from connected tools (ADR-0026 §11, without a change of format version): a saved chat is a source
   // (above); its row and its messages are carried, so that a restore can still settle the messages waiting to settle
   // (their text is held only until then) and keeps the keys that stop duplicates. Their connection is not (access data,
@@ -172,6 +217,11 @@ function sourceRevisionBytes(): SQL {
   return sql`octet_length(${sourceRevision.contentText})`;
 }
 
+/** The bulk of a part of a file's map: a sheet's cell map, and a sheet's name or a heading's words. */
+function sourceRevisionPartBytes(): SQL {
+  return sql`256 + coalesce(octet_length(${sourceRevisionPart.lineRuns}::text), 0) + coalesce(octet_length(${sourceRevisionPart.name}), 0)`;
+}
+
 /**
  * Tables deliberately not in a backup, with the reason. A restore starts without them. Names that do not exist yet on
  * this branch are listed so that the branches adding them need no change here.
@@ -184,6 +234,9 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   ops_backup_run: 'operational: backup runner history',
   idempotency_key: 'operational: stored replies of retried requests',
   ai_preview: 'operational: a single-use preview that expires within minutes',
+  // ADR-0024 §11: the model's reply items of each round (reasoning items with their signatures), opaque to POII and needed
+  // only to send a chat's history as it was sent; a restored chat sends its history plain instead.
+  chat_round_reply: 'operational: the reply items of the model as received, opaque, needed only to send the history of a chat as it was sent',
   // ADR-0015 §11: a cap is this install's spending limit, changed only by the owner with the password entered again; a
   // backup must not raise it. A restore starts from the settings (POII_AI_*_CAP_USD_*); the changes stay in the audit log.
   ai_cap: 'spending: AI caps stored on this install (a restore starts from the settings)',

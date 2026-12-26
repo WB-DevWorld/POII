@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import { after, before, describe, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import pg from 'pg';
+import { SAVE_CHAT_TOOL_NAME } from '@poii/mcp-tools';
 import { PROPOSE_TOOL_NAMES, READ_TOOL_NAMES, TOOL_NAMES } from '../src/server.js';
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
@@ -116,6 +117,8 @@ describe('POII MCP server over stdio against a real API (integration)', { skip: 
       env: childEnv({
         DATABASE_URL: databaseUrl, PORT: String(port), GIT_SHA: 'mcp-test', POII_IDENTITY_ADAPTER: 'local-owner',
         POII_STORAGE_LOCAL_DIR: storageDir, POII_AI_ENABLED: 'false', WEB_BASE_URL: 'http://127.0.0.1:3000',
+        // ADR-0026: saving chats is on at the API, and still this server does not offer poii_save_chat.
+        POII_CAPTURE_ENABLED: 'true',
       }),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -209,6 +212,26 @@ describe('POII MCP server over stdio against a real API (integration)', { skip: 
     assert.deepEqual([...(propose.inputSchema.required ?? [])].sort(), ['endChar', 'kind', 'revisionId', 'sourceId', 'startChar', 'title']);
     const span = tools.find(t => t.name === 'poii_source_span')!;
     assert.deepEqual([...(span.inputSchema.required ?? [])].sort(), ['endChar', 'revisionId', 'sourceId', 'startChar']);
+  });
+
+  test('ADR-0026 §4: this local server does not offer poii_save_chat, even with saving chats on at the API', async () => {
+    for (const c of [client, proposer]) {
+      const { tools } = await c.listTools();
+      assert.ok(!tools.some(t => t.name === SAVE_CHAT_TOOL_NAME));
+      // The tools and the instructions are byte for byte those recorded before poii_save_chat (packages/mcp-tools).
+      const recorded = readFileSync(new URL('../../../packages/mcp-tools/test/tool-list.json', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+      assert.equal(`${JSON.stringify({ instructions: c.getInstructions(), tools }, null, 2)}\n`, recorded);
+      assert.ok(!(c.getInstructions() ?? '').includes(SAVE_CHAT_TOOL_NAME));
+    }
+    const counts = async () => (await sql<{ chats: number; sources: number }>(
+      'SELECT (SELECT count(*) FROM capture_chat)::int AS chats, (SELECT count(*) FROM source)::int AS sources'))[0]!;
+    const before = await counts();
+    const called = await proposer.callTool({
+      name: SAVE_CHAT_TOOL_NAME, arguments: { title: 'Not here', messages: [{ role: 'person', text: 'Save this chat.' }] },
+    });
+    assert.equal(called.isError, true);
+    assert.match((called.content as Array<{ text: string }>)[0]!.text, /Tool poii_save_chat not found/);
+    assert.deepEqual(await counts(), before, 'nothing was saved');
   });
 
   test('poii_current_decisions: the allowed decision in full, the never-send one withheld', async () => {

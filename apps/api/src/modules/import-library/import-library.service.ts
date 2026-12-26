@@ -4,7 +4,14 @@
 // time from the file and kept byte for byte; Markdown and text files become document items; anything else is
 // listed as not read. Nothing is imported until someone marks items "bring in" and starts the import job,
 // which uses the same importer as before (#20), so re-importing an unchanged conversation changes nothing.
-import { randomUUID } from 'node:crypto';
+// ADR-0023 §8: an item holds the conversation's exact bytes and where they sat in the upload; the import keeps them
+// as the raw original of the source it makes.
+// ADR-0025 §9: a PDF or an office file, recognised by its content whatever its name, is a document item too. The read
+// job keeps its bytes and reads it in the reading child with the extractor that reads its kind, exactly as a file
+// brought in is read, so it can be read before it is brought in; the import brings it in as a file (FilesService), with
+// its original, identified by its bytes. A kind no extractor reads yet, and anything too large to keep, is listed as
+// not read. Nothing is parsed in this process.
+import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,30 +20,38 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type {
-  AcceptExportProjectsRequest, AcceptExportProjectsResponse, ConversationImportState, ConversationProvider, CreateImportBatchRequest, DecideImportItemsRequest, ImportBatchItemsRequest, ImportBatchView,
-  ImportItemFilter, ImportItemList, ImportItemPreview, ImportItemView, ImportReviewView, ListImportItemsQuery,
+  AcceptExportProjectsRequest, AcceptExportProjectsResponse, ConversationImportState, ConversationProvider, CreateImportBatchRequest, DecideImportItemsRequest, FileReadReason,
+  FileReadState, ImportBatchItemsRequest, ImportBatchView, ImportItemFilter, ImportItemList, ImportItemPreview, ImportItemView, ImportReviewView, ListImportItemsQuery,
 } from '@poii/contracts';
-import { and, asc, count, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import { can, requireCapability } from '../../authorization/authorization.js';
 import { audit } from '../../common/audit.js';
 import { badRequest, conflict, notFound } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
-import { DB, STORAGE_PORT } from '../../common/tokens.js';
+import { DB, SETTINGS, STORAGE_PORT } from '../../common/tokens.js';
 import { iso, newId, sha256Hex } from '../../common/util.js';
+import type { Settings } from '../../config.js';
 import type { Db } from '../../db/client.js';
 import { importBatch, importItem, source, sourceRevision, upload } from '../../db/schema/index.js';
 import { IMPORTED_FROM } from '../../domain/conversation-import/index.js';
 import { renderConversation } from '../../domain/conversation-import/render.js';
 import type { ParsedConversation } from '../../domain/conversation-import/types.js';
-import { isDocumentName, readConversation, summariseConversation, unreadKind } from '../../domain/export-library.js';
+import {
+  documentMediaType, isDocumentName, readConversation, summariseConversation, unreadKind, type UnreadContent,
+} from '../../domain/export-library.js';
 import { jsonArrayElements, NotAJsonArray } from '../../domain/json-array-stream.js';
 import { readingLayout } from '../../domain/reading-layout.js';
+import { BadAnswer, checkExtraction } from '../../file-reading/answer.js';
+import type { Extraction, ExtractorInfo } from '../../file-reading/extractor.js';
+import { HEAD_BYTES, recogniseFile, type RecognisedFile } from '../../file-reading/recognise.js';
+import { readInChild } from '../../file-reading/run-child.js';
 import { enqueueJob, JobCancelled, JobFailed, jobFailure, JobRunner, type JobRun } from '../../jobs/job-runner.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { ImportsService } from '../imports/imports.service.js';
 import { RulesService } from '../labels/rules.service.js';
 import { OrganiseService } from '../organise/organise.service.js';
+import { extractorFor, FilesService } from '../sources/files.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { originalKey } from '../uploads/uploads.service.js';
 import { displayName, isConversationsEntry, openZip } from './zip.js';
@@ -52,7 +67,36 @@ type ItemRow = typeof importItem.$inferSelect;
 type ItemInsert = typeof importItem.$inferInsert;
 type Filter = z.output<typeof ImportItemFilter>;
 
-const itemKey = (batchId: string, itemId: string, ext: 'json' | 'txt') => `imports/${batchId}/${itemId}.${ext}`;
+const itemKey = (batchId: string, itemId: string, ext: 'json' | 'txt' | 'original') => `imports/${batchId}/${itemId}.${ext}`;
+/** ADR-0025 §9: what reading a file item gave in the reading child (`{ extractor, extraction }`), beside its bytes. */
+const readingKey = (batchId: string, itemId: string) => `imports/${batchId}/${itemId}.reading.json`;
+/** U+FFFD in UTF-8: what a decoder puts where bytes were not valid text. */
+const REPLACEMENT_CHARACTER = Buffer.from([0xef, 0xbf, 0xbd]);
+
+/** The first lines of a text, for the library list: cut near 280 characters. */
+const previewOf = (text: string) => {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > 280 ? `${flat.slice(0, 279).trimEnd()}…` : flat;
+};
+
+/**
+ * What the content of a file the library does not read says it is, for its group in "what was not read": a kind an
+ * extractor would read but none is registered for yet, a locked or old Office file, a picture, another kind kept unread.
+ */
+function unreadContent(recognised: RecognisedFile): UnreadContent | null {
+  if (recognised.handling === 'read') return 'office';
+  if (recognised.handling !== 'kept') return null;
+  if (recognised.reason === 'locked') return 'locked';
+  return recognised.mediaType.startsWith('image/') ? 'picture' : 'kept';
+}
+
+/** A file item's bytes: their name, size, how to read them, and where they sat in the upload. */
+interface FileToRead {
+  name: string;
+  byteLength: number;
+  open: () => Promise<AsyncIterable<Uint8Array>>;
+  from: { uploadSha256: string; member: string | null };
+}
 
 function toItemView(row: ItemRow): ImportItemView {
   return {
@@ -64,6 +108,12 @@ function toItemView(row: ItemRow): ImportItemView {
     existingState: row.existingState as ConversationImportState, existingSourceId: row.existingSourceId,
     decision: row.decision, importStatus: row.importStatus, sourceId: row.sourceId, importOutcome: row.importOutcome,
     importError: row.importError, reviewedAt: iso(row.reviewedAt),
+    file: row.originalSha256 && row.mediaType && row.originalByteLength && row.readState
+      ? {
+        mediaType: row.mediaType, sha256: row.originalSha256, byteLength: row.originalByteLength,
+        reading: { state: row.readState as FileReadState, reason: (row.readReason as FileReadReason | null) ?? null },
+      }
+      : null,
   };
 }
 
@@ -78,17 +128,19 @@ interface ReadState {
   problems: Array<{ position: number; reason: string }>;
   projects: Record<string, string>;
   seen: Set<string>;
-  pending: Array<{ row: ItemInsert; parsed?: ParsedConversation; contentSha?: string }>;
+  pending: Array<{ row: ItemInsert; parsed?: ParsedConversation; contentSha?: string; fileSha?: string }>;
 }
 
 @Injectable()
 export class ImportLibraryService implements OnModuleInit {
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(SETTINGS) private readonly settings: Settings,
     @Inject(STORAGE_PORT) private readonly storage: StoragePort,
     @Inject(JobRunner) private readonly runner: JobRunner,
     @Inject(ImportsService) private readonly imports: ImportsService,
     @Inject(SourcesService) private readonly sources: SourcesService,
+    @Inject(FilesService) private readonly files: FilesService,
     @Inject(OrganiseService) private readonly organise: OrganiseService,
     @Inject(RulesService) private readonly rules: RulesService,
   ) {}
@@ -212,8 +264,12 @@ export class ImportLibraryService implements OnModuleInit {
   }
 
   private async removeStoredItems(batchId: string) {
-    const keys = await this.db.orm.select({ key: importItem.storageKey }).from(importItem).where(eq(importItem.batchId, batchId));
-    for (const { key } of keys) await this.storage.delete(key).catch(() => undefined);
+    const rows = await this.db.orm.select({ id: importItem.id, key: importItem.storageKey, file: importItem.originalSha256 }).from(importItem)
+      .where(eq(importItem.batchId, batchId));
+    for (const { id, key, file } of rows) {
+      await this.storage.delete(key).catch(() => undefined);
+      if (file) await this.storage.delete(readingKey(batchId, id)).catch(() => undefined);
+    }
   }
 
   // ----- reading a batch (job) -----------------------------------------------------------------------
@@ -229,8 +285,8 @@ export class ImportLibraryService implements OnModuleInit {
       batch, position: 0, conversations: 0, documents: 0, unreadable: 0, notRead: new Map(), problems: [], projects: {}, seen: new Set(), pending: [],
     };
     try {
-      for (const u of batch.uploads as Array<{ fileName: string; sha256: string }>) {
-        await this.readUpload(run, state, u.fileName, u.sha256);
+      for (const u of batch.uploads as Array<{ fileName: string; sha256: string; byteLength: number }>) {
+        await this.readUpload(run, state, u.fileName, u.sha256, u.byteLength);
       }
       await this.flush(run, state);
       const notRead = [...state.notRead.entries()].map(([kind, v]) => ({ kind, count: v.count, examples: v.examples }));
@@ -240,6 +296,12 @@ export class ImportLibraryService implements OnModuleInit {
       }).where(eq(importBatch.id, batch.id));
       return { batchId: batch.id, conversations: state.conversations, documents: state.documents, unreadable: state.unreadable };
     } catch (error) {
+      // Items kept in storage but not listed yet have no row for a later attempt or the batch's removal to find: they go
+      // now (a file item's copy of the file and its reading among them).
+      for (const { row, fileSha } of state.pending) {
+        await this.storage.delete(row.storageKey).catch(() => undefined);
+        if (fileSha) await this.storage.delete(readingKey(batch.id, row.id)).catch(() => undefined);
+      }
       if (error instanceof JobCancelled || error instanceof JobFailed || run.job.attempts >= run.job.maxAttempts) {
         // An unexpected error by its class and code only: its message can hold a query with a title or a preview.
         const message = error instanceof JobCancelled ? 'Reading was cancelled' : jobFailure(error).message;
@@ -249,43 +311,65 @@ export class ImportLibraryService implements OnModuleInit {
     }
   }
 
-  private noteNotRead(state: ReadState, name: string) {
-    const kind = unreadKind(name);
+  private noteNotRead(state: ReadState, name: string, content: UnreadContent | null = null) {
+    const kind = unreadKind(name, content);
     const entry = state.notRead.get(kind) ?? { count: 0, examples: [] };
     entry.count++;
     if (entry.examples.length < 3) entry.examples.push(displayName(name));
     state.notRead.set(kind, entry);
   }
 
-  private async readUpload(run: JobRun, state: ReadState, fileName: string, sha256: string) {
+  private async readUpload(run: JobRun, state: ReadState, fileName: string, sha256: string, byteLength: number) {
     const key = originalKey(sha256);
-    const head = await this.firstBytes(key, 4);
-    if (!head) throw new JobFailed('upload_missing', `The uploaded file ${displayName(fileName)} is no longer stored`);
+    const stream = await this.storage.openRead(key);
+    if (!stream) throw new JobFailed('upload_missing', `The uploaded file ${displayName(fileName)} is no longer stored`);
+    const { head, whole } = await this.headOf(stream);
+    // ADR-0025 §1: the content decides, never the name alone. A PDF or an office file is read as a file; a kind POII
+    // keeps without reading is listed as not read, an OpenDocument or EPUB file too, though it is a ZIP inside.
+    const recognised = recogniseFile(head, fileName, whole);
+    if (recognised.handling === 'read' && extractorFor(recognised.mediaType)) {
+      const open = async () => {
+        const bytes = await this.storage.openRead(key);
+        if (!bytes) throw new JobFailed('upload_missing', `The uploaded file ${displayName(fileName)} is no longer stored`);
+        return bytes;
+      };
+      await this.readFile(run, state, { name: fileName, byteLength, open, from: { uploadSha256: sha256, member: null } }, recognised);
+      return;
+    }
+    if (recognised.handling === 'read' || recognised.handling === 'kept') {
+      this.noteNotRead(state, fileName, unreadContent(recognised));
+      return;
+    }
     if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04) {
-      await this.readZip(run, state, key);
+      await this.readZip(run, state, key, sha256);
       return;
     }
     if (fileName.toLowerCase().endsWith('.json')) {
-      await this.readConversationsJson(run, state, (await this.storage.openRead(key))!, fileName);
+      await this.readConversationsJson(run, state, (await this.storage.openRead(key))!, fileName, { uploadSha256: sha256, member: null });
       return;
     }
-    if (isDocumentName(fileName)) {
+    if (isDocumentName(fileName) && recognised.handling === 'text') {
       await this.readDocument(state, fileName, await this.collect((await this.storage.openRead(key))!, MAX_DOCUMENT_CHARS * 4));
       return;
     }
     this.noteNotRead(state, fileName);
   }
 
-  private async firstBytes(key: string, n: number): Promise<Uint8Array | null> {
-    const stream = await this.storage.openRead(key);
-    if (!stream) return null;
+  /** The first HEAD_BYTES of a stream (fewer when it is shorter), and whether they are all of it. Stops the stream. */
+  private async headOf(stream: AsyncIterable<Uint8Array>): Promise<{ head: Uint8Array; whole: boolean }> {
+    const parts: Buffer[] = [];
+    let got = 0;
+    let whole = true;
     for await (const chunk of stream) {
-      if (chunk.byteLength >= n) {
-        (stream as { destroy?: () => void }).destroy?.();
-        return chunk.subarray(0, n);
+      parts.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+      got += chunk.byteLength;
+      if (got > HEAD_BYTES) {
+        whole = false;
+        break;
       }
     }
-    return new Uint8Array();
+    (stream as { destroy?: () => void }).destroy?.();
+    return { head: Buffer.concat(parts).subarray(0, HEAD_BYTES), whole };
   }
 
   private async collect(stream: AsyncIterable<Uint8Array>, maxBytes: number): Promise<Buffer | null> {
@@ -302,7 +386,7 @@ export class ImportLibraryService implements OnModuleInit {
     return Buffer.concat(parts);
   }
 
-  private async readZip(run: JobRun, state: ReadState, key: string) {
+  private async readZip(run: JobRun, state: ReadState, key: string, uploadSha256: string) {
     const temp = join(tmpdir(), `poii-import-${randomUUID()}.zip`);
     try {
       await pipeline(Readable.from((await this.storage.openRead(key))!), createWriteStream(temp));
@@ -316,13 +400,23 @@ export class ImportLibraryService implements OnModuleInit {
           if (isConversationsEntry(name)) {
             // conversations.json, or each numbered part of a split ChatGPT export in archive order: all feed one list,
             // and a conversation already listed from an earlier file is a repeat, as across uploads.
-            await this.readConversationsJson(run, state, await zip.open(entry), name);
+            await this.readConversationsJson(run, state, await zip.open(entry), name, { uploadSha256, member: displayName(name) });
           } else if (base === 'projects.json' && entry.uncompressedSize <= 64 * 1024 * 1024) {
             this.readProjects(state, await this.collect(await zip.open(entry), 64 * 1024 * 1024));
-          } else if (isDocumentName(name) && entry.uncompressedSize <= MAX_DOCUMENT_CHARS * 4) {
-            await this.readDocument(state, name, await this.collect(await zip.open(entry), MAX_DOCUMENT_CHARS * 4));
           } else {
-            this.noteNotRead(state, name);
+            // ADR-0025 §1: by content, never by the name alone. A document is read only when it is text.
+            const { head, whole } = await this.headOf(await zip.open(entry));
+            const recognised = recogniseFile(head, name, whole);
+            if (recognised.handling === 'read' && extractorFor(recognised.mediaType)) {
+              const member = entry;
+              await this.readFile(run, state, {
+                name, byteLength: member.uncompressedSize, open: () => zip.open(member), from: { uploadSha256, member: displayName(name) },
+              }, recognised);
+            } else if (recognised.handling === 'text' && isDocumentName(name) && entry.uncompressedSize <= MAX_DOCUMENT_CHARS * 4) {
+              await this.readDocument(state, name, await this.collect(await zip.open(entry), MAX_DOCUMENT_CHARS * 4));
+            } else {
+              this.noteNotRead(state, name, unreadContent(recognised));
+            }
           }
           if (await run.cancelled()) throw new JobCancelled();
         }
@@ -350,7 +444,13 @@ export class ImportLibraryService implements OnModuleInit {
     }
   }
 
-  private async readConversationsJson(run: JobRun, state: ReadState, stream: AsyncIterable<Uint8Array>, fileName: string) {
+  /**
+   * `where`: the upload these bytes come from and, for a ZIP, the member being read. Each conversation's bytes are
+   * kept exactly as they stand in that (uncompressed) stream, with where they start and end in it (ADR-0023 §8).
+   */
+  private async readConversationsJson(
+    run: JobRun, state: ReadState, stream: AsyncIterable<Uint8Array>, fileName: string, where: { uploadSha256: string; member: string | null },
+  ) {
     try {
       for await (const element of jsonArrayElements(stream)) {
         const position = state.position;
@@ -376,7 +476,7 @@ export class ImportLibraryService implements OnModuleInit {
         state.seen.add(read.parsed.originKey);
         const id = newId();
         const key = itemKey(state.batch.id, id, 'json');
-        await this.storage.put(key, Buffer.from(element.text, 'utf8'));
+        await this.storage.put(key, element.bytes);
         const summary = summariseConversation(read.parsed);
         state.pending.push({
           parsed: read.parsed,
@@ -386,6 +486,7 @@ export class ImportLibraryService implements OnModuleInit {
             sourceCreatedAt: summary.createdAt ? new Date(summary.createdAt) : null, sourceUpdatedAt: summary.updatedAt ? new Date(summary.updatedAt) : null,
             projectId: read.projectId, messageCount: summary.messageCount, charLength: summary.charLength, preview: summary.preview,
             storageKey: key, existingState: 'new',
+            uploadSha256: where.uploadSha256, uploadMember: where.member, rawByteStart: element.byteStart, rawByteEnd: element.byteEnd,
           },
         });
         state.conversations++;
@@ -415,17 +516,100 @@ export class ImportLibraryService implements OnModuleInit {
     const id = newId();
     const key = itemKey(state.batch.id, id, 'txt');
     await this.storage.put(key, Buffer.from(text, 'utf8'));
-    const flat = text.replace(/\s+/g, ' ').trim();
     const name = displayName(fileName);
     state.pending.push({
       contentSha: sha256Hex(text),
       row: {
         id, batchId: state.batch.id, workspaceId: state.batch.workspaceId, position: state.position, kind: 'document', title: name.split('/').pop()!,
-        fileName: name, charLength: text.length, preview: flat.length > 280 ? `${flat.slice(0, 279).trimEnd()}…` : flat, storageKey: key, existingState: 'new',
+        fileName: name, charLength: text.length, preview: previewOf(text), storageKey: key, existingState: 'new',
       },
     });
     state.documents++;
     state.position++;
+  }
+
+  /**
+   * ADR-0025 §9: a PDF or an office file, as a document item that can be read before it is brought in. Its bytes are
+   * kept for the item (as a conversation's are), their SHA-256 and size worked out as they go; then it is read in the
+   * reading child, from that copy, by the extractor that reads its kind, exactly as a file brought in is (§8): nothing is
+   * parsed in this process. What reading gave is kept beside the bytes. A file that was not read (a scan, a password, a
+   * limit) is still listed, with its state, and is brought in as kept, not read. A file larger than POII keeps as a
+   * source is only listed as not read. POII's own failure to read (the child could not start) fails the job, which is
+   * tried again from the start.
+   */
+  private async readFile(run: JobRun, state: ReadState, file: FileToRead, recognised: RecognisedFile) {
+    const extractor = extractorFor(recognised.mediaType)!;
+    if (file.byteLength > this.settings.files.maxOriginalBytes) {
+      this.noteNotRead(state, file.name, 'too_large');
+      return;
+    }
+    const id = newId();
+    const key = itemKey(state.batch.id, id, 'original');
+    const hash = createHash('sha256');
+    let byteLength = 0;
+    const source = await file.open();
+    let listed = false;
+    try {
+      await this.storage.putStream(key, (async function* () {
+        for await (const chunk of source) {
+          hash.update(chunk);
+          byteLength += chunk.byteLength;
+          yield chunk;
+        }
+      })());
+      const sha256 = hash.digest('hex');
+      if (byteLength !== file.byteLength || byteLength === 0) throw new JobFailed('upload_changed', 'A file in the upload is not the size the upload says');
+      const check = createHash('sha256');
+      const seen = { bytes: 0 };
+      const reading = await readInChild({
+        extractor, input: this.keptBytes(key, check, seen), inputBytes: byteLength, limits: this.settings.files.reading,
+      });
+      // ADR-0025 §5: the bytes never change. When the child read all of them, their SHA-256 is the one worked out above.
+      if (seen.bytes === byteLength && check.digest('hex') !== sha256) {
+        throw new JobFailed('original_changed', 'A file kept for the import library changed while it was read');
+      }
+      const { extraction } = reading;
+      await this.storage.put(readingKey(state.batch.id, id), Buffer.from(JSON.stringify({ extractor: reading.extractor, extraction }), 'utf8'));
+      const name = displayName(file.name);
+      state.pending.push({
+        fileSha: sha256,
+        row: {
+          id, batchId: state.batch.id, workspaceId: state.batch.workspaceId, position: state.position, kind: 'document', title: name.split('/').pop()!,
+          fileName: name, charLength: extraction.text.length, preview: previewOf(extraction.text), storageKey: key, existingState: 'new',
+          uploadSha256: file.from.uploadSha256, uploadMember: file.from.member,
+          mediaType: extraction.mediaType ?? recognised.mediaType, originalSha256: sha256, originalByteLength: byteLength,
+          readState: extraction.state, readReason: extraction.reason,
+        },
+      });
+      listed = true;
+    } finally {
+      if (!listed) {
+        await this.storage.delete(key).catch(() => undefined);
+        await this.storage.delete(readingKey(state.batch.id, id)).catch(() => undefined);
+      }
+    }
+    state.documents++;
+    state.position++;
+    if (state.pending.length >= FLUSH_EVERY) await this.flush(run, state);
+  }
+
+  /** A file item's kept bytes, as a stream for the reading child, with their SHA-256 worked out on the way. */
+  private async *keptBytes(key: string, hash: ReturnType<typeof createHash>, seen: { bytes: number }): AsyncIterable<Uint8Array> {
+    const stream = await this.storage.openRead(key);
+    if (!stream) throw new JobFailed('item_missing', 'A file kept for the import library is missing from storage');
+    for await (const chunk of stream) {
+      hash.update(chunk);
+      seen.bytes += chunk.byteLength;
+      yield chunk;
+    }
+  }
+
+  /** What reading a file item gave, as it was kept (`{ extractor, extraction }`), unchecked; null when it is gone. */
+  private async readingOf(batchId: string, itemId: string): Promise<{ extractor: ExtractorInfo; extraction: unknown } | null> {
+    const bytes = await this.storage.get(readingKey(batchId, itemId));
+    if (!bytes) return null;
+    const value = JSON.parse(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8')) as { extractor: ExtractorInfo; extraction: unknown };
+    return { extractor: value.extractor, extraction: value.extraction };
   }
 
   /** Writes pending items, each with how it relates to what the workspace already holds. */
@@ -438,15 +622,33 @@ export class ImportLibraryService implements OnModuleInit {
     const shas = pending.filter(p => p.contentSha).map(p => p.contentSha!);
     const sameText = new Map<string, string>();
     if (shas.length) {
+      // A file's text layer is not the same document as a text with the same words (ADR-0025 §6): files are left out.
       const rows = await this.db.orm.select({ sha: sourceRevision.contentSha256, sourceId: source.id }).from(sourceRevision)
         .innerJoin(source, eq(source.id, sourceRevision.sourceId))
-        .where(and(eq(source.workspaceId, state.batch.workspaceId), inArray(sourceRevision.contentSha256, shas)));
+        .where(and(eq(source.workspaceId, state.batch.workspaceId), inArray(sourceRevision.contentSha256, shas), isNull(sourceRevision.readState)));
       for (const r of rows) sameText.set(r.sha, r.sourceId);
+    }
+    // ADR-0025 §6 level 1: a file whose bytes are already a file of this workspace is the same file (the oldest first).
+    const fileShas = pending.filter(p => p.fileSha).map(p => p.fileSha!);
+    const sameFile = new Map<string, string>();
+    if (fileShas.length) {
+      const rows = await this.db.orm.select({ sha: sourceRevision.originalSha256, sourceId: source.id }).from(sourceRevision)
+        .innerJoin(source, eq(source.id, sourceRevision.sourceId))
+        .where(and(
+          eq(source.workspaceId, state.batch.workspaceId), inArray(sourceRevision.originalSha256, fileShas), isNotNull(sourceRevision.readState),
+          ne(source.kind, 'chat'),
+        ))
+        .orderBy(asc(source.createdAt), asc(sourceRevision.revisionNo));
+      for (const r of rows) if (r.sha && !sameFile.has(r.sha)) sameFile.set(r.sha, r.sourceId);
     }
     const rows = pending.map(p => {
       if (p.parsed) {
         const found = states.get(p.parsed.originKey);
         return { ...p.row, existingState: found?.state ?? 'new', existingSourceId: found?.sourceId ?? null };
+      }
+      if (p.fileSha) {
+        const sourceId = sameFile.get(p.fileSha);
+        return { ...p.row, existingState: sourceId ? 'unchanged' : 'new', existingSourceId: sourceId ?? null };
       }
       const sourceId = sameText.get(p.contentSha!);
       return { ...p.row, existingState: sourceId ? 'unchanged' : 'new', existingSourceId: sourceId ?? null };
@@ -496,6 +698,7 @@ export class ImportLibraryService implements OnModuleInit {
     requireCapability(ctx.actor, 'propose');
     const batch = await this.findBatch(ctx, batchId);
     const item = await this.findItem(batch.id, itemId);
+    if (item.originalSha256) return this.previewFile(item);
     const bytes = await this.storage.get(item.storageKey);
     if (!bytes) throw notFound('Stored item');
     const raw = Buffer.from(bytes).toString('utf8');
@@ -504,6 +707,28 @@ export class ImportLibraryService implements OnModuleInit {
     if (!read.ok) throw badRequest('item_unreadable', read.reason);
     const text = renderConversation(read.parsed).content;
     return { item: toItemView(item), text, layout: readingLayout(text, { importedFrom: IMPORTED_FROM[read.provider] }) };
+  }
+
+  /**
+   * ADR-0025 §9: a file item read before it is brought in: its text layer and its map, as the reading child gave them
+   * and as bringing it in stores them (the same extractor), laid out as the reading view lays out a source's text: from
+   * its map (ADR-0025 §4), so a "# " line or a line like a conversation's header is text, never a heading or a message.
+   */
+  private async previewFile(item: ItemRow): Promise<ImportItemPreview> {
+    const kept = await this.readingOf(item.batchId, item.id);
+    if (!kept) throw notFound('Stored item');
+    let extraction: Extraction;
+    try {
+      extraction = checkExtraction(kept.extraction, this.settings.files.reading);
+    } catch (error) {
+      if (error instanceof BadAnswer) throw conflict('item_unreadable', 'What reading this file gave can no longer be read; read the batch again');
+      throw error;
+    }
+    const parts = extraction.parts.map(p => ({
+      kind: p.kind, number: p.number, name: p.name, level: p.level, startChar: p.start, endChar: p.end, state: p.state, hidden: p.hidden,
+      lineRuns: p.lineRuns ? p.lineRuns.map(r => [...r] as [number, number, number]) : null,
+    }));
+    return { item: toItemView(item), text: extraction.text, layout: readingLayout(extraction.text, {}, parts), parts };
   }
 
   /** Marks items "bring in", "skip", "later" or undecided: the listed ones, or every one matching a filter. */
@@ -586,7 +811,7 @@ export class ImportLibraryService implements OnModuleInit {
       for (const item of items) {
         if (await run.cancelled()) throw new JobCancelled();
         try {
-          const outcome = await this.importOne(run, item, aiAllowed);
+          const outcome = await this.importOne(run, batch, item, aiAllowed);
           if (outcome.sourceId && item.projectId && item.provider) {
             await this.rules.applyForExportProject(run.ctx, { provider: item.provider as ConversationProvider, id: item.projectId }, outcome.sourceId);
           }
@@ -617,23 +842,58 @@ export class ImportLibraryService implements OnModuleInit {
     return { batchId: batch.id, ...tally };
   }
 
-  private async importOne(run: JobRun, item: ItemRow, aiAllowed: boolean): Promise<{ sourceId: string | null; outcome: string }> {
+  private async importOne(run: JobRun, batch: BatchRow, item: ItemRow, aiAllowed: boolean): Promise<{ sourceId: string | null; outcome: string }> {
+    if (item.originalSha256) return this.importFile(run, batch, item, aiAllowed);
     const bytes = await this.storage.get(item.storageKey);
     if (!bytes) throw new JobFailed('item_missing', 'The stored item is missing');
     const raw = Buffer.from(bytes).toString('utf8');
     if (item.kind === 'document') {
       const { view, created } = await this.sources.create(run.ctx, {
-        title: item.title.slice(0, 500), kind: 'upload', content: raw, mediaType: /\.(md|markdown)$/i.test(item.fileName ?? '') ? 'text/markdown' : 'text/plain',
+        title: item.title.slice(0, 500), kind: 'upload', content: raw, mediaType: documentMediaType(item.fileName ?? ''),
         ...(item.fileName ? { fileName: item.fileName.slice(0, 500) } : {}), origin: { importBatchId: item.batchId, importItemId: item.id }, aiAllowed,
       });
       return { sourceId: view.id, outcome: created ? 'created' : 'duplicate_content' };
     }
     const read = readConversation(JSON.parse(raw), item.position);
     if (!read.ok) throw new JobFailed('not_a_conversation', read.reason);
+    // ADR-0023 §8: the item's bytes are the conversation's bytes in the upload, kept as the source's raw original. An
+    // item read before byte ranges were recorded was stored as decoded text: its bytes equal the upload's unless the
+    // decoder replaced something, so one holding U+FFFD is not kept from here (the backfill reads the upload itself).
+    const stored = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const ranged = item.uploadSha256 !== null && item.rawByteStart !== null && item.rawByteEnd !== null;
+    const exact = ranged || !stored.includes(REPLACEMENT_CHARACTER);
     const [result] = await this.imports.importParsed(run.ctx, read.provider, [read.parsed], {
       aiAllowed, ...(item.fileName ? { fileName: item.fileName } : {}),
+      ...(exact ? {
+        raw: new Map([[read.parsed.originKey, {
+          bytes: stored,
+          upload: ranged ? { sha256: item.uploadSha256!, member: item.uploadMember, byteStart: item.rawByteStart!, byteEnd: item.rawByteEnd! } : null,
+        }]]),
+      } : {}),
     });
     return { sourceId: result!.sourceId, outcome: result!.outcome };
+  }
+
+  /**
+   * ADR-0025 §9: a file item, brought in as `POST /v1/sources/files` brings in an upload (FilesService): identified by its
+   * bytes (the same bytes already a file of the workspace make nothing new; a never-send import tightens it), its original
+   * kept in the source's own folder, and the reading the batch made used when the extractor is still the same one. The
+   * upload is named on the arrival only when it is the file itself, so that deleting the source removes it too once no
+   * batch lists it; an archive the file sat in is not a copy of it.
+   */
+  private async importFile(run: JobRun, batch: BatchRow, item: ItemRow, aiAllowed: boolean): Promise<{ sourceId: string; outcome: string }> {
+    const uploads = batch.uploads as Array<{ uploadId?: unknown; sha256?: unknown }>;
+    const whole = item.uploadMember === null && item.uploadSha256 !== null
+      ? uploads.find(u => u.sha256 === item.uploadSha256 && typeof u.uploadId === 'string')?.uploadId as string | undefined
+      : undefined;
+    const fileName = (item.title || item.fileName || 'file').slice(0, 500);
+    const sha256 = item.originalSha256!;
+    const byteLength = item.originalByteLength!;
+    const result = await this.files.bringInFromLibrary(run, { key: item.storageKey, sha256, byteLength, fileName }, {
+      sourceId: null, uploadId: whole ?? null, fileName, title: item.title.slice(0, 500), aiAllowed, originalSha256: sha256, originalByteLength: byteLength,
+      library: { importBatchId: item.batchId, importItemId: item.id, uploadSha256: item.uploadSha256, member: item.uploadMember },
+    }, await this.readingOf(item.batchId, item.id));
+    return { sourceId: result.sourceId, outcome: result.deduplicated ? 'duplicate_content' : 'created' };
   }
 
   // ----- review queue --------------------------------------------------------------------------------

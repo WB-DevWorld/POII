@@ -165,6 +165,14 @@ export function excerpt(text: string, start: number, end: number, max = 160): st
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trim()}…`;
 }
 
+/** The words of labelled and suggested passages, as the Reader's context gives them (`ReaderContextResponse.passageWords`). */
+export type PassageWords = ReadonlyArray<{ revisionId: string; startChar: number; endChar: number; text: string }>;
+/** A passage's words, at most `max` characters; empty when they did not come with it. */
+export function wordsOf(words: PassageWords, revisionId: string, start: number, end: number, max = 80): string {
+  const found = words.find(w => w.revisionId === revisionId && w.startChar === start && w.endChar === end);
+  return found ? excerpt(found.text, 0, found.text.length, max) : '';
+}
+
 /**
  * The reading view at a passage: that version of the source, with the passage picked (`?select=`), as the reading
  * view's own selection does. A passage longer than the reading view can pick opens that version from the start.

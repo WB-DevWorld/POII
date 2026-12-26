@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "description": "POII's MCP tools (six read, two propose), shared by the stdio server (apps/mcp) and the connector endpoint of the API (ADR-0015 §13).",
+  "description": "POII's MCP tools (six read, two propose), shared by the stdio server (apps/mcp) and the connector endpoint of the API (ADR-0015 §13), and poii_save_chat, which only the connector offers (ADR-0026).",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -14,8 +14,9 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "lint": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.5",
+    "tsx": "4.23.16",
     "typescript": "5.9.3"
   }
 }

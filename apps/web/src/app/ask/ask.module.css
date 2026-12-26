@@ -413,3 +413,134 @@
   margin: var(--space-3) 0 var(--space-1);
   font-size: var(--text-md);
 }
+
+/* ----- "Work with a model" (ADR-0024 §13) ----------------------------------------------------------------------------
+   A new chat's form holds both modes: the parts of the one not chosen are hidden by the stylesheet alone, so a change
+   of mode shows its parts with or without JavaScript. Without :has() both show, each under its own heading. */
+.modeForm:has(input[name="mode"][value="model"]:checked) .recordsPart,
+.modeForm:has(input[name="mode"][value="records"]:checked) .workPart {
+  display: none;
+}
+
+/* The message box's own "Look in", model and ways button, the line under it and its chips are those of "From my records"
+   (components/ai/MessageBox.tsx, data-part): in "Work with a model" the work part under the box has its own. */
+.modeForm:has(input[name="mode"][value="model"]:checked) [data-part="controls"],
+.modeForm:has(input[name="mode"][value="model"]:checked) [data-part="line"],
+.modeForm:has(input[name="mode"][value="model"]:checked) [data-part="chips"] {
+  display: none;
+}
+
+.workPart > h3,
+.recordsPart > h3 {
+  margin: var(--space-3) 0 0;
+  font-size: 1rem;
+}
+
+.work {
+  margin: var(--space-3) 0 0;
+}
+
+.scope {
+  margin: var(--space-3) 0 0;
+}
+
+.namedHead {
+  margin: var(--space-2) 0 0;
+  font-weight: 600;
+}
+
+.named {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.chatsPick {
+  margin: var(--space-3) 0 0;
+}
+
+/* The chats to name: shown while "The chats I name" is chosen, and always without :has(). */
+.chatsPick:has(input[name="chats"]:not([value="named"]):checked) .chatList {
+  display: none;
+}
+
+.chatList {
+  margin: 0 0 0 var(--space-4);
+}
+
+.attach input[type="file"] {
+  display: block;
+  min-height: var(--target);
+  max-width: 100%;
+  padding: var(--space-2) 0;
+}
+
+.own {
+  margin: var(--space-3) 0 0;
+}
+
+.own > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.limit {
+  margin: var(--space-3) 0 0;
+}
+
+/* The scope line at the top of a chat of this mode, and what each step of a question did. */
+.scopeLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.scopeLine a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.scopeLine form {
+  margin: 0;
+}
+
+.steps {
+  margin: var(--space-2) 0;
+  padding-left: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.steps > li {
+  margin: var(--space-1) 0;
+}
+
+/* The list of reads: a list on every screen, never a table; long titles wrap. */
+.reads {
+  margin: var(--space-2) 0;
+  padding-left: 1.5rem;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+
+.reads > li {
+  margin: var(--space-2) 0;
+}
+
+.readKind {
+  font-weight: 600;
+}
+
+.attached {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}

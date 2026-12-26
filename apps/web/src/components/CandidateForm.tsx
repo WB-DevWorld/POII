@@ -1,29 +1,35 @@
 'use client';
 
-import { useState } from 'react';
-import type { ActorView } from '@poii/contracts';
+import { createContext, use, useState, type ReactNode } from 'react';
 import { DraftForm } from '@/app/offline/DraftForm';
 import type { ActionState } from '@/lib/action-state';
 import type { DraftSpec } from '@/lib/offline-drafts-forms';
 import { titleFromExcerpt, type Span } from '@/lib/offsets';
-import { labelOf, recordKindTerms } from '@/lib/record-labels';
+import { sliceOf, type PageText } from '@/lib/page-text';
 import { SubmitButton } from './ActionForm';
-import { RecordFields } from './RecordFields';
 import { SpanFields, spanSummary, useSpanSelection, type EvidenceRoleValue } from './SpanPicker';
 
 type Props = {
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   sourceId: string;
-  sourceTitle: string;
   revisionId: string;
-  content: string;
-  actors: ActorView[];
-  supersedable: { id: string; title: string; kind: string }[];
+  /** The page of the text being read. */
+  content: PageText;
+  /** The record's own fields (components/RecordFields.tsx), rendered on the server, with `CandidateTitle` as the title's. */
+  children: ReactNode;
   initialSpan: Span | null;
   preId?: string;
   /** Typed drafts (app/offline/DraftForm.tsx): the title and text stay on the device until they can be sent. */
   draft?: DraftSpec;
 };
+
+const Title = createContext<{ title: string; setTitle: (title: string) => void }>({ title: '', setTitle: () => {} });
+
+/** The title's input: it follows the first passage picked, until it is typed in. */
+export function CandidateTitle({ id }: { id: string }) {
+  const { title, setTitle } = use(Title);
+  return <input id={id} name="title" required maxLength={500} value={title} onChange={e => setTitle(e.target.value)} />;
+}
 
 type KeptSpan = Span & { role: EvidenceRoleValue };
 
@@ -32,8 +38,8 @@ type KeptSpan = Span & { role: EvidenceRoleValue };
  * follow. A candidate can cite several passages of this source: keep a span, then select the next one. Without
  * JavaScript the offset inputs can be typed by hand and the form still submits (with one span).
  */
-export function CandidateForm({ action, sourceId, sourceTitle, revisionId, content, actors, supersedable, initialSpan, preId, draft }: Props) {
-  const [title, setTitle] = useState(initialSpan ? titleFromExcerpt(content.slice(initialSpan.start, initialSpan.end)) : '');
+export function CandidateForm({ action, sourceId, revisionId, content, initialSpan, preId, draft, children }: Props) {
+  const [title, setTitle] = useState(initialSpan ? titleFromExcerpt(sliceOf(content, initialSpan.start, initialSpan.end)) : '');
   const [kept, setKept] = useState<KeptSpan[]>([]);
   const selection = useSpanSelection({
     content,
@@ -41,7 +47,7 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
     preId,
     // The title follows the first passage only; later ones must not overwrite it.
     onPick: span => {
-      if (kept.length === 0) setTitle(titleFromExcerpt(content.slice(span.start, span.end)));
+      if (kept.length === 0) setTitle(titleFromExcerpt(sliceOf(content, span.start, span.end)));
     },
   });
   const { picked, role, enhanced } = selection;
@@ -67,7 +73,7 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
           <legend>Passages kept for this record</legend>
           <ul className="plain">
             {kept.map(s => {
-              const excerpt = content.slice(s.start, s.end);
+              const excerpt = sliceOf(content, s.start, s.end);
               return (
                 <li key={`${s.start}-${s.end}`} className="excerpt">
                   {/* Same wire format as the supersede form: "sourceId|revisionId|start|end|role". */}
@@ -98,29 +104,7 @@ export function CandidateForm({ action, sourceId, sourceTitle, revisionId, conte
       {enhanced && kept.length === 0 ? (
         <p className="hint">A record can quote more than one passage of this source: keep one, then select the next.</p>
       ) : null}
-      <RecordFields
-        idPrefix="cand"
-        actors={actors}
-        defaults={{ kind: '' }}
-        title={title}
-        onTitleChange={setTitle}
-        // A new candidate cites this source, so this is the one source a competing time value can name here.
-        conflictSources={[{ id: sourceId, title: sourceTitle }]}
-      />
-      {supersedable.length ? (
-        <>
-          <label htmlFor="cand-supersedes">Replaces an earlier record (optional)</label>
-          <select id="cand-supersedes" name="supersedesRecordId" defaultValue="">
-            <option value="">No, this is new</option>
-            {supersedable.map(r => (
-              <option key={r.id} value={r.id}>
-                {labelOf(recordKindTerms, r.kind)}: {r.title.length > 90 ? `${r.title.slice(0, 89)}…` : r.title}
-              </option>
-            ))}
-          </select>
-          <p className="hint">The earlier record stays current until this one is confirmed.</p>
-        </>
-      ) : null}
+      <Title value={{ title, setTitle }}>{children}</Title>
       <div className="row actions">
         <SubmitButton>Save for review</SubmitButton>
       </div>

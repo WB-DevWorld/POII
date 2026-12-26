@@ -3,6 +3,10 @@
 //
 // A revision is "indexed" when its normalised_sha256 is set: the hash is written in the same transaction as the
 // passages, both when a revision is created (SourcesService.create and addRevision) and by the backfill.
+//
+// A file that is not text (ADR-0025) is cut by its map, as the reading view lays it out: its passages are the blocks of
+// its pages, sheets and slides, and none reads its text as Markdown or as a conversation. The backfill (after a restore,
+// which carries the map) reads the map again, so a restored file has the passages it had.
 import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { failureFacts } from '../../common/background-failure.js';
 import { chunk, newId } from '../../common/util.js';
@@ -10,7 +14,9 @@ import { source, sourceIdentifier, sourcePassage, sourceRevision } from '../../d
 import type { Exec } from '../../db/types.js';
 import { normalisedSha256 } from '../../domain/normalise.js';
 import { identifiersOf } from '../../domain/identifiers.js';
-import { cutPassages } from '../../domain/passages.js';
+import { cutPassages, PASSAGE_MAX_CHARS } from '../../domain/passages.js';
+import type { MapPart } from '../../domain/reading-layout.js';
+import { revisionPartsOf } from './sources.repository.js';
 
 export interface RevisionToIndex {
   id: string;
@@ -22,6 +28,8 @@ export interface RevisionToIndex {
   /** The source's title (recognition level 5 pairs it with an author). */
   title: string;
   createdByActorId: string;
+  /** ADR-0025 §3: the map of a revision that is a file that is not text (an empty list for one with no parts); absent otherwise. */
+  parts?: readonly MapPart[] | null;
 }
 
 /** Importers of conversations: what they store is a conversation even where its text does not read as one. */
@@ -32,7 +40,7 @@ const INSERT_ROWS = 500;
 
 /** Inserts the passages and identifiers (recognition level 5) of a revision that has none yet. Returns how many passages. */
 export async function writePassages(exec: Exec, revision: RevisionToIndex): Promise<number> {
-  const cuts = cutPassages(revision.contentText, revision.origin);
+  const cuts = cutPassages(revision.contentText, revision.origin, PASSAGE_MAX_CHARS, revision.parts);
   const identifiers = identifiersOf({
     title: revision.title, origin: revision.origin, text: revision.contentText,
     conversation: cuts.some(c => c.kind === 'message') || CONVERSATION_ORIGINS.has(String(revision.origin.importedFrom ?? '')),
@@ -112,7 +120,7 @@ export async function backfillPassages(exec: Exec, options: BackfillOptions = {}
           const row = (await tx.select({
             id: sourceRevision.id, sourceId: sourceRevision.sourceId, contentText: sourceRevision.contentText,
             createdByActorId: sourceRevision.createdByActorId, workspaceId: source.workspaceId, origin: source.origin, title: source.title,
-            kind: source.kind, revisionNo: sourceRevision.revisionNo,
+            kind: source.kind, revisionNo: sourceRevision.revisionNo, readState: sourceRevision.readState,
           }).from(sourceRevision).innerJoin(source, eq(source.id, sourceRevision.sourceId))
             .where(and(eq(sourceRevision.id, id), isNull(sourceRevision.normalisedSha256)))
             .for('update', { of: sourceRevision }))[0];
@@ -122,7 +130,9 @@ export async function backfillPassages(exec: Exec, options: BackfillOptions = {}
             await tx.update(sourceRevision).set({ normalisedSha256: normalisedSha256(row.contentText) }).where(eq(sourceRevision.id, row.id));
             return 0;
           }
-          return indexStoredRevision(tx, row);
+          // ADR-0025: a file is cut by its map, as when it was brought in.
+          const parts = row.readState === null ? undefined : await revisionPartsOf(tx, row.workspaceId, row.id);
+          return indexStoredRevision(tx, { ...row, parts });
         });
         if (passages === null) continue;
         result.revisions++;

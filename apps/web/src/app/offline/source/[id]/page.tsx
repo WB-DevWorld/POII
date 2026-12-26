@@ -4,6 +4,7 @@ import type { ReadingView, RecordSummary } from '@poii/contracts';
 import { Attribution, KindBadge } from '@/components/Badges';
 import { LayoutPreview } from '@/components/LayoutPreview';
 import { apiTry } from '@/lib/api';
+import { sourceKindWords, sourceTextName } from '@/lib/file-parts';
 import { formatTime } from '@/lib/format';
 import { labelOf, markStateTerms, recordKindTerms } from '@/lib/labels';
 import { offlinePerson } from '@/lib/offline-person';
@@ -14,10 +15,12 @@ import { CopyMetaTag, CopyNotice, NotKeptPage } from '../../CopyParts';
 // The copy of a source that a device keeps for reading offline (ADR-0015 §10). The service worker fetches it after
 // the person reads the source, and shows it, from the device, when the source is opened without a connection.
 //
-// It shows the source alone: its text laid out as in the reading view, and the marks of records that may leave the
-// server (lib/offline-store.ts), each with its kind, state, who said it and the passage. No menu, side panes or forms,
-// and nothing else about the workspace. A never-send source, or one too long to keep, gets a page that says so and
-// shows nothing of it; the worker keeps nothing then, and drops a copy it kept before.
+// It shows the source alone: its text laid out as in the reading view (a file that is not text under the headings of
+// its pages, sheets and slides, as the Reader shows it; ADR-0025 §7: the text layer only, never the original), and the
+// marks of records that may leave the server (lib/offline-store.ts), each with its kind, state, who said it and the
+// passage. No menu, side panes or forms, and nothing else about the workspace. A never-send source, or one too long
+// to keep, gets a page that says so and shows nothing of it; the worker keeps nothing then, and drops a copy it kept
+// before.
 
 export const metadata: Metadata = { title: 'Offline copy' };
 
@@ -40,21 +43,23 @@ export default async function SourceCopyPage({ params }: { params: Promise<{ id:
 
   const marks = keptMarks(view);
   const left = view.marks.filter(m => !m.record.aiAllowed).length;
-  const messages = view.layout.blocks.filter(b => b.type === 'message').length;
+  // Named as the Reader names it: a conversation, a file by its kind (PDF), or a document.
+  const file = view.revision.reading && view.revision.original ? view.revision.original : null;
   return (
     <article data-testid="offline-copy" data-item={meta.item}>
       <CopyMetaTag meta={meta} />
       <CopyNotice savedAt={meta.savedAt} />
       <h1>{view.source.title}</h1>
       <p className="hint" data-testid="offline-copy-summary">
-        {view.layout.kind === 'conversation' ? `Conversation · ${messages} messages` : 'Document'} · Version {view.revision.revisionNo}, saved{' '}
+        {sourceKindWords(view.layout, file?.mediaType)} · Version {view.revision.revisionNo}, saved{' '}
         {formatTime(view.revision.createdAt)} · {marks.length} marked {marks.length === 1 ? 'passage' : 'passages'}
       </p>
       <LayoutPreview
         text={view.revision.contentText}
         layout={view.layout}
+        parts={view.parts}
         marks={marks.map((m, i) => ({ start: m.startChar, end: m.endChar, n: i + 1 }))}
-        label={view.layout.kind === 'conversation' ? 'The conversation' : 'The document'}
+        label={sourceTextName(view.layout.kind, !!view.parts)}
         testId="offline-text"
       />
       {left ? (

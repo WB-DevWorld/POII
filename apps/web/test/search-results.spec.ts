@@ -2,6 +2,8 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { request as apiRequest, type Locator, type Page } from '@playwright/test';
+import { makePdf } from '../../../packages/contracts/test/files/pdf-fixtures';
+import { bringInFile } from './files-api';
 import { expectNoSeriousAxeFindings, expectSoundLayout, openScreen, SCREEN_SIZES, sizeOptions } from './screens';
 import { expect, test } from './security-guard';
 import { focusFaults, nameAndFieldFaults, spacingFaults, tabWalkFaults, targetFaults } from './wcag';
@@ -194,6 +196,54 @@ test.describe('without JavaScript', () => {
     await expect(page.locator('mark#span')).toHaveText(word);
   });
 
+  test('ADR-0025 §3: a passage of a PDF names the page it opens on, in the Reader’s words, and no line; a record quoting it names the page', async ({ page, request }) => {
+    // A word of its own, so no other test of this file finds the PDF. Page 2 is a picture with no text: the page named
+    // is the file's own page number, not the passage's order in the text POII read.
+    test.setTimeout(120_000);
+    const fileWord = `kilnfile${runId}`;
+    // Its name holds neither the run's id nor the file's word: "Jump to" lists the newest four files whose names hold
+    // the run's id, and those are the four this file's other tests expect.
+    const title = `Kiln report ${Math.random().toString(36).slice(2, 10)}`;
+    const job = await bringInFile(request, api, {
+      title, fileName: 'kiln-report.pdf',
+      bytes: makePdf({
+        pages: [
+          { lines: [`Invented kiln report ${runId}, page one.`, 'The kiln is cold on Mondays.'] },
+          { picture: true },
+          { lines: [`Invented kiln report ${runId}, page three.`, `The ${fileWord} firing is on Fridays.`] },
+        ],
+      }),
+    });
+    expect(job.status, JSON.stringify(job.error)).toBe('succeeded');
+    const fileId = (job.result as { sourceId: string }).sourceId;
+    await page.goto(results(fileWord));
+    const row = page.getByTestId('source-hits').locator('> li').filter({ hasText: title });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByTestId('passage-row-where')).toHaveText(/(^|· )[Oo]pens on page 3$/);
+    await expect(row.getByTestId('passage-row-where')).not.toContainText('line');
+    // It opens the file in the Reader at the word found, as a passage of a text source does.
+    const link = row.getByTestId('source-hit');
+    expect(await link.getAttribute('href')).toMatch(new RegExp(`^/sources/${fileId}/read\\?revision=[0-9a-f-]{36}&start=\\d+&end=\\d+#span$`));
+
+    // A record quoting the sentence on page 3: its row says where in the file the quote is, as its story does.
+    const sentence = `The ${fileWord} firing is on Fridays.`;
+    const reading = await (await request.get(`${api}/v1/sources/${fileId}/reading`)).json();
+    const at = (reading.revision.contentText as string).indexOf(sentence);
+    expect(at, 'the sentence is in the text POII read').toBeGreaterThan(-1);
+    const made = await request.post(`${api}/v1/records`, {
+      data: {
+        kind: 'decision', title: `Firing on Fridays (${fileWord})`, statedRole: 'owner', statementMode: 'quoted',
+        evidence: [{ sourceId: fileId, startChar: at, endChar: at + sentence.length, role: 'primary' }],
+      },
+    });
+    expect(made.status(), await made.text()).toBe(201);
+    const recordId = (await made.json()).id as string;
+    await page.goto(results(fileWord));
+    const recordRow = page.locator(`[data-testid="record-row"][data-record-id="${recordId}"]`);
+    await expect(recordRow.getByTestId('record-row-quote')).toHaveText(sentence);
+    await expect(recordRow.getByTestId('record-row-from')).toHaveText(`In “${title}”, page 3 · Read it where it was said`);
+  });
+
   test('kept: a record links to its page by title and shows its kind and review state as words that keep their codes', async ({ page }) => {
     await page.goto(results(word));
     const list = page.getByTestId('record-hits');
@@ -295,6 +345,8 @@ test.describe('without JavaScript', () => {
     await expect(decision.getByTestId('record-row-found')).toHaveCount(0);
     await expect(decision.getByTestId('record-row-quote')).toHaveText(QUOTED);
     await expect(decision.locator('[data-kind="decision"]')).toContainText(`In “${seed.mainTitle}”`);
+    // A text source: its title alone, as always (ADR-0025 names a place only in a file that is not text).
+    await expect(decision.getByTestId('record-row-from')).toHaveText(`In “${seed.mainTitle}” · Read it where it was said`);
     const read = decision.getByTestId('record-row-read');
     await expect(read).toHaveText('Read it where it was said');
     await expect(read).toHaveAttribute('aria-label', `Read it where it was said: ${seed.decisionTitle}`);

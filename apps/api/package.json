@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "build": "tsc -p tsconfig.json && node -e \"require('node:fs').copyFileSync('src/file-reading/limit-data.sh', 'dist/file-reading/limit-data.sh')\"",
-    "start": "node dist/main.js",
+    "start": "node --disable-sigusr1 dist/main.js",
     "migrate": "tsx src/migrate.ts",
     "migrate:generate": "drizzle-kit generate",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
@@ -34,9 +34,11 @@
     "better-auth": "1.7.31",
     "drizzle-orm": "0.45.4",
     "jose": "6.3.1",
+    "pdfjs-dist": "6.5.438",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
+    "sax": "1.6.1",
     "uuid": "14.0.3",
     "yauzl": "3.4.0",
     "zod": "4.6.7"

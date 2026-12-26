@@ -1,7 +1,8 @@
 // The search results page (ADR-0023 §5 and §6), worked out from what the API gives. Pure: no API calls, so it runs
 // on the server and in unit tests alike. The page is the results of the menu's search field and of "Find only, no
 // AI": one address, `/search?q=`, a plain GET form.
-import type { BrowseResponse, EvidenceView, FolderView, ProjectView, SearchPageSource, SearchResponse, SourceFiling } from '@poii/contracts';
+import type { BrowseResponse, EvidenceView, FolderView, Place, ProjectView, SearchPageSource, SearchResponse, SourceFiling } from '@poii/contracts';
+import { placeWords } from '../../lib/file-parts';
 import { filesHref, folderChoices, pathText, readingPlace } from '../../lib/files';
 import { formatDay, type HeadlinePart } from '../../lib/format';
 import { readerPassageHref } from '../../lib/offsets';
@@ -36,6 +37,20 @@ export function hitHref(hit: Hit): string {
 /** The line a passage result opens at, when the API says. */
 export function hitLine(hit: Hit): number | null {
   return hit.span?.startLine ?? hit.passage?.startLine ?? null;
+}
+
+/**
+ * Where a passage result opens, in the words that follow "opens". ADR-0025 §3: in a file that is not text, the place
+ * of the word found (else of the whole passage), in the words the Reader, citations and packs use: "on page 4", "on
+ * sheet Prices, C3", "on slide 7, notes", "on paragraph 12, under 'Pricing'". Never a line there: lines count in the
+ * text POII read from the file, not in the file. A text source opens at its line, as before ("at line 3"). Null when
+ * the API says neither.
+ */
+export function hitOpens(hit: Hit): string | null {
+  const place = hit.span?.place ?? hit.passage?.place;
+  if (place) return `on ${placeWords(place)}`;
+  const line = hitLine(hit);
+  return line ? `at line ${line}` : null;
 }
 
 /** The two groups of the page, each in the API's order (best match first). */
@@ -123,7 +138,7 @@ export function shortQuote(text: string, max = ROW_QUOTE_CHARS): string {
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trim()}…`;
 }
 
-type QuotedEvidence = Pick<EvidenceView, 'id' | 'sourceId' | 'sourceTitle' | 'revisionId' | 'available' | 'role' | 'locator'>;
+type QuotedEvidence = Pick<EvidenceView, 'id' | 'sourceId' | 'sourceTitle' | 'revisionId' | 'available' | 'role' | 'locator' | 'retold'>;
 
 /** The quote under a record's sentence: the words, where they are from and the way back to them. */
 export type RowQuote = {
@@ -132,8 +147,15 @@ export type RowQuote = {
   sourceTitle: string | null;
   /** The source it is in, while that still exists: where the record is filed follows from it. */
   sourceId: string | null;
+  /** An assistant retold the chat it is from (ADR-0026): the row says so beside the source. */
+  retold?: true;
   /** The exact place in the reading view; null when the source is no longer available. */
   href: string | null;
+  /**
+   * ADR-0025 §3: in a file that is not text, where the words are (page, sheet and cells, slide or its notes, paragraph
+   * under its heading), as the evidence's locator names it. Absent for a text source, whose row reads as it always did.
+   */
+  place?: Place;
 };
 
 /**
@@ -143,11 +165,27 @@ export type RowQuote = {
 export function rowQuote(evidence: readonly QuotedEvidence[] | null | undefined): RowQuote | null {
   const e = evidence?.find(x => x.role === 'primary') ?? evidence?.[0];
   if (!e) return null;
-  if (!e.available || !e.sourceId) return { text: null, sourceTitle: e.sourceTitle, sourceId: null, href: null };
+  // A deleted source's evidence keeps its place, as on the record's page ("it was on page 4").
+  const place = e.locator.place ? { place: e.locator.place } : {};
+  if (!e.available || !e.sourceId) return { text: null, sourceTitle: e.sourceTitle, sourceId: null, href: null, ...place };
   const text = shortQuote(e.locator.excerpt);
   if (!text) return null;
   const revision = e.revisionId ?? e.locator.revisionId;
-  return { text, sourceTitle: e.sourceTitle, sourceId: e.sourceId, href: `/sources/${e.sourceId}/read?revision=${revision}&mark=${e.id}#mark-${e.id}` };
+  return {
+    text, sourceTitle: e.sourceTitle, sourceId: e.sourceId, href: `/sources/${e.sourceId}/read?revision=${revision}&mark=${e.id}#mark-${e.id}`,
+    ...(e.retold ? { retold: true as const } : {}),
+    ...place,
+  };
+}
+
+/**
+ * Where a row's quote is from, before the way back to it: "In “Kiln notes”"; in a file that is not text, also where in
+ * it, in the words the Reader, a record's story and citations use: "In “Harbour report”, page 4". Empty when the
+ * source's title is not known.
+ */
+export function quoteFrom(quote: Pick<RowQuote, 'sourceTitle' | 'place'>): string {
+  if (!quote.sourceTitle) return '';
+  return `In “${quote.sourceTitle}”${quote.place ? `, ${placeWords(quote.place)}` : ''}`;
 }
 
 /** Where a row says its result belongs: the project, and the folder in it when there is one. */

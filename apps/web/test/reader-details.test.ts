@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { RevisionMeta, RevisionView, SourceDetail } from '@poii/contracts';
-import { LONG_VALUE, detailsParam, formatWords, originEntries, versionRows, withReadingText } from '../src/lib/reader-details';
+import type { RevisionMeta } from '@poii/contracts';
+import { LONG_VALUE, detailsParam, formatWords, originEntries, versionRows } from '../src/lib/reader-details';
 
 test('the details panel opens only on details=1', () => {
   assert.equal(detailsParam('1'), true);
@@ -33,6 +33,7 @@ test('origin entries are listed as the details page lists them: every entry with
 test('versions are listed newest first, the newest and the one being read named', () => {
   const revision = (id: string, revisionNo: number, note: string | null): RevisionMeta => ({
     id, revisionNo, note, contentSha256: 'a'.repeat(64), byteLength: 10, lineCount: 1, createdAt: `2026-03-0${revisionNo}T09:00:00.000Z`, createdByActorId: 'actor',
+    original: null, textMadeBy: null,
   });
   const rows = versionRows([revision('r1', 1, null), revision('r3', 3, 'Corrected the price'), revision('r2', 2, null)], 'r3', 'r1');
   assert.deepEqual(rows.map(r => [r.no, r.newest, r.reading, r.note]), [
@@ -40,14 +41,4 @@ test('versions are listed newest first, the newest and the one being read named'
     [2, false, false, null],
     [1, false, true, null],
   ]);
-});
-
-test('Details\' source takes the reading\'s text when the API left it out; read again when the versions differ', () => {
-  const rev = (id: string, contentText: string) => ({ id, contentText }) as unknown as RevisionView;
-  const source = { id: 's', currentRevision: rev('r2', '') } as unknown as SourceDetail;
-  assert.equal(withReadingText({ source, textLeftOut: true }, rev('r2', 'The text.'))?.data.currentRevision.contentText, 'The text.');
-  // A new version saved between the reading and the context: the reading holds r1, the API left out r2's text.
-  assert.equal(withReadingText({ source, textLeftOut: true }, rev('r1', 'Older.')), null);
-  const sent = { ...source, currentRevision: rev('r2', 'Sent.') } as SourceDetail;
-  assert.deepEqual(withReadingText({ source: sent, textLeftOut: false }, rev('r1', 'Older.')), { ok: true, data: sent }, 'text sent: as sent');
 });

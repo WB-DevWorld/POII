@@ -127,5 +127,7 @@ export async function settleChatAction(_state: ActionState, fd: FormData): Promi
     return refused(captureProblem(toProblem(error), 'settle'));
   }
   revalidatePath(PATH);
+  const sourceId = String(fd.get('sourceId') ?? ''); // sent by the Reader, to show them there
+  if (isId(sourceId)) revalidatePath(`/sources/${sourceId}/read`);
   return { ok: true, message: 'The newest messages are in the chat’s readable copy now.' };
 }

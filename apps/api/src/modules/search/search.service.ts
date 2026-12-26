@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { SearchQuery, SearchResponse } from '@poii/contracts';
+import type { SearchHit, SearchPassage, SearchQuery, SearchResponse } from '@poii/contracts';
 import { sql, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { RequestContext } from '../../common/request-context.js';
+import { loadRevisionMaps, placesIn } from '../../common/revision-maps.js';
 import { DB, SETTINGS } from '../../common/tokens.js';
 import { requireCapability } from '../../authorization/authorization.js';
 import type { Settings } from '../../config.js';
@@ -153,46 +154,61 @@ export class SearchService {
    * `ai` (#18, X-POII-AI-Context): never-send sources and the records derived from them are not searched at all,
    * and no count of them is given (a count would tell whether the query matches never-send content). The limit is
    * applied after that filter, so `truncated` never counts never-send material either.
+   *
+   * ADR-0025 §3: a hit in a file that is not text names the place of its passage and of its first matching word
+   * (`place`: page, sheet and cells, slide or notes, paragraph under its heading), worked out from the revision's map
+   * after the hits are chosen, so ranking is unchanged. A text source's hit has no `place` and reads exactly as before.
    */
   async search(ctx: RequestContext, query: Search, ai = false): Promise<SearchResponse> {
     requireCapability(ctx.actor, 'read');
     const ws = ctx.workspace.id;
     const { rankLimit } = this;
-    const { sources, records } = await this.db.orm.transaction(async tx => {
+    const { sources, records, maps } = await this.db.orm.transaction(async tx => {
       for (const setting of SEARCH_PLANNER_SETTINGS) await tx.execute(setting);
       const sourceRows = await tx.execute<SourceHit | NoHit>(sourceHitsQuery(ws, query.q, query.limit, ai, rankLimit));
       // Records keep their own whole-record index (title and body are short); headlines also only for the hits returned.
       const recordRows = await tx.execute<RecordHit | NoHit>(recordHitsQuery(ws, query.q, query.limit, ai, rankLimit));
-      return { sources: sourceRows, records: recordRows };
+      // The maps of the files among the source hits (none for text sources).
+      const hitRevisions = sourceRows.rows.flatMap(row => (row.id !== null ? [row.revision_id] : []));
+      return { sources: sourceRows, records: recordRows, maps: await loadRevisionMaps(tx, hitRevisions) };
     }, { accessMode: 'read only' });
     const truncated = Boolean(sources.rows[0]?.truncated) || Boolean(records.rows[0]?.truncated);
     const sourceHits = sources.rows.filter((row): row is SourceHit => row.id !== null);
     const recordHits = records.rows.filter((row): row is RecordHit => row.id !== null);
-    const hits: SearchResponse['hits'] = [
-      ...sourceHits.map(row => {
-        const start = Number(row.start_char);
-        const startLine = Number(row.start_line);
-        // The first query word inside the best passage, as offsets into the whole revision text.
-        const found = findFirstSpan(row.content_text, query.q);
-        const span = found
-          ? {
-            revisionId: row.revision_id, startChar: start + found.startChar, endChar: start + found.endChar,
-            startLine: lineWithin(row.content_text, found.startChar, startLine),
-          }
-          : null;
-        return {
-          type: 'source' as const,
-          id: row.id,
-          title: row.title,
-          headline: safeHeadline(row.headline),
-          rank: Number(row.rank),
-          span,
-          reviewState: null,
-          kind: null,
-          passage: { revisionId: row.revision_id, ordinal: Number(row.ordinal), startChar: start, endChar: Number(row.end_char), startLine },
-          matchingPassages: Number(row.matching),
-        };
-      }),
+    const hits: SearchResponse['hits'] = [];
+    for (const row of sourceHits) {
+      const start = Number(row.start_char);
+      const startLine = Number(row.start_line);
+      // The first query word inside the best passage, as offsets into the whole revision text.
+      const found = findFirstSpan(row.content_text, query.q);
+      const span: SearchHit['span'] = found
+        ? {
+          revisionId: row.revision_id, startChar: start + found.startChar, endChar: start + found.endChar,
+          startLine: lineWithin(row.content_text, found.startChar, startLine),
+        }
+        : null;
+      const passage: SearchPassage = { revisionId: row.revision_id, ordinal: Number(row.ordinal), startChar: start, endChar: Number(row.end_char), startLine };
+      const map = maps.get(row.revision_id);
+      if (map) {
+        // Revisions never change, so the text a sheet or a paragraph needs is read after the search's transaction.
+        const [passagePlace, spanPlace] = await placesIn(this.db.orm, row.revision_id, map, span ? [passage, span] : [passage]);
+        if (passagePlace) passage.place = passagePlace;
+        if (span && spanPlace) span.place = spanPlace;
+      }
+      hits.push({
+        type: 'source' as const,
+        id: row.id,
+        title: row.title,
+        headline: safeHeadline(row.headline),
+        rank: Number(row.rank),
+        span,
+        reviewState: null,
+        kind: null,
+        passage,
+        matchingPassages: Number(row.matching),
+      });
+    }
+    hits.push(
       ...recordHits.map(row => ({
         type: 'record' as const,
         id: row.id,
@@ -205,7 +221,7 @@ export class SearchService {
         passage: null,
         matchingPassages: null,
       })),
-    ];
+    );
     hits.sort((a, b) => b.rank - a.rank);
     return { query: query.q, hits: hits.slice(0, query.limit), truncated, rankLimit };
   }

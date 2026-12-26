@@ -31,12 +31,14 @@ import {
   type ChatTurnRow,
 } from '../db/schema/index.js';
 import type { Exec } from '../db/types.js';
+import type { MapPart } from '../domain/reading-layout.js';
 import { cutAt, oneLine, unquote } from '../modules/chats/chat-text.js';
 import {
   itemIdentity, labelWords, MATERIAL_MAX_CHARS, passageReadings, pinnedPassage, RECORD_BODY_MAX_CHARS, recordKindWords, retrieve, searchWords,
   sourceKindWords, spanReaderText, statedRoleWords, wrapItem, zeroCounts, type FoundItem, type FoundPassage, type FoundRecord, type LabelCounts,
   type RetrievalScope, type Segment,
 } from '../modules/chats/retrieval.js';
+import { revisionPartsOf } from '../modules/sources/sources.repository.js';
 import type {
   AiAskItem, AiAskItemLabel, AiAskLeftOut, AiAskSentItem, AiChatRequest, AiMessage, CandidateKind,
 } from '../ports/ai-execution.js';
@@ -134,7 +136,7 @@ export function passageRequestText(sourceKind: FoundPassage['sourceKind'], reade
 }
 
 /** What a material row names, with the sha256 of its text as sent. */
-type MaterialRef = Pick<ChatMaterialRow, 'id' | 'itemKey' | 'itemKind' | 'label' | 'recordId' | 'recordVersionNo' | 'sourceId' | 'revisionId'
+export type MaterialRef = Pick<ChatMaterialRow, 'id' | 'itemKey' | 'itemKind' | 'label' | 'recordId' | 'recordVersionNo' | 'sourceId' | 'revisionId'
   | 'startChar' | 'endChar' | 'textSha256'>;
 
 /**
@@ -164,12 +166,16 @@ export async function itemsFromStore(exec: Exec, workspaceId: string, rows: Mate
   const revisions = revisionIds.length
     ? await exec.select({
       id: sourceRevision.id, sourceId: sourceRevision.sourceId, text: sourceRevision.contentText, kind: source.kind, origin: source.origin,
+      readState: sourceRevision.readState,
     }).from(sourceRevision).innerJoin(source, eq(source.id, sourceRevision.sourceId))
       .where(and(inArray(sourceRevision.id, revisionIds), eq(source.workspaceId, workspaceId)))
     : [];
+  // ADR-0025 §4: a file's span was read as its Reader shows it, laid out from its map; it is rebuilt the same way.
+  const maps = new Map<string, MapPart[]>();
+  for (const rev of revisions) if (rev.readState !== null) maps.set(rev.id, await revisionPartsOf(exec, workspaceId, rev.id));
   for (const row of passageRows) {
     const rev = revisions.find(r => r.id === row.revisionId && r.sourceId === row.sourceId);
-    out.set(row.id, rev && rev.kind !== 'chat' ? passageFromRevision(row, rev) : null);
+    out.set(row.id, rev && rev.kind !== 'chat' ? passageFromRevision(row, { ...rev, parts: maps.get(rev.id) }) : null);
   }
   for (const row of rows) if (!out.has(row.id)) out.set(row.id, null);
   return out;
@@ -198,13 +204,13 @@ function recordFromSnapshot(row: MaterialRef, snapshot: Record<string, unknown>,
 }
 
 function passageFromRevision(
-  row: MaterialRef, rev: { text: string; kind: string; origin: Record<string, unknown> | null },
+  row: MaterialRef, rev: { text: string; kind: string; origin: Record<string, unknown> | null; parts?: readonly MapPart[] },
 ): AiAskSentItem | null {
   const start = row.startChar!;
   const end = row.endChar!;
   if (start < 0 || end > rev.text.length || end <= start) return null;
   const { plain, quoted } = passageReadings(rev.text.slice(start, end), start);
-  const readings: Array<{ text: string; segments: Segment[] }> = [plain, quoted, spanReaderText(rev.text, rev.origin ?? {}, start, end)];
+  const readings: Array<{ text: string; segments: Segment[] }> = [plain, quoted, spanReaderText(rev.text, rev.origin ?? {}, start, end, rev.parts)];
   for (const reading of readings) {
     const { text, readerStart } = passageRequestText(rev.kind as FoundPassage['sourceKind'], reading.text);
     if (sha256Hex(text) !== row.textSha256) continue;
@@ -220,7 +226,7 @@ function passageFromRevision(
 }
 
 /** The text a new item is sent with, and the material row that names it (before its key is known). */
-function newItemRef(item: FoundItem): MaterialRef {
+export function newItemRef(item: FoundItem): MaterialRef {
   const text = item.kind === 'record'
     ? recordRequestText({
       label: item.label, kind: item.recordKind, title: item.title, body: item.body, statedRole: item.statedRole, recordedAt: item.recordedAt,

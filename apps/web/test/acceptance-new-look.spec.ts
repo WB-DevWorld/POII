@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { changeKindTerms, labelKindTerms, linkKindTerms, recordKindTerms, shareKindTerms, sourceKindTerms, suggestionKindTerms } from '../src/lib/labels';
 import { expect, test } from './security-guard';
-import { pathOf, SCREEN_PAGES, screenSeed } from './screens';
+import { pathOf, SCREEN_PAGES_AI_OFF, screenSeed } from './screens';
 import { makeZip } from './zip-writer';
 
 // Release-one acceptance on the New look (ADR-0023 §10 step 8, §11), against the real built API and web app, AI and
@@ -477,7 +477,7 @@ test('no list row leads with a code, an id or a kind, on every page', async ({ p
   const seed = await screenSeed();
   const found: string[] = [];
   // The glossary is the list of the words themselves (ADR-0014 §1): each of its rows is a label and its code by design.
-  for (const screen of SCREEN_PAGES.filter(listed => listed.path !== '/glossary')) {
+  for (const screen of SCREEN_PAGES_AI_OFF.filter(listed => listed.path !== '/glossary')) {
     const response = await page.goto(pathOf(screen, seed));
     expect(response?.status() ?? 0, `${screen.name}: answered without a server error`).toBeLessThan(500);
     for (const fault of await rowFaults(page)) found.push(`${screen.name}: "${fault.lead}" ${fault.why} (row: ${fault.row})`);

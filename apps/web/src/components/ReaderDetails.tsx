@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react';
-import type { ActorView, LinkView, ReadingView, RecognitionView, RecordSummary, SourceDetail } from '@poii/contracts';
+import type { ActorView, LinkView, ReadingPageView, RecognitionView, RecordSummary, SourceDetail } from '@poii/contracts';
 import { addRevisionAction, deleteSourceAction, updateSourceAction } from '@/app/actions';
 import { DraftForm } from '@/app/offline/DraftForm';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { AiBadge, Attribution, CodeTag, KindBadge, ReviewBadge, StatusBadge } from '@/components/Badges';
+import { FileSendField } from '@/components/FileSendField';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { Recognition } from '@/components/Recognition';
 import { SourceLabels, type SourceLabelsLoaded } from '@/components/SourceLabels';
 import { SourceLinks } from '@/components/SourceLinks';
 import type { Problem, Result } from '@/lib/api';
 import { detailsFoldParam } from '@/lib/folds';
+import { FILE_ONLY_ACCEPT } from '@/lib/file-parts';
 import { whereFrom } from '@/lib/files';
 import type { linkingOf } from '@/lib/links';
 import { formatTime } from '@/lib/format';
@@ -34,9 +36,9 @@ import d from './ReaderDetails.module.css';
 // The labels on the controls are the details page's own, unchanged (choice 22).
 
 export function ReaderDetails({
-  view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft, citing, addPassageHref, loaded,
+  view, versions, versionsProblem, versionHref, aiHref, shareHref, detail, actors, searchParams, writeRecord, revisionDraft, citing, addPassageHref, loaded, facts, technical,
 }: {
-  view: Pick<ReadingView, 'source' | 'revision'>;
+  view: Pick<ReadingPageView, 'source' | 'revision'>;
   /** The source's versions, newest first; null when the list could not be loaded. */
   versions: VersionRow[] | null;
   versionsProblem?: Problem;
@@ -46,7 +48,7 @@ export function ReaderDetails({
   aiHref: string | null;
   /** "Share by link", when this person may share; null when not. */
   shareHref: string | null;
-  /** The source with its versions and its newest text, for the labels; null when it could not be loaded. */
+  /** The source with its versions, for the labels; null when it could not be loaded. */
   detail: SourceDetail | null;
   actors?: ActorView[];
   /** The Reader's query: the links fold reads `linkq`, `linkTo` and `linked` from it. */
@@ -60,6 +62,10 @@ export function ReaderDetails({
   addPassageHref: (recordId: string) => string;
   /** What the Reader's context already holds for the labels, links and "already in POII" folds; each is read there otherwise. */
   loaded?: { labels?: SourceLabelsLoaded; links?: LinkView[]; linking?: ReturnType<typeof linkingOf>; recognition?: Result<RecognitionView> };
+  /** More of what POII holds, after where it came from: for a file that is not text, its original (ADR-0025 §4). */
+  facts?: ReactNode;
+  /** More rows of "Technical details" (`<div><dt/><dd/></div>`): for a file, its original's SHA-256 and what read it. */
+  technical?: ReactNode;
 }) {
   const { source, revision } = view;
   const origin = originEntries(source.origin);
@@ -114,6 +120,7 @@ export function ReaderDetails({
             </div>
           ) : null}
         </dl>
+        {facts}
       </details>
 
       <details className={d.fold} open data-testid="details-ai-fold">
@@ -237,23 +244,41 @@ export function ReaderDetails({
         )}
         <details className={d.fold} data-testid="details-add-version">
           <summary>Add a version</summary>
-          <DraftForm action={addRevisionAction} aria-label="Add revision" draft={revisionDraft}>
-            <input type="hidden" name="sourceId" value={source.id} />
-            {/* Back to the Reader at the new version, this part open. */}
-            <input type="hidden" name="readSource" value={source.id} />
-            <input type="hidden" name="readPanel" value="details" />
-            <label htmlFor="rev-content">New content</label>
-            <textarea id="rev-content" name="content" className="short raw" spellCheck={false} />
-            <label htmlFor="rev-file">…or upload a file</label>
-            <input id="rev-file" name="file" type="file" accept=".md,.markdown,.txt,.json,text/plain,text/markdown" />
-            <label htmlFor="rev-note">Note</label>
-            <input id="rev-note" name="note" maxLength={2000} />
-            <p className="hint">
-              Identical content changes nothing. POII looks for every quoted passage in the new version and marks each one
-              unchanged, moved or not found.
-            </p>
-            <SubmitButton className="secondary">Add revision</SubmitButton>
-          </DraftForm>
+          {revision.reading ? (
+            // ADR-0025 §5: a source that is a file takes a new version of the file (other bytes), read as the first was.
+            // The form goes to the reading job's page, as on the source's details page.
+            <DraftForm action={addRevisionAction} aria-label="Add revision" draft={revisionDraft}>
+              <input type="hidden" name="sourceId" value={source.id} />
+              <input type="hidden" name="fileSource" value="1" />
+              <label htmlFor="rev-file">New version of the file</label>
+              <FileSendField id="rev-file" name="file" accept={FILE_ONLY_ACCEPT} sourceId={source.id} describedBy="rev-file-hint" />
+              <label htmlFor="rev-note">Note</label>
+              <input id="rev-note" name="note" maxLength={2000} />
+              <p className="hint" id="rev-file-hint">
+                The same file again changes nothing. POII keeps the new file unchanged, reads it, and looks for every quoted
+                passage in its text, marking each one unchanged, moved or not found.
+              </p>
+              <SubmitButton className="secondary">Add revision</SubmitButton>
+            </DraftForm>
+          ) : (
+            <DraftForm action={addRevisionAction} aria-label="Add revision" draft={revisionDraft}>
+              <input type="hidden" name="sourceId" value={source.id} />
+              {/* Back to the Reader at the new version, this part open. */}
+              <input type="hidden" name="readSource" value={source.id} />
+              <input type="hidden" name="readPanel" value="details" />
+              <label htmlFor="rev-content">New content</label>
+              <textarea id="rev-content" name="content" className="short raw" spellCheck={false} />
+              <label htmlFor="rev-file">…or upload a file</label>
+              <input id="rev-file" name="file" type="file" accept=".md,.markdown,.txt,.json,text/plain,text/markdown" />
+              <label htmlFor="rev-note">Note</label>
+              <input id="rev-note" name="note" maxLength={2000} />
+              <p className="hint">
+                Identical content changes nothing. POII looks for every quoted passage in the new version and marks each one
+                unchanged, moved or not found.
+              </p>
+              <SubmitButton className="secondary">Add revision</SubmitButton>
+            </DraftForm>
+          )}
         </details>
       </details>
 
@@ -331,6 +356,7 @@ export function ReaderDetails({
             <dt>SHA-256 of version {revision.revisionNo}</dt>
             <dd className={d.code} data-testid="details-sha">{revision.contentSha256}</dd>
           </div>
+          {technical}
           <div>
             <dt>Media type</dt>
             <dd className={d.code} data-testid="details-media-type">{source.mediaType}</dd>

@@ -12,7 +12,7 @@ import {
 import { DraftForm } from '@/app/offline/DraftForm';
 import { OfflineMark } from '@/app/offline/OfflineMark';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
-import { AiBadge, AnchorBadge, CodeTag, KindBadge, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
+import { AiBadge, AnchorBadge, CodeTag, KindBadge, RetoldTag, ReviewBadge, StatusBadge, TimeValue } from '@/components/Badges';
 import { PageNotice } from '@/components/PageNotice';
 import { PlainConfirmLead, ReplaceChoice, ReplaceEarlier } from '@/components/ReplaceChoice';
 import { RecordStory } from '@/components/RecordStory';
@@ -21,7 +21,8 @@ import { RecordFields, TimeInputs } from '@/components/RecordFields';
 import { meTry } from '@/lib/me';
 import { apiTry, query, type Result } from '@/lib/api';
 import { sharingHref } from '@/lib/share-links';
-import { actorName, conflictSourceList, conflictsFor, formatDay, formatTime, inputFromIso, lineRange } from '@/lib/format';
+import { actorName, conflictSourceList, conflictsFor, formatDay, formatTime, inputFromIso } from '@/lib/format';
+import { citationWhere, placeWords } from '@/lib/file-parts';
 import {
   authorityTerms,
   changeKindTerms,
@@ -97,8 +98,6 @@ export default async function RecordPage({ params, searchParams }: { params: Par
   }
 
   const record = result.data;
-  // The story's "said around it": the other records quoting the same source as this one's first passage.
-  const storySource = record.evidence.find(e => e.available && e.sourceId)?.sourceId;
   // "Does it replace an earlier decision?" (components/ReplaceChoice.tsx): asked of a decision that names none while
   // others count as decided, before the plain Confirm; after a plain Confirm, `?replace=` (the notice's "Choose which").
   const namesNone = record.kind === 'decision' && !record.supersedesRecordId && record.reviewState !== 'rejected';
@@ -387,16 +386,21 @@ export default async function RecordPage({ params, searchParams }: { params: Par
             {e.available && e.sourceId ? (
               <p className={s.evidenceFrom}>
                 In{' '}
+                {/* A passage opens in the Reader, under its page, sheet or slide for a file (ADR-0025 §4); its words name the place. */}
                 <a href={readerPassageHref(e.sourceId, e.revisionId ?? e.locator.revisionId, e.locator.startChar, e.locator.endChar)} data-testid="evidence-link">
-                  {e.sourceTitle ?? 'Source'}, {lineRange(e.locator.startLine, e.locator.endLine)}
+                  {e.sourceTitle ?? 'Source'}, {citationWhere(e.locator)}
                 </a>
               </p>
             ) : (
-              <p className={s.evidenceFrom}>{e.sourceTitle ?? 'The source'} was deleted, so this passage can no longer be shown.</p>
+              <p className={s.evidenceFrom}>
+                {e.sourceTitle ?? 'The source'} was deleted, so this passage can no longer be shown
+                {e.locator.place ? ` (it was on ${placeWords(e.locator.place)})` : ''}.
+              </p>
             )}
             <div className="row tags">
               <CodeTag terms={evidenceRoleTerms} code={e.role} testId="evidence-role" />
               <AnchorBadge result={e.anchorResult} />
+              {e.retold ? <RetoldTag /> : null}
               {e.available ? null : <span className="tag" data-code="unavailable">source deleted</span>}
               {e.sourceAiAllowed === false ? <AiBadge allowed={false} /> : null}
             </div>

@@ -1,4 +1,7 @@
 // Storage port for original bytes and generated artifacts (BUILD-BASELINE.md §6).
+/** Bytes `start` to `end` of an object, `end` exclusive and past `start`. */
+export type ByteRange = { start: number; end: number };
+
 export interface StoragePort {
   readonly name: string;
   put(key: string, bytes: Uint8Array): Promise<void>;
@@ -11,8 +14,11 @@ export interface StoragePort {
    * only once every byte is written (a failed write leaves nothing behind).
    */
   putStream(key: string, source: AsyncIterable<Uint8Array>): Promise<{ byteLength: number }>;
-  /** ADR-0017: reads an object as a stream. Null when the key does not exist. */
-  openRead(key: string): Promise<AsyncIterable<Uint8Array> | null>;
+  /**
+   * ADR-0017: reads an object as a stream; with `range`, only those bytes (`end` exclusive), and nothing else of the
+   * object is read. Null when the key does not exist.
+   */
+  openRead(key: string, range?: ByteRange): Promise<AsyncIterable<Uint8Array> | null>;
   exists(key: string): Promise<boolean>;
 }
 

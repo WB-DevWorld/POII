@@ -16,7 +16,7 @@
 // reply as its own (the model said nothing covers it, or the check removed every statement) and when the turn failed
 // after the call (truncated, malformed, refused, interrupted).
 import type { ReactNode } from 'react';
-import type { ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
+import type { ChatCitationLabel, ChatLeftOut, ChatScopeKind, ChatStatementView, ChatTurnView, ReadingMark } from '@poii/contracts';
 import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { KindBadge } from '@/components/Badges';
 import { BrandMark, Icon } from '@/components/Icon';
@@ -30,7 +30,7 @@ import { waitingNav } from '@/lib/navigation';
 import { replyCostLines } from '@/lib/ai-spending';
 import { formatTime } from '@/lib/format';
 import {
-  chatCoverageTerms, chatItemLabelTerms, chatLeftOutTerms, chatTurnStateTerms, codeTitle, labelOf,
+  chatCitationLabelTerms, chatCoverageTerms, chatLeftOutTerms, chatStatementBasisTerms, chatTurnStateTerms, codeTitle, labelOf,
 } from '@/lib/labels';
 import { readerPassageHref } from '@/lib/offsets';
 import type { MarkState } from '@/lib/reading';
@@ -39,6 +39,7 @@ import s from '../ask.module.css';
 import e from './chat.module.css';
 import { CopyAnswer } from './CopyAnswer';
 import { MarkRow } from './MarkRow';
+import type { WorkParts } from './WorkTurn';
 
 type Props = {
   chatId: string;
@@ -69,20 +70,38 @@ type Props = {
   citeHref: (cite: number) => string;
   /** The evidence panel shows this answer now. */
   evidenceShown: boolean;
+  /** ADR-0024: what a question of "Work with a model" adds (WorkTurn.tsx); null in a chat "From my records". */
+  work?: WorkParts | null;
 };
 
 /** What a statement or a place rests on, as a state tag (ADR-0023 §3): the word on its state's colour pair. */
-export const LabelTag = ({ code }: { code: ChatStatementView['label'] }) => (
-  <span className="tag" data-code={code} title={codeTitle(chatItemLabelTerms, code)} data-testid="ask-label">
-    {labelOf(chatItemLabelTerms, code)}
+export const LabelTag = ({ code }: { code: ChatCitationLabel }) => (
+  <span className="tag" data-code={code} title={codeTitle(chatCitationLabelTerms, code)} data-testid="ask-label">
+    {labelOf(chatCitationLabelTerms, code)}
+  </span>
+);
+
+/** ADR-0024 §9: a statement of the model's own, labelled as such where a cited one shows its strongest label. */
+const ModelTag = () => (
+  <span className="tag" data-code="model" title={codeTitle(chatStatementBasisTerms, 'model')} data-testid="ask-label">
+    {labelOf(chatStatementBasisTerms, 'model')}
   </span>
 );
 
 /** "a confirmed record and 2 passages of sources": what the citations of an answer rest on, by label. */
 function citedWords(statements: readonly ChatStatementView[]): string {
   const counts = { confirmed: 0, replaced: 0, candidate: 0, source: 0 };
-  for (const st of statements) for (const c of st.citations) counts[c.label] += 1;
-  return labelCountWords(counts);
+  let earlier = 0;
+  for (const st of statements) {
+    for (const c of st.citations) {
+      if (c.label === 'earlier_answer' || c.label === 'earlier_message') earlier += 1;
+      else counts[c.label] += 1;
+    }
+  }
+  const words = labelCountWords(counts);
+  if (!earlier) return words;
+  const fromChats = earlier === 1 ? 'a passage of an earlier chat' : `${earlier} passages of earlier chats`;
+  return words === 'nothing' ? fromChats : `${words}, and ${fromChats}`;
 }
 
 function leftOutWords(left: ChatLeftOut): string {
@@ -96,7 +115,7 @@ function leftOutWords(left: ChatLeftOut): string {
 
 export function ChatTurn({
   chatId, scope, turn, question, answerMarks, stateOf, leftOut, mine, canPropose, offerTop, chatProvider, topTierMissing, before, sendForm,
-  evidenceHref, citeHref, evidenceShown,
+  evidenceHref, citeHref, evidenceShown, work = null,
 }: Props) {
   const n = turn.turnNo;
   const answer = turn.answer;
@@ -165,8 +184,9 @@ export function ChatTurn({
             {chatLeftOutTerms.left_out.label}: {leftOutWords(leftOut)}. {chatLeftOutTerms.left_out.meaning}
           </p>
         ) : null}
+        {work?.notes}
 
-      {turn.state === 'waiting' ? (
+      {turn.state === 'waiting' && work ? work.waiting : turn.state === 'waiting' ? (
         turn.jobId ? (
           <JobWatcher jobId={turn.jobId} label="Waiting for the answer" checkHref={chatHref(chatId, {}, turnAnchor(n))} />
         ) : (
@@ -197,6 +217,7 @@ export function ChatTurn({
               {labelOf(chatCoverageTerms, answer.coverage)}
             </p>
           ) : null}
+          {work?.answer}
           {!turn.answerAiAllowed ? (
             <p className="notice warn" data-testid="ask-withheld">
               <strong>Withheld from AI.</strong> {turn.withheldNote ?? 'Something this answer drew on is marked never send to AI now.'} People can still read it.
@@ -205,10 +226,12 @@ export function ChatTurn({
 
           {notCovered ? (
             <div data-testid="ask-not-covered">
-              <p>Nothing POII found covers this.</p>
+              <p>{work ? 'Nothing the model read covers this.' : 'Nothing POII found covers this.'}</p>
+              {work ? work.looked : (
               <ul className={s.lines}>
                 {looked.map(line => <li key={line}>{line}</li>)}
               </ul>
+              )}
             </div>
           ) : null}
 
@@ -261,8 +284,8 @@ export function ChatTurn({
                   const quoted = cited.filter(c => c.quote);
                   const plain = cited.filter(c => !c.quote);
                   return (
-                    <li key={st.statementNo} className={s.statement} data-testid="ask-statement" data-code={st.label}>
-                      <LabelTag code={st.label} />
+                    <li key={st.statementNo} className={s.statement} data-testid="ask-statement" data-code={st.label ?? st.basis}>
+                      {st.label ? <LabelTag code={st.label} /> : <ModelTag />}
                       <p className={s.prose}>
                         <span className={s.statementText} data-copy="text">{withoutItemCodes(st.text, codes)}</span>
                         {plain.length ? <span className={s.cites}> {plain.map(chip)}</span> : null}
@@ -307,7 +330,12 @@ export function ChatTurn({
             </div>
           ) : null}
 
-          {!notCovered ? (
+          {!notCovered && work ? (
+            <details className={s.more} data-testid="ask-work-looked">
+              <summary className="fold">What the model read</summary>
+              {work.looked}
+            </details>
+          ) : !notCovered ? (
             <details className={s.more} data-testid="ask-looked">
               <summary className="fold">Where POII looked</summary>
               <ul className={s.lines}>

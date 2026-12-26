@@ -305,6 +305,20 @@ test('a heading reads in the outline without its Markdown markers', () => {
   assert.equal(headingTitle('### snake_case stays'), 'snake_case stays');
   assert.equal(headingTitle('##   '), 'Untitled part');
   assert.equal(headingTitle(`# ${'word '.repeat(30)}`).length, 80);
+  for (const [raw, title] of [['## Closed ##', 'Closed'], ['# Closed #  ', 'Closed'], ['# C#', 'C#'], ['# a # b', 'a # b'], ['# #', '#'], ['#', 'Untitled part'], [' ##', 'Untitled part']] as const) {
+    assert.equal(headingTitle(raw), title, raw);
+  }
+});
+
+test('a heading made to be slow to read is read at once: the text comes from imported files', () => {
+  const n = 1_000_000;
+  const hostile = [`# a${' '.repeat(n)}x`, `# a${' #'.repeat(n)}x`, `# a ${'#'.repeat(n)}x`, `# a${' '.repeat(n)}${'#'.repeat(n)}`, `# a${'\t \n'.repeat(n / 2)}#x`, `# a${'* `'.repeat(n)}`];
+  const start = performance.now();
+  const titles = hostile.map(headingTitle);
+  // A time that grew with the square of the length would be minutes; a slow machine needs well under a second for each.
+  assert.ok(performance.now() - start < 5_000, `${Math.round(performance.now() - start)} ms`);
+  assert.deepEqual([titles[0], titles[3]], ['a x', 'a']);
+  assert.ok(titles.every(title => title.length <= 80));
 });
 
 test('a document outline lists its headings, the marks in each part, and the page each is on', () => {

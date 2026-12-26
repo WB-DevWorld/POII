@@ -4,7 +4,7 @@
 // like jobs and uploads (work.ts): workspace and actor ids without foreign keys to workspace data, never part of a
 // backup. What it imports becomes ordinary sources, which are.
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, check, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 export const importBatchStatus = pgEnum('import_batch_status', ['reading', 'ready', 'failed']);
 export const importItemKind = pgEnum('import_item_kind', ['conversation', 'document']);
@@ -52,8 +52,34 @@ export const importItem = pgTable('import_item', {
   messageCount: integer('message_count'),
   charLength: integer('char_length').notNull(),
   preview: text('preview').notNull(),
-  /** The raw conversation (JSON) or the document text, kept unchanged in storage until the batch is removed. */
+  /**
+   * The raw conversation (JSON), the document text, or a file's own bytes (ADR-0025 §9), kept unchanged in storage until
+   * the batch is removed.
+   */
   storageKey: text('storage_key').notNull(),
+  /**
+   * ADR-0023 §8, a conversation, and ADR-0025 §9, a file that is not text: where its bytes sat in the upload it was read
+   * from, so the import can say so on the original it keeps. The upload's SHA-256, the archive member (null when the
+   * upload is the file itself) and, for a conversation, the byte range inside that member or file, uncompressed. Null
+   * for items read before this was recorded.
+   */
+  uploadSha256: text('upload_sha256'),
+  uploadMember: text('upload_member'),
+  rawByteStart: bigint('raw_byte_start', { mode: 'number' }),
+  rawByteEnd: bigint('raw_byte_end', { mode: 'number' }),
+  /**
+   * ADR-0025 §9, a document item that is a file that is not text (a PDF; Word, PowerPoint and Excel once their
+   * extractors are registered), read for the library by the same extractor, in the reading child, as a file brought in
+   * is. Its own bytes are under `storage_key`; their SHA-256 and size, and the type recognised from them, are here.
+   * What reading gave (the text layer and its map) is kept beside them in storage, `imports/<batch>/<item>.reading.json`.
+   * `read_state` and `read_reason` are the file's codes (`read`, `read_in_part`, `not_read`; `no_text`, `locked`, ...).
+   * Null on every other item. Importing it brings the file in as `POST /v1/sources/files` does: identified by its bytes.
+   */
+  mediaType: text('media_type'),
+  originalSha256: text('original_sha256'),
+  originalByteLength: bigint('original_byte_length', { mode: 'number' }),
+  readState: text('read_state'),
+  readReason: text('read_reason'),
   /** How it relates to what the workspace held when the batch was read: new, unchanged, changed, older, deleted. */
   existingState: text('existing_state').notNull(),
   existingSourceId: uuid('existing_source_id'),
@@ -73,4 +99,12 @@ export const importItem = pgTable('import_item', {
   index('import_item_decision_idx').on(table.batchId, table.decision),
   index('import_item_origin_idx').on(table.workspaceId, table.originKey),
   check('import_item_position', sql`${table.position} >= 0`),
+  // ADR-0025 §9: a file item has all of its file columns or none, is a document, and has a reason exactly when not read.
+  check('import_item_file', sql`(${table.originalSha256} IS NULL) = (${table.mediaType} IS NULL)
+    AND (${table.originalSha256} IS NULL) = (${table.originalByteLength} IS NULL)
+    AND (${table.originalSha256} IS NULL) = (${table.readState} IS NULL)
+    AND (${table.originalSha256} IS NULL OR (${table.kind} = 'document' AND ${table.originalByteLength} > 0))`),
+  check('import_item_read_state', sql`${table.readState} IS NULL OR ${table.readState} IN ('read', 'read_in_part', 'not_read')`),
+  check('import_item_read_reason', sql`(${table.readState} IS NOT DISTINCT FROM 'not_read') = (${table.readReason} IS NOT NULL)
+    AND (${table.readReason} IS NULL OR ${table.readReason} IN ('no_text', 'locked', 'damaged', 'too_large', 'type_not_read', 'stopped'))`),
 ]);

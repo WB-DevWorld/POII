@@ -22,7 +22,7 @@ if (process.env.POII_E2E_IDENTITY && !signin) throw new Error(`Unsupported POII_
 if (signin && !(process.env.POII_OWNER_BOOTSTRAP_PASSWORD && process.env.POII_SESSION_SECRET)) {
   throw new Error('POII_E2E_IDENTITY=local-signin needs POII_OWNER_BOOTSTRAP_PASSWORD and POII_SESSION_SECRET (generate both per run)');
 }
-// POII_E2E_BUDGET=1 runs only the page budget check (test/page-budgets.budget.ts): the web server reaches the API
+// POII_E2E_BUDGET=1 runs only the page budget check (test/page-budgets.budget.ts, test/work-pages.budget.ts): the web server reaches the API
 // through test/budget-proxy.mjs, which counts every call a page's server render makes.
 const budget = process.env.POII_E2E_BUDGET === '1';
 if (budget && signin) throw new Error('POII_E2E_BUDGET and POII_E2E_IDENTITY=local-signin are separate runs');
@@ -35,7 +35,7 @@ const reuseExistingServer = !process.env.CI && !signin && !budget;
 
 export default defineConfig({
   testDir: './test',
-  testMatch: signin ? SIGNIN_SPEC : budget ? /page-budgets\.budget\.ts$/ : /.*\.spec\.ts/,
+  testMatch: signin ? SIGNIN_SPEC : budget ? /\.budget\.ts$/ : /.*\.spec\.ts/,
   testIgnore: signin ? [] : SIGNIN_SPEC,
   timeout: 60_000,
   retries: 0,

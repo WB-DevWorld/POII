@@ -36,10 +36,20 @@ import type {
   CaptureSaves,
   CaptureTool,
   CaptureWay,
+  ChatChatsScopeKind,
+  ChatCitationLabel,
   ChatCoverage,
+  ChatFilesScopeKind,
   ChatItemLabel,
+  ChatMode,
+  ChatReadKind,
+  ChatReadOutcome,
+  ChatReadRefusal,
+  ChatRoundEnd,
   ChatScopeKind,
+  ChatStatementBasis,
   ChatTurnState,
+  ChatTurnStopCode,
   ConnectorClientView,
   ConnectorGrantState,
   ConnectorScope,
@@ -52,6 +62,11 @@ import type {
   AnchorResult,
   BrowseView,
   EvidenceRole,
+  FileLeftOutKind,
+  FilePartKind,
+  FilePartState,
+  FileReadReason,
+  FileReadState,
   IdentifierKind,
   KnownByState,
   LabelKind,
@@ -63,11 +78,15 @@ import type {
   OpeningScreen,
   OrganiseRunSourceOutcome,
   OrganiseRunStop,
+  PlaceKind,
+  RawJsonKind,
+  RevisionFromOriginalResult,
   RuleAction,
   RuleCondition,
   ShareLinkKind,
   ShareLinkState,
   ShareViewerClient,
+  SourceRawExport,
   SourceView,
   SuggestionKind,
 } from '@poii/contracts';
@@ -75,6 +94,7 @@ import {
   actorKindTerms, authorityTerms, lifecycleStatusTerms, recordKindTerms, reviewStateTerms, statedRoleTerms, statementModeTerms, timeStatusTerms,
   type Term, type Vocabulary,
 } from './record-labels';
+import type { ReaderView } from './raw-views';
 import type { ThemeChoice } from './theme';
 
 export * from './record-labels';
@@ -181,6 +201,52 @@ export const markStateTerms: Record<'candidate' | 'confirmed' | 'replaced' | 're
   confirmed: reviewStateTerms.confirmed,
   replaced: { label: 'Replaced', meaning: 'Confirmed once, then replaced by a confirmed record. Kept for history; no longer current.' },
   rejected: reviewStateTerms.rejected,
+};
+
+/**
+ * ADR-0023 §8: the ways the Reader shows an imported conversation whose raw export POII holds (`?view=`, lib/raw-views.ts).
+ * Not an API field: the address of the Reader.
+ */
+export const readerViewTerms: Vocabulary<ReaderView> = {
+  read: { label: 'Read', meaning: 'The readable copy POII made from the conversation: its messages in order, with the marks on it.' },
+  structure: { label: 'Structure', meaning: 'The raw export read as JSON and shown as a tree of its fields and lists, one part at a time.' },
+  raw: { label: 'Raw', meaning: 'The raw export exactly as POII holds it, byte for byte as it sat in the export, shown as text.' },
+  side_by_side: { label: 'Side by side', meaning: 'Read and Raw next to each other.' },
+};
+
+/** ADR-0023 §8: what POII holds of an imported conversation's raw export (`rawExport.state` on a source). */
+export const rawExportStateTerms: Vocabulary<SourceRawExport['state']> = {
+  held: { label: 'Raw export held', meaning: 'POII holds the exact bytes of this conversation as they sat in the export, every branch included. The readable copy was made from them.' },
+  not_held: {
+    label: 'Raw export not held',
+    meaning: 'POII holds the readable copy only: the conversation was brought in before raw exports were kept and its upload is gone, or it was sent to POII already read, without its file.',
+  },
+  not_applicable: { label: 'No raw export', meaning: 'Not a conversation brought in from a ChatGPT or Claude export, so there is no raw export.' },
+};
+
+/**
+ * ADR-0023 §8: what came of asking for a new readable copy of a conversation from its raw export
+ * (`POST /v1/sources/:id/revisions/from-original`, the job's `result.outcome`).
+ */
+export const readableCopyOutcomeTerms: Vocabulary<RevisionFromOriginalResult['outcome']> = {
+  revision_added: {
+    label: 'New version made',
+    meaning: 'The current importer made other text from the raw export, so the new readable copy is a new version of the source. Marks moved with it where the words are the same.',
+  },
+  same_text: {
+    label: 'Same text, no new version',
+    meaning: 'The current importer makes exactly the text this version already holds, so no new version was made. POII notes that the current importer made it.',
+  },
+};
+
+/** The kinds of value the Structure view names (JSON's own six, RawJsonKind). */
+export const jsonKindTerms: Vocabulary<RawJsonKind> = {
+  object: { label: 'Fields', meaning: 'A group of named values (a JSON object).' },
+  array: { label: 'List', meaning: 'Values in order (a JSON array).' },
+  string: { label: 'Text', meaning: 'A piece of text (a JSON string).' },
+  number: { label: 'Number', meaning: 'A number, as the export writes it.' },
+  boolean: { label: 'True or false', meaning: 'A yes-or-no value (JSON true or false).' },
+  null: { label: 'Empty', meaning: 'No value (JSON null).' },
 };
 
 /** Import library (ADR-0015 §4): how an item relates to what POII already holds. */
@@ -450,6 +516,10 @@ export const aiTaskTerms: Vocabulary<AiTask> = {
   find_decisions: { label: 'Finding decisions', meaning: 'Drafts candidate facts, requirements, decisions and questions from a part of one source.' },
   ask: { label: 'Ask POII', meaning: 'Answers a question from confirmed records first, citing each statement. It never confirms anything.' },
   organise: { label: 'Organising', meaning: 'Suggests projects, folders, topics, tags and mentions for the new passages of one source. It only suggests; a person confirms or rejects each one.' },
+  work: {
+    label: 'Work with a model',
+    meaning: 'Answers in an Ask POII chat while the model asks POII to read files and earlier chats inside what you allowed. Every read is listed. It never confirms anything.',
+  },
 };
 
 /** ADR-0021 §3: which passages of a source an organising request sends (`scope`). */
@@ -527,6 +597,10 @@ export const aiConsentScopeTerms: Vocabulary<AiConsentScopeReason> = {
     label: 'Over the approval’s limit',
     meaning: 'What the approval has spent, plus the most this request could cost, would pass the approval’s own spending limit.',
   },
+  scope: {
+    label: 'More to read than approved',
+    meaning: 'The chat may now read more than when you approved: a file, folder or chat was added to what it may read, or its limit per question was raised. Narrowing it never asks again.',
+  },
 };
 
 /** ADR-0019 §9: why an approval still in force would make POII ask again (`needsRenewal`). */
@@ -586,6 +660,14 @@ export const chatTurnStateTerms: Vocabulary<ChatTurnState> = {
   answered: { label: 'Answered', meaning: 'The AI answered. Every statement kept points to a checked source; nothing was confirmed.' },
   answered_without_ai: { label: 'Answered without AI', meaning: 'POII answered by itself with what it found, labelled, at no cost. Nothing was sent to AI.' },
   failed: { label: 'No answer', meaning: 'There is no answer, for the reason shown. Send again to try once more.' },
+  to_check: {
+    label: 'Waiting for you to check',
+    meaning: 'The model asked to read more. Under Ask every time POII shows what it asked for and sends nothing until you choose.',
+  },
+  stopped: {
+    label: 'Stopped at a limit',
+    meaning: 'The question reached a limit before the model answered, for the reason shown. Nothing more was sent; what it read stays in the chat.',
+  },
 };
 
 /** ADR-0020 §4: how far an answer covers the question (`coverage`). */
@@ -608,6 +690,96 @@ export const chatLeftOutTerms: Record<'left_out', Term> = {
   left_out: {
     label: 'No longer available to this chat',
     meaning: 'It is marked never send to AI now, so POII no longer sends it, or the answers that used it, in this chat.',
+  },
+};
+
+/** ADR-0024 §1: how a chat works (`mode`), chosen when it starts and never changed. */
+export const chatModeTerms: Vocabulary<ChatMode> = {
+  records: { label: 'From my records', meaning: 'Answers come from your confirmed records first, each statement citing a checked source.' },
+  model: {
+    label: 'Work with a model',
+    meaning: 'The model asks POII to read files and earlier chats inside what you allowed, and may answer in its own words, labelled. Every read is listed.',
+  },
+};
+
+/** ADR-0024 §3: which files the model may ask to read in a chat (`scope.files.kind`). Never-send is never read. */
+export const chatFilesScopeTerms: Vocabulary<ChatFilesScopeKind> = {
+  named: { label: 'Only what I attach or name', meaning: 'The model may read only the files you attach to a message or name, up to 20.' },
+  folder: { label: 'This folder', meaning: 'The model may read every file in one folder, as it is at each read: files added later are included.' },
+  project: { label: 'This project', meaning: 'The model may read every file in one project, as it is at each read: files added later are included.' },
+  workspace: { label: 'Everything except never-send', meaning: 'The model may list and read every file in the workspace, except what is marked never send to AI.' },
+};
+
+/** ADR-0024 §7: which earlier chats the model may ask to read (`scope.chats.kind`). Only your own, never by search. */
+export const chatChatsScopeTerms: Vocabulary<ChatChatsScopeKind> = {
+  none: { label: 'No earlier chats', meaning: 'The model cannot read any earlier chat.' },
+  named: { label: 'The chats I name', meaning: 'The model may read the earlier chats of yours that you name, up to 10.' },
+  mine: { label: 'All my chats', meaning: 'The model may read any chat you started, except one that holds material marked never send to AI.' },
+};
+
+/** ADR-0024 §9: what a statement of an answer rests on (`basis`), shown on the statement itself. */
+export const chatStatementBasisTerms: Vocabulary<ChatStatementBasis> = {
+  records: { label: 'From your records', meaning: 'The statement cites what the model read, and POII checked each quote against the text.' },
+  model: { label: 'From the model, not from your records', meaning: 'The model’s own reasoning or knowledge. No source backs it; read it as a suggestion.' },
+};
+
+/** ADR-0024 §7: what a citation points to (`label` of a citation), strongest first. An earlier chat is never a record. */
+export const chatCitationLabelTerms: Vocabulary<ChatCitationLabel> = {
+  ...chatItemLabelTerms,
+  earlier_answer: {
+    label: 'From an earlier answer, not a record',
+    meaning: 'Something a model said in an earlier chat. It is an answer, not a record; cite a record or a source for anything that matters.',
+  },
+  earlier_message: { label: 'You wrote this in an earlier chat', meaning: 'Your own words in an earlier chat. Nobody has confirmed them.' },
+};
+
+/** ADR-0024 §2 and §6: what one read of a question was (`kind` of a read), each listed under What was sent. */
+export const chatReadKindTerms: Vocabulary<ChatReadKind> = {
+  attachment: { label: 'Attached by you', meaning: 'A file you attached to your message, sent with it from its beginning.' },
+  list: { label: 'Listed files', meaning: 'The model asked what it may read here: titles, lengths and dates of files in scope, never their text.' },
+  read_file: { label: 'Read a file', meaning: 'The model asked to read a file in scope, from a place it named.' },
+  search: { label: 'Searched', meaning: 'The model searched inside what you allowed, with POII’s own search. Never-send material is left out.' },
+  read_chat: { label: 'Read an earlier chat', meaning: 'The model asked to read an earlier chat of yours that you allowed, each part labelled by who said it.' },
+};
+
+/** ADR-0024 §2: how much of a read was sent (`outcome` of a read). */
+export const chatReadOutcomeTerms: Vocabulary<ChatReadOutcome> = {
+  whole: { label: 'Sent whole', meaning: 'All of it was sent.' },
+  part: { label: 'Sent in part', meaning: 'Part of it was sent; POII says which characters. The model can ask for the rest.' },
+  refused: { label: 'Not sent', meaning: 'Nothing of it was sent, for the reason shown.' },
+};
+
+/**
+ * ADR-0024 §2: why a read was not sent (`reason` of a read). The model gets one line for the first three alike, so it
+ * cannot learn that a never-send file exists; you see which it was.
+ */
+export const chatReadRefusalTerms: Vocabulary<ChatReadRefusal> = {
+  out_of_scope: { label: 'Not sent: outside what you allowed', meaning: 'The model asked for something outside this chat’s scope, or by a key POII never gave it.' },
+  never_send: { label: 'Not sent: marked never send to AI', meaning: 'It is marked never send to AI, so POII did not send it or say that it exists.' },
+  gone: { label: 'Not sent: no longer there', meaning: 'It was deleted, or you may no longer read it.' },
+  no_text: { label: 'Not sent: POII has no text for it', meaning: 'POII kept this file but could not read its text, so the model cannot read it either.' },
+  limit: { label: 'Not sent: this turn’s limit', meaning: 'The question had reached its limit of reads, characters or money, so the model was told to answer from what it had.' },
+  person_refused: { label: 'Not sent: you chose not to send it', meaning: 'Under Ask every time you chose Answer without them.' },
+  not_understood: { label: 'Not sent: the request was not understood', meaning: 'The model asked in a way POII does not take, so nothing was read.' },
+};
+
+/** ADR-0024 §4 and §11: how one step of a question (one round, one call to the model) ended (`endedAs` of a round). */
+export const chatRoundEndTerms: Vocabulary<ChatRoundEnd> = {
+  reads: { label: 'Asked to read', meaning: 'The model asked to read more before it answers; POII served what it allows in the next step.' },
+  answer: { label: 'Answered', meaning: 'The model answered in this step.' },
+  limit: { label: 'Stopped at the limit', meaning: 'The model still asked to read in the last step POII allows, or the next step would have passed the money limit.' },
+  failed: { label: 'Failed', meaning: 'The call did not succeed, or POII could not use what came back. Nothing more was sent.' },
+};
+
+/** ADR-0024 §4: why a question stopped without an answer (`failureCode` of a stopped turn). */
+export const chatTurnStopTerms: Vocabulary<ChatTurnStopCode> = {
+  work_round_limit: {
+    label: 'Did not finish in its steps',
+    meaning: 'The model still asked to read after the last step POII allows for one question. Nothing more was sent; Go on asks it to continue.',
+  },
+  work_turn_limit: {
+    label: 'Reached its limit in money',
+    meaning: 'The next step would have passed this question’s limit in money. Nothing more was sent; the cost so far is shown.',
   },
 };
 
@@ -749,6 +921,65 @@ export const captureAiChoiceTerms: Record<'true' | 'false', Term> = {
   },
 };
 
+// ----- files that are not text (ADR-0025 §1, §3) ------------------------------------------------------------------
+// The words of ADR-0025 §1's table: a file-level state, a reason when it was not read, and a state for each page, sheet
+// or slide. The longer sentences the Reader says for each are in lib/file-parts.ts.
+
+export const fileReadStateTerms: Vocabulary<FileReadState> = {
+  read: { label: 'Read', meaning: 'POII read the text of the whole file. The layout, pictures and formatting are in the original, which is kept unchanged.' },
+  read_in_part: {
+    label: 'Read in part',
+    meaning: 'Some pages, sheets or slides hold no text (they may be pictures or blank). POII kept them but did not read them: nothing on them can be found by search or quoted.',
+  },
+  not_read: {
+    label: 'Not read',
+    meaning: 'POII kept the file unchanged but has no text from it, so it can be found by browsing but not by its words, and cannot be quoted. Download the original to read it.',
+  },
+};
+
+export const fileReadReasonTerms: Vocabulary<FileReadReason> = {
+  no_text: { label: 'Not read: no text in it', meaning: 'The file is made of pictures of pages, such as a scan. POII does not read text from pictures yet.' },
+  locked: {
+    label: 'Not read: password-protected or old format',
+    meaning: 'The file needs a password, or is in an old Office format (.doc, .xls, .ppt). POII opens neither; a copy without a password, or saved as .docx, .xlsx or .pptx, can be read.',
+  },
+  damaged: { label: 'Not read: damaged', meaning: 'POII could not read the file: it is damaged, or not the kind of file its name says.' },
+  too_large: { label: 'Not read: too large to read', meaning: 'The file passed one of the limits on reading a file: its size, its pages, sheets or slides, or the length of its text.' },
+  type_not_read: { label: 'Kept, not read', meaning: 'POII keeps this kind of file but does not read it yet.' },
+  stopped: { label: 'Not read: reading was stopped', meaning: 'Reading took too long or too much memory, so POII stopped. The file is kept unchanged.' },
+};
+
+export const filePartKindTerms: Vocabulary<FilePartKind> = {
+  page: { label: 'Page', meaning: 'A page of a PDF, numbered as the file numbers it.' },
+  sheet: { label: 'Sheet', meaning: 'A sheet of a workbook, by its name. A hidden sheet is read like any other and says it is hidden.' },
+  slide: { label: 'Slide', meaning: 'A slide of a presentation, numbered as the file numbers it.' },
+  notes: { label: 'Slide notes', meaning: 'The speaker notes of a slide.' },
+  heading: { label: 'Heading', meaning: 'A heading of a document. The paragraphs under it are found by it.' },
+};
+
+export const filePartStateTerms: Vocabulary<FilePartState> = {
+  read: { label: 'Read', meaning: 'POII read the text of this page, sheet or slide.' },
+  no_text: { label: 'No text', meaning: 'This page, sheet or slide holds no text (it may be a picture or blank). POII kept it but did not read it.' },
+};
+
+export const fileLeftOutTerms: Vocabulary<FileLeftOutKind> = {
+  pictures: { label: 'Pictures', meaning: 'Text inside pictures is not read.' },
+  charts: { label: 'Charts', meaning: 'Text inside charts is not read.' },
+  embedded_files: { label: 'Files inside it', meaning: 'Files kept inside this file are never opened.' },
+  macros: { label: 'Macros', meaning: 'The file holds macros. POII never runs them.' },
+  headers_footers: { label: 'Headers and footers', meaning: 'The text of headers and footers is not read.' },
+  tracked_deletions: { label: 'Tracked deletions', meaning: 'Text marked as deleted with tracked changes is not read.' },
+  form_fields: { label: 'Form fields', meaning: 'What is typed into a form field is not read.' },
+  linked_content: { label: 'Content linked from outside it', meaning: 'Pictures, templates or files the file links to are never fetched.' },
+};
+
+export const placeKindTerms: Vocabulary<PlaceKind> = {
+  page: { label: 'Page', meaning: 'A passage of a PDF is found by its page: "page 4", "pages 4 to 5".' },
+  sheet: { label: 'Sheet and cells', meaning: 'A passage of a workbook is found by its sheet and cells: "sheet Prices, B2:D9".' },
+  slide: { label: 'Slide', meaning: 'A passage of a presentation is found by its slide: "slide 7", or "slide 7, notes" for its speaker notes.' },
+  paragraph: { label: 'Paragraph', meaning: "A passage of a Word document is found by its paragraph and the heading above it: \"paragraph 12, under 'Pricing'\"." },
+};
+
 /** Everything the glossary page and docs/glossary.md list, in this order. */
 export const glossary: { heading: string; field: string; terms: Record<string, Term> }[] = [
   { heading: 'Kind of record', field: 'kind', terms: recordKindTerms },
@@ -764,6 +995,10 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'The current picture: still open', field: 'open questions', terms: questionStateTerms },
   { heading: 'Do your AI tools know?', field: 'state (known by)', terms: knownByStateTerms },
   { heading: 'Marks in the reading view', field: 'review state, or replaced', terms: markStateTerms },
+  { heading: 'Ways to read a conversation', field: 'view (Reader address)', terms: readerViewTerms },
+  { heading: 'Raw export of a conversation', field: 'rawExport.state', terms: rawExportStateTerms },
+  { heading: 'A new readable copy', field: 'result.outcome (new readable copy)', terms: readableCopyOutcomeTerms },
+  { heading: 'Structure: kinds of value', field: 'JSON value kind', terms: jsonKindTerms },
   { heading: 'Import library: compared with POII', field: 'existingState', terms: importStateTerms },
   { heading: 'Import library: your choice', field: 'decision', terms: importDecisionTerms },
   { heading: 'Import library: imported', field: 'importStatus', terms: importItemStatusTerms },
@@ -813,6 +1048,16 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Ask POII: how far an answer covers it', field: 'coverage', terms: chatCoverageTerms },
   { heading: 'Ask POII: what an answer drew on', field: 'label (chat items)', terms: chatItemLabelTerms },
   { heading: 'Ask POII: no longer sent', field: 'leftOut', terms: chatLeftOutTerms },
+  { heading: 'Ask POII: how a chat works', field: 'mode (chats)', terms: chatModeTerms },
+  { heading: 'Ask POII: files the model may read', field: 'scope.files.kind (chats)', terms: chatFilesScopeTerms },
+  { heading: 'Ask POII: earlier chats the model may read', field: 'scope.chats.kind (chats)', terms: chatChatsScopeTerms },
+  { heading: 'Ask POII: what a statement rests on', field: 'basis (chat statements)', terms: chatStatementBasisTerms },
+  { heading: 'Ask POII: what a citation points to', field: 'label (chat citations)', terms: chatCitationLabelTerms },
+  { heading: 'Ask POII: what the model read', field: 'kind (chat reads)', terms: chatReadKindTerms },
+  { heading: 'Ask POII: how much of a read was sent', field: 'outcome (chat reads)', terms: chatReadOutcomeTerms },
+  { heading: 'Ask POII: why a read was not sent', field: 'reason (chat reads)', terms: chatReadRefusalTerms },
+  { heading: 'Ask POII: how a step ended', field: 'endedAs (rounds of a chat turn)', terms: chatRoundEndTerms },
+  { heading: 'Ask POII: why a question stopped', field: 'failureCode (stopped chat turns)', terms: chatTurnStopTerms },
   { heading: 'AI for approvers', field: 'state (AI allowance)', terms: aiAllowanceStateTerms },
   { heading: 'AI limits: whose', field: 'scope (cap_reached)', terms: aiCapScopeTerms },
   { heading: 'Assistants: what they may do', field: 'scopes (connector)', terms: connectorScopeTerms },
@@ -830,4 +1075,10 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'AI organising: why a suggestion was left out', field: 'dropped (AI organising)', terms: suggestionLeftOutReasonTerms },
   { heading: 'Organising runs: each source', field: 'sources[].outcome (organising run)', terms: organiseRunOutcomeTerms },
   { heading: 'Organising runs: why they ended', field: 'stop (organising run)', terms: organiseRunStopTerms },
+  { heading: 'Files: how much was read', field: 'reading.state', terms: fileReadStateTerms },
+  { heading: 'Files: why one was not read', field: 'reading.reason', terms: fileReadReasonTerms },
+  { heading: 'Files: their parts', field: 'kind (parts)', terms: filePartKindTerms },
+  { heading: 'Files: a part with no text', field: 'state (parts)', terms: filePartStateTerms },
+  { heading: 'Files: what was not read', field: 'reading.leftOut', terms: fileLeftOutTerms },
+  { heading: 'Files: where a passage is', field: 'place.kind', terms: placeKindTerms },
 ];

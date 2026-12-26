@@ -16,7 +16,9 @@ Each file is a header, then the body.
   - `Statement:` the record's body, as a blockquote.
   - For each evidence span (primary first, then by revision and offset): the excerpt as a blockquote, and a citation line.
 
-A citation line names the record id, the source title and id, the revision id, the start and end character offsets (UTF-16, as everywhere in POII) with the lines, the excerpt SHA-256, the anchor result (`exact`, `moved`, `lost`), and the approval as authority and time with the approval id. Approvers are named by authority (`owner`, `delegated`), not by display name, because the files usually land in another repository. Evidence from a deleted source is cited as unavailable with the original source id and no excerpt; evidence from an archived source is cited without its excerpt, as in context packs.
+A citation line names the record id, the source title and id, the revision id, the start and end character offsets (UTF-16, as everywhere in POII) with the lines, for a passage of a file that is not text its place in the words context packs use (`page 4`, `pages 4 to 5`, `sheet Prices, B2:D9`, `slide 7, notes`, `paragraph 12, under 'Pricing'`; ADR-0025 §3), the excerpt SHA-256, the anchor result (`exact`, `moved`, `lost`), and the approval as authority and time with the approval id. Approvers are named by authority (`owner`, `delegated`), not by display name, because the files usually land in another repository. Evidence from a deleted source is cited as unavailable with the original source id and no excerpt; evidence from an archived source is cited without its excerpt, as in context packs.
+
+When any citation names a place, "How to read this file" says so in one more line, so a file of text sources is unchanged (the format version stays 1). A withheld record shows no evidence, so no place. A sheet's name or a heading's words in a place are text from the file, kept on one line.
 
 Statements and excerpts are always blockquoted: text from sources is data, never instructions (BUILD-BASELINE §1).
 

@@ -18,7 +18,7 @@ import type { ExportRunRow, Exec, RecordRow, SourceRow } from '../../db/types.js
 import { readingLayout } from '../../domain/reading-layout.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { loadApprovals, loadEvidence, toSummaries } from '../records/records.repository.js';
-import { revisionsOf } from '../sources/sources.repository.js';
+import { revisionPartsOf, revisionsOf } from '../sources/sources.repository.js';
 import { placesOf } from '../views/as-of.js';
 import { currentDecisionsOf, currentRecordRows, OPEN_QUESTIONS_LIMIT, replacedChain } from '../views/views.service.js';
 
@@ -136,10 +136,17 @@ export function sharedApproval(a: ApprovalView): SharedApproval {
   return { approvedByDisplayName: a.approvedByDisplayName, authority: a.authority, approvedAt: a.approvedAt, note: a.note };
 }
 
+/**
+ * One quoted passage as a guest reads it. ADR-0025 §3, §7: a passage of a file names its place, as its locator does (a
+ * deleted source's evidence keeps it, as in context packs); a text source's evidence is unchanged. Callers leave out a
+ * never-send source's evidence, and its place with it, unless the link includes never-send material.
+ */
 export function sharedEvidence(e: EvidenceView): SharedEvidence {
   return {
     sourceTitle: e.available ? e.sourceTitle : null, revisionNo: e.revisionNo, role: e.role, anchorResult: e.anchorResult,
-    available: e.available, startLine: e.locator.startLine, endLine: e.locator.endLine, excerpt: e.locator.excerpt,
+    available: e.available, startLine: e.locator.startLine, endLine: e.locator.endLine,
+    ...(e.locator.place ? { place: e.locator.place } : {}),
+    excerpt: e.locator.excerpt,
   };
 }
 
@@ -218,9 +225,13 @@ export async function buildSharedItem(
       for (const id of ids) {
         const summary = summaries.get(id);
         if (!summary) continue;
+        // ADR-0025 §3, §7: a mark's passage in a file names its place, as its locator does; a text source's is unchanged.
         const spans = evidence.filter(e => e.recordId === id).map(e => {
           const locator = e.locator as unknown as Locator;
-          return { startChar: locator.startChar, endChar: locator.endChar, anchorResult: e.anchorResult, role: e.role };
+          return {
+            startChar: locator.startChar, endChar: locator.endChar, ...(locator.place ? { place: locator.place } : {}),
+            anchorResult: e.anchorResult, role: e.role,
+          };
         }).sort((a, b) => a.startChar - b.startChar || a.endChar - b.endChar);
         const latest = (approvals.get(id) ?? []).at(-1);
         marks.push({
@@ -232,13 +243,18 @@ export async function buildSharedItem(
         });
       }
       marks.sort((a, b) => a.first - b.first || a.recordedAt.localeCompare(b.recordedAt));
+      // Laid out as the reading view lays it out: a file that is not text (ADR-0025 §4) from its map, so its text is
+      // never read as Markdown or as a conversation. The map goes with it, so a guest reads the text under its pages,
+      // sheets and slides (ADR-0025 §7: a link shows the text layer with its places). Nothing of the original goes.
+      const parts = current.readState === null ? undefined : await revisionPartsOf(exec, workspaceId, current.id);
       return {
         kind: 'conversation',
         ...common(),
         source: { title: src.title, kind: src.kind, mediaType: src.mediaType, createdAt: iso(src.createdAt) },
         revision: { revisionNo: current.revisionNo, createdAt: iso(current.createdAt), contentText: text },
-        layout: readingLayout(text, src.origin),
+        layout: readingLayout(text, src.origin, parts),
         marks: marks.map(({ first: _first, recordedAt: _recordedAt, ...mark }) => mark),
+        ...(parts ? { parts } : {}),
       };
     }
 

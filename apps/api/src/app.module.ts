@@ -37,6 +37,11 @@ import { SearchPageService } from './modules/search/search-page.service.js';
 import { SearchService } from './modules/search/search.service.js';
 import { SourcesController } from './modules/sources/sources.controller.js';
 import { SourcesService } from './modules/sources/sources.service.js';
+import { OriginalsService } from './modules/sources/originals.service.js'; // ADR-0023 §8
+import { RevisionFromOriginalService } from './modules/sources/revision-from-original.service.js'; // ADR-0023 §8
+import { FilesController } from './modules/sources/files.controller.js'; // ADR-0025 files that are not text
+import { FilesService } from './modules/sources/files.service.js';
+import { ReadAgainService } from './modules/sources/read-again.service.js'; // ADR-0025 §5 read again
 import { PassageIndexer } from './modules/sources/passage-indexer.service.js';
 import { RecognitionService } from './modules/sources/recognition.service.js';
 import { LinksController } from './modules/sources/links.controller.js'; // ADR-0015 §6 level 7
@@ -87,6 +92,8 @@ import { UploadsService } from './modules/uploads/uploads.service.js';
 // ADR-0015 §4 import library
 import { ImportLibraryController } from './modules/import-library/import-library.controller.js';
 import { ImportLibraryService } from './modules/import-library/import-library.service.js';
+import { RawExportBackfillController } from './modules/import-library/raw-export-backfill.controller.js'; // ADR-0023 §8
+import { RawExportBackfillService } from './modules/import-library/raw-export-backfill.service.js';
 // ADR-0015 §5 files and folders
 import { FilingController, FoldersController, ProjectsController } from './modules/organise/organise.controller.js';
 import { OrganiseService } from './modules/organise/organise.service.js';
@@ -152,10 +159,12 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ImportsController, // #20
       JobsController, UploadsController, // ADR-0017
       ImportLibraryController, // ADR-0015 §4
+      RawExportBackfillController, // ADR-0023 §8
       ProjectsController, FoldersController, FilingController, // ADR-0015 §5
       LabelsController, AssignmentsController, RulesController, // ADR-0015 §6
       SuggestionsController, // ADR-0021 organising suggestions
       LinksController, // ADR-0015 §6 level 7
+      FilesController, // ADR-0025 files that are not text
       MetricsController, // ADR-0015 §8 monitoring
       PageTimingController, // ADR-0015 Targets: page speed from people's browsers, into /metrics only
       WebErrorsController, // ADR-0015 Targets: the web app's own errors and its browsers', into /metrics only
@@ -176,9 +185,11 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       // ADR-0015 §8: first, so the route template is known even when the context interceptor refuses the request.
       { provide: APP_INTERCEPTOR, useClass: RouteTemplateInterceptor },
       { provide: APP_INTERCEPTOR, useClass: ContextInterceptor },
-      IdentityService, SourcesService, RecordsService, ViewsService, SearchService, SearchPageService, ExportsService, BackupService,
+      IdentityService, SourcesService, OriginalsService, RecordsService, ViewsService, SearchService, SearchPageService, ExportsService, BackupService,
       RecognitionService, PassageIndexer, // ADR-0015 §6 and §8
       LinksService, // ADR-0015 §6 level 7
+      FilesService, // ADR-0025 files that are not text
+      ReadAgainService, // ADR-0025 §5 read again
       AiService, AiCapsService, AiConsentService, // #13 AI; ADR-0015 §11 caps; ADR-0019 consents
       OrganiseRunService, // ADR-0021 §9 organising runs
       AiResultExpiry, // ADR-0018 §6 stored results expire
@@ -188,6 +199,8 @@ export function createApp(settings: Settings, db: Db = createDb(settings.databas
       ImportsService, // #20
       JobRunner, JobsService, UploadsService, // ADR-0017
       ImportLibraryService, // ADR-0015 §4
+      RawExportBackfillService, // ADR-0023 §8
+      RevisionFromOriginalService, // ADR-0023 §8: a new readable copy when a person asks
       OrganiseService, // ADR-0015 §5
       LabelsService, RulesService, // ADR-0015 §6
       SuggestionsService, // ADR-0021 organising suggestions
