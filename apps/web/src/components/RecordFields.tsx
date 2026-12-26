@@ -9,7 +9,7 @@ import {
   statedRoleTerms,
   statementModeTerms,
   timeStatusTerms,
-} from '@/lib/labels';
+} from '@/lib/record-labels';
 
 const kinds: RecordKind[] = ['fact', 'requirement', 'decision', 'question'];
 const statuses: LifecycleStatus[] = ['proposed', 'decided', 'implemented', 'observed', 'unknown'];
