@@ -77,6 +77,7 @@ export const PAGE_ROUTES = [
   '/records',
   '/records/[id]',
   '/records/[id]/supersede',
+  '/reviews',
   '/rules',
   '/search',
   '/settings',
@@ -95,6 +96,7 @@ export const PAGE_ROUTES = [
   '/start',
   '/suggestions',
   '/tokens',
+  '/votes',
 ] as const;
 export type PageRoute = (typeof PAGE_ROUTES)[number];
 
