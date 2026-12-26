@@ -10,6 +10,8 @@ const notices: Record<string, string> = {
   'deduplicated-never-send':
     'This content was already in POII, so nothing new was stored. You marked it "never send to AI", so the existing source is now never sent to AI, and neither is anything that quotes it. The stricter choice always wins.',
   revision: 'New revision saved. POII looked for every quoted passage in it again and marked each one unchanged, moved or not found.',
+  // ADR-0029: a transcript whose decision sentences now wait as candidates.
+  'meeting-proposed': 'Saved. The sentences worded as decisions are marked and wait for your review. Nobody has confirmed them.',
   updated: 'Source updated.',
   deleted: 'Deleted.',
   edited: 'Changes saved as a new version.',

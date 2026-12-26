@@ -1,6 +1,6 @@
 # Conversation import (M3, issue #20)
 
-The owner can import **selected** conversations (never a bulk import of all past chats, BUILD-BASELINE.md §3) from the official data exports of ChatGPT and Claude.ai. Each selected conversation becomes one immutable POII source with per-message attribution and timestamps. The import creates sources only: never records, never approvals. HTTP details: [api.md](api.md#conversation-import-m3-20). Web: `/imports`.
+The owner can import **selected** conversations (past chats that arrive by themselves are a separate feature, off by default: [past-chats.md](past-chats.md)) from the official data exports of ChatGPT and Claude.ai. Each selected conversation becomes one immutable POII source with per-message attribution and timestamps. The import creates sources only: never records, never approvals. HTTP details: [api.md](api.md#conversation-import-m3-20). Web: `/imports`.
 
 ## Supported export formats
 

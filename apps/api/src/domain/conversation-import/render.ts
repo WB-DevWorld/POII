@@ -37,7 +37,7 @@ const ORDER: Record<ParsedConversation['linearisation'], string> = {
   array_order: 'Order: as listed in the export.',
 };
 
-const quote = (text: string) => text.split('\n').map(line => (line ? `> ${line}` : '>')).join('\n');
+export const quoteText = (text: string) => text.split('\n').map(line => (line ? `> ${line}` : '>')).join('\n');
 
 export function renderConversation(conversation: ParsedConversation): RenderedConversation {
   const { provider } = conversation;
@@ -50,7 +50,7 @@ export function renderConversation(conversation: ParsedConversation): RenderedCo
     const startChar = out.length;
     const speaker = message.role === 'assistant' ? ASSISTANT_ACTOR_NAME[provider] : USER_LABEL[provider];
     out += `### Message ${message.index} · ${message.role} · ${speaker} · ${message.createdAt ?? TIME_UNKNOWN}\n\n`;
-    out += quote(message.text);
+    out += quoteText(message.text);
     blocks.push({ index: message.index, role: message.role, createdAt: message.createdAt, startChar, endChar: out.length });
     out += '\n';
   }

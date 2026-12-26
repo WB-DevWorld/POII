@@ -124,6 +124,10 @@ export const SCREEN_PAGES: ScreenPage[] = [
   { name: 'Import', path: '/imports' },
   { name: 'Import library', path: '/imports/library' },
   { name: 'Bring in an export or files', path: '/imports/library/new' },
+  // ADR-0029: off here, so these are the pages that say so; meetings.spec.ts opens them switched on.
+  { name: 'Bring in a meeting', path: '/meetings' },
+  { name: 'Record a meeting', path: '/meetings/record' },
+  { name: 'Past chats', path: '/imports/past-chats' },
   { name: 'Export', path: '/export' },
   { name: 'Export agent instructions', path: '/export/agent-instructions' },
   { name: 'Backup', path: '/backup' },

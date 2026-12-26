@@ -356,6 +356,26 @@ Selected conversations from the official ChatGPT and Claude.ai data exports beco
 Imported sources have `kind: import`, `mediaType: text/markdown`, `originKey` as above, and `origin`: `{ provider, conversationId, importedFrom: 'chatgpt-export' | 'claude-export', exportedAt?, fileName?, format: 'poii.conversation-import', formatVersion: 1, conversationTitle, conversationCreatedAt, conversationUpdatedAt, firstMessageAt, lastMessageAt, linearisation, skippedMessageCount, otherBranchMessageCount, attribution: { assistant: { actorKind: 'ai_assistant', actorName, actorId }, user: { statedRole: 'unknown', note } }, messagesContentSha256, messages: [{ index, role, timestamp, startChar, endChar, messageId }] }` (the `origin.messages`/`origin.attribution` shape is shared with the #21 hook capture; `messageId` is an addition). `origin.messages` describes the revision whose SHA-256 is `messagesContentSha256`; later revisions are read from their block headers by the attribution endpoint.
 <!-- end #20 conversation import -->
 
+## Past chats (ADR-0029)
+
+Off by default: every path answers `404` unless `POII_PAST_CHATS_ENABLED=true`. Sent by `scripts/poii-past-chats.mjs` from a person's own computer ([past-chats.md](past-chats.md)). Creates sources only, never records or approvals.
+
+| Method | Path | Body → Response | Notes |
+| --- | --- | --- | --- |
+| POST | `/v1/past-chats` | `PastChatsRequest` → `PastChatsResponse` | 200, one result per chat in the order sent. Capability `propose`. `tool: chatgpt` or `claude`: 1 to 50 `conversations` as the export holds them, imported exactly as `POST /v1/imports/conversations` does; one that cannot be read, or is another tool's, is `unreadable` and does not stop the others. `tool: claude_code`: 1 to 20 `sessions` in the hook's text format 2, stored under the hook's own origin key `claude-code:<sessionId>`. `aiAllowed` defaults to **false**. Outcomes: `created`, `revised`, `unchanged`, `older` (POII holds as much or more), `deleted_skipped` (deleted in POII, never brought back), `duplicate_content`, `unreadable`, `left_to_hook` (a session the hook began in its first text format). |
+| GET | `/v1/past-chats/runs` | → `PastChatsRuns` | Capability `read`. The newest 20 deliveries: time, tool and how many chats had each outcome. Read from the audit log; no titles or text. |
+
+## Meetings (ADR-0029)
+
+Off by default: every path answers `404` unless `POII_MEETINGS_ENABLED=true`. How it works and what it costs: [meetings.md](meetings.md). Everything proposed is a candidate; nothing here confirms.
+
+| Method | Path | Body → Response | Notes |
+| --- | --- | --- | --- |
+| GET | `/v1/meetings/status` | → `MeetingStatus` | Capability `read`. Whether recordings can be turned into text, and if so by which provider and model, at what price an hour, and for how many minutes a meeting. |
+| POST | `/v1/meetings/transcripts` | `MeetingTranscriptRequest` → `MeetingTranscriptResponse` | 200. Capability `propose`. Reads WebVTT, SRT, text with speaker names, or plain text, without AI. The same transcript again is `unchanged` and proposes nothing. `400 empty_transcript` when nobody says anything in it. |
+| POST | `/v1/meetings/recordings/parts` | `MeetingRecordingPartRequest` → `MeetingRecordingPartResponse` | Capabilities `propose` and `ai_execute`; spends money, within the provider's caps. One part, at most 300 seconds of 16 kHz mono 16-bit WAV, in order. Part 1 makes the source, each later part a new revision. A part already added is answered without paying again. `noticeGiven: true` is required. `409`: `part_out_of_order` (`details.next`), `part_in_progress`, `provider_changed`, `not_your_recording`, `meeting_deleted`. `503 ai_disabled` while no provider is set up. The sound is never stored. |
+| POST | `/v1/meetings/:sourceId/proposals` | → `MeetingProposalsResponse` | Capability `propose`. Makes a candidate for each sentence worded as a decision that no record quotes yet, at most 20. |
+
 ## AccessLobby sign-in and account linking (ADR-0012)
 
 Present only under `local-signin` with `POII_ACCESSLOBBY_ISSUER` set; otherwise every path below answers `404`. These are Better Auth plugin endpoints, so errors are `{ code, message }` (`AuthErrorBody`) and cookie-carrying POSTs need the web app's `Origin`, like the rest of `/v1/auth`. Schemas: the `AccessLobby*` block at the end of `packages/contracts/src/api.ts`. Built to the AccessLobby consumer contract v0.1; AccessLobby's registration of POII is `docs/runbooks/accesslobby-client-registration.md`.

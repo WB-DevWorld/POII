@@ -1,13 +1,17 @@
 import type { Metadata } from 'next';
+import type { MeetingStatus, PastChatsRuns } from '@poii/contracts';
 import { ImportConversations } from './ImportConversations';
 import { Crumbs } from '@/components/Crumbs';
+import { apiTry } from '@/lib/api';
 
 export const metadata: Metadata = { title: 'Import conversations' };
 
 // #20 conversation import: selected conversations from an official ChatGPT or Claude.ai export.
 // The page opens with one sentence and has one main action, importing the conversations ticked in the list (ADR-0023 §6);
 // the way to the import library is the quieter button.
-export default function ImportsPage() {
+export default async function ImportsPage() {
+  // Off unless this POII switches them on (ADR-0029): the API then answers 404 and nothing is offered.
+  const [meetings, pastChats] = await Promise.all([apiTry<MeetingStatus>('/v1/meetings/status'), apiTry<PastChatsRuns>('/v1/past-chats/runs')]);
   return (
     <section>
       <Crumbs trail={[{ href: '/home#way-bring', label: 'Bring in' }]} />
@@ -34,6 +38,24 @@ export default function ImportsPage() {
           <a className="button secondary" href="/imports/library/new">Bring in an export or files</a> <a href="/imports/library">Open the import library</a>
         </p>
       </div>
+      {meetings.ok ? (
+        <div className="card" data-testid="meetings-entry">
+          <h2>A meeting</h2>
+          <p>Add a meeting’s transcript{meetings.data.recording.available ? ', or record one,' : ''} and see the decisions said in it.</p>
+          <p>
+            <a className="button secondary" href="/meetings">Bring in a meeting</a>
+          </p>
+        </div>
+      ) : null}
+      {pastChats.ok ? (
+        <div className="card" data-testid="past-chats-entry">
+          <h2>All your past chats, by themselves</h2>
+          <p>A small program on your computer can bring in past ChatGPT, Claude and Claude Code chats, and keep looking for new ones.</p>
+          <p>
+            <a className="button secondary" href="/imports/past-chats">See how, and what arrived</a>
+          </p>
+        </div>
+      ) : null}
       <h2>A few conversations from an export file</h2>
       <ImportConversations />
       <p className="hint">
