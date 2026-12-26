@@ -72,6 +72,7 @@ describe('AccessLobby peer guide §15 rules 7 and 8 (integration; AccessLobby MO
   beforeEach(() => {
     mock.disconnected.clear();
     mock.accessTokenAudience = 'accesslobby-api';
+    mock.refreshMode = 'normal';
   });
 
   after(async () => {
@@ -161,5 +162,44 @@ describe('AccessLobby peer guide §15 rules 7 and 8 (integration; AccessLobby MO
       assert.equal(reply.body.code, 'INVALID_ACCESS_TOKEN', JSON.stringify(audience));
       assert.equal((await api.db.orm.select().from(authSession)).length, count, 'nothing was created');
     }
+  });
+
+  // Cases a stand-in answers too kindly (Tool Tracker L-028, POII issue 446): the real AccessLobby can hand out a
+  // sign-in that has just ended, and ends a sign-in after 30 minutes without use.
+  test('signing straight back in after a sign-out everywhere: an ended sign-in is refused cleanly, and the next try asks for a new login', async () => {
+    mock.disconnected.add(OWNER.sub);
+    const count = (await api.db.orm.select().from(authSession)).length;
+    const browser = session(api.base);
+    const started = await browser.post('/v1/auth/accesslobby/sign-in', {});
+    mock.nextLogin = OWNER;
+    const back = await mock.authorize(started.body.url);
+    const reply = await browser.post('/v1/auth/accesslobby/callback', { code: back.code, state: back.state, iss: back.iss, binding: started.body.binding });
+    assert.equal(reply.body.code, 'SESSION_ENDED', JSON.stringify(reply.body));
+    assert.equal((await api.db.orm.select().from(authSession)).length, count, 'nothing was created');
+    await accountKept();
+    mock.disconnected.clear();
+    const again = await signedIn({ fresh: true });
+    assert.equal(mock.lastAuthorize?.get('prompt'), 'login', 'the sign-in page offers a new login, not the ended one');
+    assert.equal((await again.browser.get('/v1/me')).status, 200);
+  });
+
+  test('back after more than 30 minutes without use (AccessLobby refuses the renewal): a clean sign-out, the account kept, a new login offered', async () => {
+    const { browser, sessionId } = await signedIn();
+    // The receipt ran out long ago; AccessLobby has ended the idle sign-in, so its refresh token is refused.
+    await api.db.orm.update(accessLobbySession).set({ receiptExpiresAt: new Date(Date.now() - 20 * 60_000) }).where(eq(accessLobbySession.sessionId, sessionId));
+    mock.refreshMode = 'invalid_grant';
+    const reply = await browser.get('/v1/me');
+    assert.equal(reply.status, 401);
+    assert.equal(reply.body.error, 'accesslobby_session_ended', 'the web app sends the browser to sign in again with prompt=login');
+    assert.equal(await authRow(sessionId), undefined);
+    await accountKept();
+  });
+
+  test('back after a quiet spell shorter than AccessLobby\'s limit: the expired receipt is renewed and work goes on', async () => {
+    const { browser, sessionId } = await signedIn();
+    await api.db.orm.update(accessLobbySession).set({ receiptExpiresAt: new Date(Date.now() - 20 * 60_000) }).where(eq(accessLobbySession.sessionId, sessionId));
+    const before = mock.refreshCalls;
+    assert.equal((await write(browser)).status < 300, true);
+    assert.equal(mock.refreshCalls, before + 1);
   });
 });
