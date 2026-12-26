@@ -25,6 +25,10 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
   // #17: AccessLobby is offered only when the API has it configured.
   const accessLobby = await accessLobbyStatus();
   const accessLobbyCode = first(params.accesslobby);
+  // Refused for this AccessLobby account (no grant, not connected): the next try asks AccessLobby for a new login, so
+  // another account can be chosen instead of AccessLobby reusing the one it is signed in with (peer guide §9).
+  const otherAccount = accessLobbyCode === 'no_access' || accessLobbyCode === 'not_linked';
+  const freshLogin = otherAccount || accessLobbyCode === 'session_ended' || accessLobbyCode === 'email_not_verified';
   return (
     <section>
       {/* ADR-0015 §10: whoever signed out or is about to sign in, the copies kept for reading offline go. */}
@@ -74,12 +78,12 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
         <ActionForm action={accessLobbySignInAction} className="card stack" aria-label="Sign in with AccessLobby" testId="accesslobby-signin-form">
           <input type="hidden" name="next" value={next} />
           {/* After "session ended" or an unverified email, AccessLobby is asked for a new login (peer guide §9). */}
-          {accessLobbyCode === 'session_ended' || accessLobbyCode === 'email_not_verified' ? <input type="hidden" name="fresh" value="1" /> : null}
+          {freshLogin ? <input type="hidden" name="fresh" value="1" /> : null}
           <p className="hint">
             Works once your AccessLobby account is connected to this POII (Account page, after a password sign-in). If AccessLobby cannot be reached, this button says so; password sign-in above is unaffected.
           </p>
           <div className="row actions">
-            <SubmitButton className="secondary">{accessLobbyCode === 'session_ended' || accessLobbyCode === 'email_not_verified' ? 'Sign in with AccessLobby again' : 'Sign in with AccessLobby'}</SubmitButton>
+            <SubmitButton className="secondary">{otherAccount ? 'Use a different AccessLobby account' : freshLogin ? 'Sign in with AccessLobby again' : 'Sign in with AccessLobby'}</SubmitButton>
           </div>
         </ActionForm>
       ) : null}

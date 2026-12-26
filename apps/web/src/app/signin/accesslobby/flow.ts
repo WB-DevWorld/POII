@@ -45,7 +45,7 @@ const MESSAGES: Record<string, string> = {
   too_many_attempts: 'Too many attempts; try again in a few seconds.',
   api_unreachable: 'The POII API is not reachable right now. Nothing was changed.',
   // ADR-0012 Amendment 1, following AccessLobby's peer guide §9: each refusal says what it means.
-  no_access: "You don't have access to POII through AccessLobby yet. Ask the POII owner, or check that your AccessLobby account is active. Nothing was created.",
+  no_access: "AccessLobby has not given this account entry to POII. Only AccessLobby accounts that POII's owner has granted can sign in here. If it is the right account, ask the owner for a grant, then sign in again. If you meant another AccessLobby account, sign in again and AccessLobby will ask which one. Your POII password still works. Nothing was created.",
   accesslobby_setup: "POII's AccessLobby sign-in setup needs attention. This is not something you did. Sign in with your password for now.",
   email_not_verified: 'Verify your AccessLobby email to continue. Nothing was created or changed.',
   session_ended: 'Your AccessLobby sign-in session ended. Sign in again.',
