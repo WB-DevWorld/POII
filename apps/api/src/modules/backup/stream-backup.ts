@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { and, asc, count, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { audit } from '../../common/audit.js';
+import { pgCode } from '../../common/db-error.js';
 import { conflict } from '../../common/errors.js';
 import type { RequestContext } from '../../common/request-context.js';
 import { newId } from '../../common/util.js';
@@ -553,6 +554,10 @@ export class StreamBackup {
     } catch (error) {
       // Nothing was committed; the originals written so far go too.
       for (const key of written) await this.storage.delete(key).catch(() => undefined);
+      // A row that breaks a database constraint is a fault of the file, the same on every try: said once, in plain words.
+      if (pgCode(error)?.startsWith('23')) {
+        throw new BackupFormatError('damaged', 'The rows of this backup do not fit together: one is missing, doubled or not allowed. Nothing was restored');
+      }
       throw error;
     }
   }
