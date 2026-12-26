@@ -6,7 +6,8 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { eq } from 'drizzle-orm';
-import { accessLobbySession, auditEvent, authSession, authUser, identityLink } from '../src/db/schema/index.js';
+import { like } from 'drizzle-orm';
+import { accessLobbySession, auditEvent, authSession, authUser, authVerification, identityLink } from '../src/db/schema/index.js';
 import { MOCK_API_AUDIENCE, startMockAccessLobby, type MockAccessLobby, type MockLogin } from './accesslobby-mock.js';
 import { session, startSigninApi, WEB_ORIGIN, type Browserish } from './auth-helpers.js';
 import { createFreshDatabase, skipIntegration, type TestApi } from './helpers.js';
@@ -201,5 +202,22 @@ describe('AccessLobby peer guide §15 rules 7 and 8 (integration; AccessLobby MO
     const before = mock.refreshCalls;
     assert.equal((await write(browser)).status < 300, true);
     assert.equal(mock.refreshCalls, before + 1);
+  });
+
+  // AccessLobby's peer guide: a new person may take minutes to open the email confirmation link, which works for 30
+  // minutes, so a pending sign-in is kept that long (DonLoft on POII issue 446).
+  test('a started sign-in is kept for more than 30 minutes, and one started 31 minutes ago still completes', async () => {
+    const browser = session(api.base);
+    const started = await browser.post('/v1/auth/accesslobby/sign-in', {});
+    const flows = await api.db.orm.select().from(authVerification).where(like(authVerification.identifier, 'accesslobby-flow:%'));
+    const newest = flows.sort((a, b) => b.expiresAt.getTime() - a.expiresAt.getTime())[0]!;
+    const left = newest.expiresAt.getTime() - Date.now();
+    assert.ok(left > 30 * 60_000 && left <= 36 * 60_000, `kept ${Math.round(left / 60_000)} min`);
+    // As if 31 minutes had passed: 4 minutes are left.
+    await api.db.orm.update(authVerification).set({ expiresAt: new Date(Date.now() + 4 * 60_000) }).where(eq(authVerification.id, newest.id));
+    mock.nextLogin = OWNER;
+    const back = await mock.authorize(started.body.url);
+    const reply = await browser.post('/v1/auth/accesslobby/callback', { code: back.code, state: back.state, iss: back.iss, binding: started.body.binding });
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
   });
 });

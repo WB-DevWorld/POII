@@ -9,7 +9,8 @@ import { isSecureBaseUrl } from '@/lib/session';
 /** This app's cookie for a running AccessLobby flow: `<intent>.<binding>`. */
 export const FLOW_COOKIE = 'poii_accesslobby_flow';
 export const FLOW_COOKIE_PATH = '/signin/accesslobby';
-const FLOW_SECONDS = 600;
+/** As long as the API keeps a started flow (35 minutes): AccessLobby's email confirmation link works for 30. */
+export const FLOW_SECONDS = 35 * 60;
 
 export type FlowIntent = 'signin' | 'link';
 

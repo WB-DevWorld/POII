@@ -20,7 +20,8 @@ test('the flow cookie is HttpOnly, Lax, short-lived and scoped to the AccessLobb
   assert.equal(options.sameSite, 'lax', 'Lax: it must arrive with the top-level redirect back from AccessLobby');
   assert.equal(options.path, FLOW_COOKIE_PATH);
   assert.equal(FLOW_COOKIE_PATH, '/signin/accesslobby', 'the registered callback lives under /signin, outside the proxy');
-  assert.ok(options.maxAge <= 600);
+  // AccessLobby's email confirmation link works for 30 minutes; the flow cookie outlives it a little, and no more.
+  assert.ok(options.maxAge >= 30 * 60 && options.maxAge <= 40 * 60, String(options.maxAge));
   assert.equal(flowCookieOptions(0).maxAge, 0);
 });
 

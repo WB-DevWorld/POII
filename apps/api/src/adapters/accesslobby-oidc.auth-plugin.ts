@@ -48,10 +48,14 @@ export const ACCESSLOBBY_AUTH_PATHS = [
   '/accesslobby/sign-out-all', '/accesslobby/backchannel-logout',
 ] as const;
 
-/** A started flow lives this long (Better Auth verification row, consumed once). */
 /** Peer guide §15, rule 7: a logout event covers sessions started up to this long after its iat (whole seconds, clock skew). */
 const LOGOUT_CLOCK_SLACK_MS = 5_000;
-const FLOW_TTL_MS = 10 * 60_000;
+/**
+ * A started flow lives this long (Better Auth verification row, consumed once). AccessLobby's peer guide asks peers to
+ * keep a pending sign-in for 30 minutes, because its email confirmation link works that long and a new person may take
+ * several minutes to open it; a little more covers clock skew. The flow stays single use and bound to this browser.
+ */
+export const FLOW_TTL_MS = 35 * 60_000;
 /** Seen logout-token jti values are kept longer than a logout token may be old. */
 const LOGOUT_JTI_TTL_MS = 15 * 60_000;
 const flowKey = (state: string) => `accesslobby-flow:${sha256(state)}`;
