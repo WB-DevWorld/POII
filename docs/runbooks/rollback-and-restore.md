@@ -70,7 +70,8 @@ The restore itself brings back no AI consent, AI allowance, connector connection
 **A. Before step 4, from the old database (the normal case).** On the server, with `web` stopped and right after the copy in step 2, so that nobody deletes or marks anything afterwards:
 
 ```bash
-docker exec -i <db container> psql -U poii -d poii -v ON_ERROR_STOP=1 -At -F ' ' > reapply.txt <<'SQL'
+rm -f reapply.txt
+docker exec -i <db container> psql -U poii -d poii -v ON_ERROR_STOP=1 -At -F ' ' > reapply.part <<'SQL' && mv reapply.part reapply.txt
 SELECT 'delete_source', id FROM source_tombstone
 UNION SELECT 'delete_record', target_id FROM audit_event WHERE action = 'record.deleted'
 UNION SELECT 'never_send_source', s.id FROM source s LEFT JOIN chat c ON c.source_id = s.id
@@ -80,29 +81,34 @@ SQL
 wc -l reapply.txt
 ```
 
-The file holds ids only, no titles and no text. It lists every deletion and every mark in force, old ones too; part C leaves out what the backup already had. Keep it outside the storage volume, which step 4 moves aside. An error, or an empty file for a workspace where something was deleted or marked, means the list was not made: do not go on to step 4 on the strength of it.
+Note the number of lines: part C must show the same one. The file holds ids only, no titles and no text. It lists every deletion and every mark in force, old ones too; part C leaves out what the backup already had. Keep it outside the storage volume, which step 4 moves aside. `reapply.txt` is there only when the whole list was made. An error, no `reapply.txt`, or an empty one for a workspace where something was deleted or marked, means the list was not made: do not go on to step 4 on the strength of it.
 
 **B. When the old database cannot be read.** POII keeps no second list: these changes are recorded only in the database and in backups made after them.
 
 - If a **newer backup** than the chosen one can still be read, take the list from it. The owner decrypts it on their own computer (step 3) and runs the lines below there, then puts `reapply.txt` on the server. This finds the changes up to the time of that newer backup and none after it.
 
 ```bash
-zcat newer-backup.ndjson.gz | jq -r '
+rm -f reapply.txt
+( set -o pipefail; zcat newer-backup.ndjson.gz | jq -r '
   if .t == "source_tombstone" then "delete_source " + .r.id
   elif .t == "audit_event" and .r.action == "record.deleted" then "delete_record " + .r.targetId
   elif .t == "source" and .r.kind != "chat" and (.r.aiAllowed | not) then "never_send_source " + .r.id
   elif .t == "chat" and (.r.aiAllowedRequested | not) then "never_send_source " + .r.sourceId
   elif .t == "project" and .r.neverSendDefault then "never_send_project " + .r.id
-  else empty end' > reapply.txt
+  else empty end' > reapply.part ) && mv reapply.part reapply.txt
+wc -l reapply.txt
 ```
+
+  Run it in `bash`. As in part A, `reapply.txt` is there only when the whole backup was read: a missing or cut file leaves none. Note the number of lines.
 
 - For the time that no readable database or backup covers, **the changes cannot be listed**, and nothing in POII can tell which sources they concern. Tell the owner so, with the two times: when the last readable copy was made (`generatedAt` in the backup's first line) and when the data was lost. The owner, and anyone else who used the workspace, says what they deleted or marked in between. AI and the connector stay off until the owner has answered in writing that the list is complete or that they accept the gap. Write that answer down in step 9.
 
 **C. After step 7, on the restored workspace.** Put the list next to the restored data. The command prints only what is still to do, with the page to open:
 
 ```bash
+if [ ! -r reapply.txt ]; then echo 'STOP: there is no reapply.txt here'; else
 { echo "CREATE TEMP TABLE reapply (what text, id uuid); COPY reapply FROM STDIN WITH (DELIMITER ' ');"
-  cat reapply.txt
+  awk 1 reapply.txt
   echo '\.'
   cat <<'SQL'
 SELECT 'Delete source: /sources/' || s.id || '/read' FROM reapply r JOIN source s ON s.id = r.id WHERE r.what = 'delete_source'
@@ -112,12 +118,14 @@ UNION ALL SELECT 'Never send to AI: /sources/' || s.id || '/read' FROM reapply r
 UNION ALL SELECT 'Never-send project: ' || p.id FROM reapply r JOIN project p ON p.id = r.id
   WHERE r.what = 'never_send_project' AND NOT p.never_send_default
 ORDER BY 1;
+SELECT 'Changes in the list: ' || count(*) FROM reapply;
 SELECT 'Still to do: ' || count(*) FROM reapply r
   LEFT JOIN source s ON s.id = r.id LEFT JOIN chat c ON c.source_id = s.id LEFT JOIN record x ON x.id = r.id LEFT JOIN project p ON p.id = r.id
   WHERE (r.what = 'delete_source' AND s.id IS NOT NULL) OR (r.what = 'delete_record' AND x.id IS NOT NULL)
     OR (r.what = 'never_send_source' AND coalesce(c.ai_allowed_requested, s.ai_allowed)) OR (r.what = 'never_send_project' AND NOT p.never_send_default);
 SQL
 } | docker exec -i <db container> psql -U poii -d poii -v ON_ERROR_STOP=1 -q -At
+fi
 ```
 
 1. The owner, signed in, opens each page and does what its line says:
@@ -126,7 +134,7 @@ SQL
    - **Delete record:** on the record's page, press **Delete record**. A record that a confirmed record replaces cannot be deleted; tell the owner which one it is.
    - **Never-send project:** no page changes this for an existing project. Send `PATCH /v1/projects/<id>` with `{"neverSendDefault": true}` (`docs/api.md`); it also marks the sources filed in it.
 2. Do this in POII and never with SQL. POII also removes the text from search and the stored original, marks the records that quote it, and writes the audit log.
-3. Run the command again. It must end with `Still to do: 0`. Anything else goes to the owner before AI is switched on.
+3. Run the command again. It must end with `Still to do: 0`, and `Changes in the list` must be the number of lines noted in part A or B. No output, an error or another number is not a pass: the list was not read whole. Anything else goes to the owner before AI is switched on.
 4. In Dokploy, set `POII_AI_ENABLED` and `POII_CONNECTOR_ENABLED` back to what they were and redeploy. Then go on with step 8.
 5. In step 9, also record the number of changes done again, and any gap from part B. Delete `reapply.txt` when the owner agrees that the pre-restore copy can go.
 

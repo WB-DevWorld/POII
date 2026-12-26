@@ -149,7 +149,7 @@ If `migrate` runs much longer than expected, it may be waiting for a lock, and t
 docker exec -i <db container> psql -U poii -d poii -c 'SELECT pid, application_name, state, xact_start FROM pg_stat_activity WHERE pid IN (SELECT unnest(pg_blocking_pids(pid)) FROM pg_stat_activity);'
 ```
 
-No rows: it is working, so let it run. A row: end that session where it was started (stop the backup run, close the shell), and the migration goes on by itself. Never end the migration's own session.
+`(0 rows)`: it is working, so let it run. An error is no answer: put it right and ask again. A row: end that session where it was started (stop the backup run, close the shell), and the migration goes on by itself. Never end the migration's own session.
 
 If `migrate` fails or production is not ready within 10 minutes: set `POII_PRODUCTION_ENABLED` to something other than `true`, wait for the Dokploy deployment to end (never cancel it), then put the noted values back and Deploy (rollback and restore §1). The migration runner applies each file in its own transaction (`apps/api/src/migrate.ts`), so the failing file leaves nothing behind; files before it in the same release stay applied, which expand/contract (ADR-0003) allows. Never restore the database for this.
 
