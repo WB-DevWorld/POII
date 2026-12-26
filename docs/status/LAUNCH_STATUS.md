@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-26 21:04 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-26 21:19 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -40,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `0c41042`, the newest `main`, since 26 December 20:08 UTC (the nine pull requests below); database migrations are current (0024) | `/health/version` and `/health/ready`, last read 26 December 21:04 UTC |
+| Staging serves `0c41042`, the newest `main`, since 26 December 20:08 UTC (the nine pull requests below); database migrations are current (0024) | `/health/version` and `/health/ready`, last read 26 December 21:19 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -78,7 +78,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 26 December 21:04 UTC |
+| Pull request | State at 26 December 21:19 UTC |
 | --- | --- |
 | #444 a mark sent again after a lost answer makes no second record, also at the edge of a ten-minute window | Merged on 26 December at 11:00 UTC (`89c15ac`) and on staging since 11:48 UTC |
 | #445 weekly small library updates (NestJS 12.7.6 and the backup encryption library), opened by Dependabot on 25 December | Its full tests passed (seen 25 December, 15:49 UTC). It stays open until after the launch, on purpose |
@@ -168,7 +168,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-26 18:19 UTC: No change in POII: staging serves fa731db and is healthy, and eight tested pull requests wait for the owner's review. No other team has asked for anything since the 18:04 review.
 - 2026-12-26 18:34 UTC: The owner approved all eight tested pull requests on GitHub from 18:25 to 18:28 UTC, and all are merged since 18:34 UTC: #426, #433, #438, #439, #441, #443, #447 and #448. They go to staging together once the checks on main (de9c2d5) pass; staging still serves fa731db and is healthy. #440's last addition is in and its tests run. Other teams' work reviewed (161st): nothing asked of POII.
 - 2026-12-26 18:49 UTC: The eight merged pull requests are not on staging yet: the checks of main (de9c2d5) failed at 18:44 UTC, because the Reader page downloads more JavaScript than its limit allows. The repair, #450, is open and being tested. Staging still serves fa731db and is healthy. #440 has a conflict with main in one document and is being brought up to date. No other team asked for anything.
 - 2026-12-26 19:04 UTC: Other teams' work reviewed (162nd): nothing asked of POII. #450, which brings the Reader under its JavaScript limit again, is still being tested; the eight merged pull requests reach staging after it. Staging serves fa731db and is healthy. The lesson from it, to test approved changes together before they merge together, is shared with all teams on issue 446.
@@ -180,3 +179,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-26 20:34 UTC: All three remaining launch pull requests passed their full tests and wait for the owner's review: #442 (a02718a), #451 (bcc6cb0) and #440 (8f81da2). The code scan on #442 is red with findings explained as false alarms. Other teams' work reviewed (165th): nothing asked of POII. Staging serves 0c41042 and is healthy.
 - 2026-12-26 20:49 UTC: Correction: in the 20:34 update only the log line was new. The tables still said that #442 was being tested; they are right now. #440, #442 and #451 have passed their full tests and wait for the owner's review. AccessLobby's first small install on its staging was announced at 20:42 UTC, later than planned; its sign-in answers. No other team asked for anything. Staging serves 0c41042 and is healthy.
 - 2026-12-26 21:04 UTC: This page now leaves out how servers are run, reached and backed up, after the owner's rule for all teams (20:59 UTC, issue 446). #440, #442 and #451 still wait for the owner's review. Other teams' work reviewed (166th): nothing asked of POII. AccessLobby's staging runs e917e94 since 20:51 UTC, and its sign-in page answers. Staging serves 0c41042 and is healthy.
+- 2026-12-26 21:19 UTC: No change in POII since 21:04 UTC. #440, #442 and #451 still wait for the owner's review; nothing else holds them. AccessLobby's next small installs on its staging are still to come tonight. No other team asked for anything. Staging serves 0c41042 and is healthy.
