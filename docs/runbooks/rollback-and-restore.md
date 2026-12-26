@@ -58,7 +58,7 @@ This works while `poii_before_restore` exists and the old data was usable. It dr
    ```
 
 3. Move the storage contents of step 4 back in place of the new ones.
-4. Start `api` and `web`. Check that `GET /health/ready` answers `ready`, and open a known source.
+4. Start `api` and `web`, and switch their restart on again if you switched it off. Check that `GET /health/ready` answers `ready`, and open a known source.
 5. Drop `poii_failed_restore` when the owner agrees. Put the settings of step 5 back and resume the backup schedule.
 
 ### Do deletions and never-send marks again
