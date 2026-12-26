@@ -51,6 +51,7 @@ A claim that does not come straight from the code carries one of these.
 | --- | --- |
 | What is POII, for whom, and why? | [docs/project/OVERVIEW.md](docs/project/OVERVIEW.md) |
 | What is in release one, and what is not? | [BUILD-BASELINE.md](BUILD-BASELINE.md) §3 and §4 |
+| What is planned for after the launch? | [ADDITIONS_AFTER_LAUNCH.md](docs/project/ADDITIONS_AFTER_LAUNCH.md), approved for the plan and mostly not built |
 | Where does it stand? | [Overview, status](docs/project/OVERVIEW.md#status), [release-one-status.md](docs/release-one-status.md), [CURRENT-WORK.md](CURRENT-WORK.md) |
 | What is happening right now? | [LAUNCH_STATUS.md](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md), the live status record, on its own branch because every merge to `main` deploys |
 | How did it get here? | [PROJECT_HISTORY.md](docs/lessons/PROJECT_HISTORY.md), [PROJECT_RETROSPECTIVE.md](docs/lessons/PROJECT_RETROSPECTIVE.md) |
