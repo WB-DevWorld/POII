@@ -119,6 +119,8 @@ services:
       POII_ACCESSLOBBY_WEB_URL: ${POII_ACCESSLOBBY_WEB_URL:-}
       POII_ACCESSLOBBY_CLIENT_SECRET: ${POII_ACCESSLOBBY_CLIENT_SECRET:-}
       POII_ACCESSLOBBY_ENCRYPTION_KEY: ${POII_ACCESSLOBBY_ENCRYPTION_KEY:-}
+      # "Ask to be let in" link for people AccessLobby refused: true only where AccessLobby has /apps/enter (staging first).
+      POII_ACCESSLOBBY_ENTRY_REQUESTS: ${POII_ACCESSLOBBY_ENTRY_REQUESTS:-false}
       POII_STORAGE_ADAPTER: ${POII_STORAGE_ADAPTER:-local}
       POII_STORAGE_LOCAL_DIR: /data/storage
       # Upload part size in bytes; empty keeps the API's 8 MiB. Behind Cloudflare at most 100 MB per request.

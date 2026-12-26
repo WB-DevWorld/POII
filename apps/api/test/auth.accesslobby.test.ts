@@ -70,7 +70,7 @@ describe('AccessLobby OIDC with explicit linking (integration; AccessLobby MOCKE
   test('status is public; the authorization request is code + PKCE S256 with state, nonce, scope openid email and the exact redirect URI', async () => {
     const status = await session(api.base).get('/v1/auth/accesslobby/status');
     assert.equal(status.status, 200);
-    assert.deepEqual(status.body, { enabled: true, signedIn: false, link: null, sessionVia: null, verifyEmailUrl: null });
+    assert.deepEqual(status.body, { enabled: true, signedIn: false, link: null, sessionVia: null, verifyEmailUrl: null, requestEntryUrl: null });
     const started = await session(api.base).post('/v1/auth/accesslobby/sign-in', { next: '/records' });
     assert.equal(started.status, 200);
     const url = new URL(started.body.url);
@@ -400,6 +400,12 @@ describe('AccessLobby configuration', () => {
     assert.equal(settings.webUrl, null);
     assert.equal(config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_WEB_URL: 'https://app.lobby.example.test/' })!.accesslobby!.webUrl, 'https://app.lobby.example.test');
     assert.throws(() => config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_WEB_URL: 'http://app.lobby.example.test' }), /WEB_URL/);
+    // "Ask to be let in": only when switched on and a web URL is set, so POII never links to a page AccessLobby lacks.
+    assert.equal(settings.requestEntryUrl, null);
+    assert.equal(config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_WEB_URL: 'https://app.lobby.example.test' })!.accesslobby!.requestEntryUrl, null);
+    assert.equal(config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_ENTRY_REQUESTS: 'true' })!.accesslobby!.requestEntryUrl, null);
+    assert.equal(config({ ...signin, ...accesslobby, POII_ACCESSLOBBY_WEB_URL: 'https://app.lobby.example.test/', POII_ACCESSLOBBY_ENTRY_REQUESTS: 'true' })!.accesslobby!.requestEntryUrl,
+      `https://app.lobby.example.test/apps/enter/${accesslobby.POII_ACCESSLOBBY_CLIENT_ID}`);
   });
 
   test('refused: under local-owner, without client ID or API URL, plain http off localhost, partial settings without an issuer', () => {

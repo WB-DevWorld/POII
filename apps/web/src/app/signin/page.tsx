@@ -54,6 +54,12 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
               <a href={accessLobby.verifyEmailUrl} data-testid="accesslobby-verify-email">Verify your email at AccessLobby</a>, then sign in again below.
             </>
           ) : null}
+          {accessLobbyCode === 'no_access' && accessLobby?.requestEntryUrl ? (
+            <>
+              {' '}
+              <a href={accessLobby.requestEntryUrl} data-testid="accesslobby-request-entry">Ask to be let in to POII at AccessLobby</a>.
+            </>
+          ) : null}
           {/* ADR-0023 §6: the code stays reachable for support and agents, closed until opened. */}
           <details data-testid="problem-details">
             <summary className="fold">Technical details</summary>

@@ -145,6 +145,12 @@ export interface AccessLobbySettings {
   scopes: string[];
   /** AccessLobby's web origin (POII_ACCESSLOBBY_WEB_URL), for its `/verify-email` page; null when unset. */
   webUrl: string | null;
+  /**
+   * AccessLobby's "ask to be let in" page (`<AccessLobby web>/apps/enter/<client ID>`), offered to a person AccessLobby
+   * refused, or null. On only with POII_ACCESSLOBBY_ENTRY_REQUESTS=true and a web URL, because not every AccessLobby
+   * environment has that page yet: POII never shows a link that leads nowhere.
+   */
+  requestEntryUrl: string | null;
   /** Timeout for every server-side call to AccessLobby (discovery, token, JWKS, /v1/me). */
   httpTimeoutMs: number;
   /**
@@ -200,6 +206,7 @@ export function accessLobbySettings(env: NodeJS.ProcessEnv, identityAdapter: str
   if (!clientId || !/^[A-Za-z0-9._-]{1,128}$/.test(clientId)) throw new Error('POII_ACCESSLOBBY_CLIENT_ID is required (letters, digits, ., _ or -)');
   if (!apiUrl) throw new Error('POII_ACCESSLOBBY_API_URL is required (the AccessLobby API that answers GET /v1/me)');
   const web = webBaseUrlSetting(env).replace(/\/+$/, '');
+  const webUrl = env.POII_ACCESSLOBBY_WEB_URL?.trim() ? new URL(exactUrl('POII_ACCESSLOBBY_WEB_URL', env.POII_ACCESSLOBBY_WEB_URL.trim())).origin : null;
   return {
     issuer: exactUrl('POII_ACCESSLOBBY_ISSUER', issuer),
     clientId,
@@ -212,7 +219,8 @@ export function accessLobbySettings(env: NodeJS.ProcessEnv, identityAdapter: str
       env.POII_ACCESSLOBBY_POST_LOGOUT_REDIRECT_URI?.trim() || `${web}${ACCESSLOBBY_WEB_PATHS.signedOut}`,
     ),
     scopes: ['openid', 'email'],
-    webUrl: env.POII_ACCESSLOBBY_WEB_URL?.trim() ? new URL(exactUrl('POII_ACCESSLOBBY_WEB_URL', env.POII_ACCESSLOBBY_WEB_URL.trim())).origin : null,
+    webUrl,
+    requestEntryUrl: webUrl && env.POII_ACCESSLOBBY_ENTRY_REQUESTS === 'true' ? `${webUrl}/apps/enter/${encodeURIComponent(clientId)}` : null,
     httpTimeoutMs: numberEnv(env, 'POII_ACCESSLOBBY_TIMEOUT_MS', 5_000, 500, 60_000),
     encryptionKey: encryptionKeySetting('POII_ACCESSLOBBY_ENCRYPTION_KEY', env.POII_ACCESSLOBBY_ENCRYPTION_KEY),
   };

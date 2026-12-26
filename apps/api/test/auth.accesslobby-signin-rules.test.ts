@@ -51,6 +51,7 @@ describe('AccessLobby sign-in rules (integration; AccessLobby MOCKED)', { skip: 
   test('status names AccessLobby\'s verify-email page', async () => {
     const status = await session(api.base).get('/v1/auth/accesslobby/status');
     assert.equal(status.body.verifyEmailUrl, 'https://app.lobby.example.test/verify-email');
+    assert.equal(status.body.requestEntryUrl, null, 'the ask-to-be-let-in link is off unless switched on');
   });
 
   test('Connect needs a verified email and an AccessLobby sign-in made inside the flow (prompt=login, max_age=0, auth_time)', async () => {

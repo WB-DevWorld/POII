@@ -1854,6 +1854,11 @@ export const AccessLobbyStatus = z.object({
    * no parameters), or null when POII_ACCESSLOBBY_WEB_URL is not set.
    */
   verifyEmailUrl: z.url().nullable(),
+  /**
+   * AccessLobby's page where a refused person asks to be let in (`<AccessLobby web>/apps/enter/<client ID>`), or null
+   * when that page is not switched on for this environment (POII_ACCESSLOBBY_ENTRY_REQUESTS) or the web URL is unset.
+   */
+  requestEntryUrl: z.url().nullable(),
 });
 export type AccessLobbyStatus = z.infer<typeof AccessLobbyStatus>;
 

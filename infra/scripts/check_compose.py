@@ -214,6 +214,8 @@ def main(argv):
     for key in ACCESSLOBBY_KEYS:
         if check(key in api_env, f'api must receive {key} (empty by default)'):
             check(str(api_env.get(key) or '') == '', f'{key} must have no default: AccessLobby stays off until an environment sets it')
+    check(str(api_env.get('POII_ACCESSLOBBY_ENTRY_REQUESTS', '')).lower() == 'false',
+          'POII_ACCESSLOBBY_ENTRY_REQUESTS must default to false: the link is switched on only where AccessLobby has the page')
     for name in ('db', 'storage-init', 'migrate', 'web'):
         for key in (services[name].get('environment') or {}):
             check(not str(key).startswith('POII_ACCESSLOBBY_'), f'{name} must not receive {key}')

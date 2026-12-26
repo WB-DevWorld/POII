@@ -179,7 +179,8 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
       accessLobbyStatus: createAuthEndpoint('/accesslobby/status', { method: 'GET' }, async ctx => {
         const session = await getSessionFromCtx(ctx);
         const verifyEmailUrl = client.settings.webUrl ? `${client.settings.webUrl}/verify-email` : null;
-        if (!session) return ctx.json({ enabled: true, signedIn: false, link: null, sessionVia: null, verifyEmailUrl });
+        const requestEntryUrl = client.settings.requestEntryUrl;
+        if (!session) return ctx.json({ enabled: true, signedIn: false, link: null, sessionVia: null, verifyEmailUrl, requestEntryUrl });
         const link = await linkOf(session.user.id);
         const fromAccessLobby = (await db.orm.select({ id: accessLobbySession.sessionId }).from(accessLobbySession)
           .where(eq(accessLobbySession.sessionId, session.session.id)).limit(1)).length > 0;
@@ -192,6 +193,7 @@ export function accessLobbyPlugin(deps: AccessLobbyPluginDeps) {
           } : null,
           sessionVia: fromAccessLobby ? 'accesslobby' : 'password',
           verifyEmailUrl,
+          requestEntryUrl,
         });
       }),
 
