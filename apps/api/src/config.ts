@@ -65,6 +65,11 @@ export interface Settings {
    * docs/runbooks/search-speed.md.
    */
   search: { rankLimit: number };
+  /**
+   * The view of how records relate (owner request 2026-12-23): replacements, shared sources and shared labels around
+   * one record. Off unless POII_RELATED_RECORDS_ENABLED=true; while off, its route does not exist (404).
+   */
+  relatedRecordsEnabled: boolean;
 }
 
 /** ADR-0017 defaults. A part of 8 MiB stays far below Cloudflare's 100 MB request limit. */
@@ -129,6 +134,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     },
     search: { rankLimit: numberEnv(env, 'POII_SEARCH_RANK_LIMIT', DEFAULT_SEARCH_RANK_LIMIT, 1, 10_000_000) },
     aiEnabled: aiEnabledSetting(env),
+    relatedRecordsEnabled: flagSetting(env, 'POII_RELATED_RECORDS_ENABLED'),
     webBaseUrl: webBaseUrlSetting(env), // ADR-0004, read in auth/settings.ts
     ai: aiConfig(env), // #13 AI
     ...accessLobbyOrRefusal(env, identityAdapter, options), // #17 AccessLobby OIDC
@@ -144,4 +150,12 @@ function numberEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: 
     throw new Error(`Invalid ${name}: expected ${integer ? 'an integer' : 'a number'} from ${min} to ${max}`);
   }
   return value;
+}
+
+/** A feature switch of ADR-0027: `true` turns it on; unset or `false` leaves it off; anything else stops the start. */
+function flagSetting(env: NodeJS.ProcessEnv, name: string): boolean {
+  const value = env[name];
+  if (value === undefined || value === '' || value === 'false') return false;
+  if (value === 'true') return true;
+  throw new Error(`${name} must be true or false`);
 }

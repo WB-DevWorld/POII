@@ -8,6 +8,7 @@
 // label and keeps the code in `data-code` (and in the tooltip), so a test, a script or a curious reader can
 // still see exactly which code a word stands for. Change a label here and in docs/glossary.md together.
 import type {
+  RelationKind,
   AiAllowanceState,
   AiCapScope,
   AiOrganiseReply,
@@ -171,6 +172,14 @@ export const anchorResultTerms: Vocabulary<AnchorResult> = {
   exact: { label: 'Passage unchanged', meaning: 'The quoted passage is still in the source exactly as cited.' },
   moved: { label: 'Passage moved', meaning: 'The source changed; the passage was found at a new place.' },
   lost: { label: 'Passage not found', meaning: 'The source changed and the passage is no longer in it. Check the record.' },
+};
+
+/** How another record relates to a record (`relations`; off unless POII_RELATED_RECORDS_ENABLED=true). */
+export const relationKindTerms: Vocabulary<RelationKind> = {
+  replaces: { label: 'Replaces', meaning: 'This record takes over from the other one once confirmed.' },
+  replaced_by: { label: 'Replaced by', meaning: 'The other record takes over from this one once confirmed.' },
+  same_source: { label: 'Same source', meaning: 'Both records quote passages of the same source.' },
+  same_label: { label: 'Same label', meaning: 'Both records carry the same confirmed label.' },
 };
 
 /** Record history entries (`changeKind`). Not a contract enum export, so listed here with the API's values. */
@@ -763,6 +772,7 @@ export const glossary: { heading: string; field: string; terms: Record<string, T
   { heading: 'Times', field: 'effectiveAtStatus, observedAtStatus', terms: timeStatusTerms },
   { heading: 'Evidence', field: 'evidence role', terms: evidenceRoleTerms },
   { heading: 'Quoted passage after a source changes', field: 'anchorResult', terms: anchorResultTerms },
+  { heading: 'Related records', field: 'relations', terms: relationKindTerms },
   { heading: 'History', field: 'changeKind', terms: changeKindTerms },
   { heading: 'Current decisions: last seen', field: 'staleness.label', terms: stalenessTerms },
   { heading: 'The current picture: still open', field: 'open questions', terms: questionStateTerms },
