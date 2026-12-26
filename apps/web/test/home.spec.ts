@@ -258,6 +258,7 @@ test.describe('on a computer', () => {
 
     // What Start had at its foot stays, one quiet line each: the sample, the way to folders, the status line.
     await expect(page.getByTestId('start-new-here').getByRole('button', { name: 'Try the two-minute sample conversation' })).toBeVisible();
+    await expect(page.getByTestId('start-new-here').getByRole('button', { name: 'Another sample: choosing a backup time' })).toBeVisible();
     for (const id of ['start-new-here', 'start-other-ways']) expect((await rect(page.getByTestId(id))).height, `${id} is one line`).toBeLessThanOrEqual(50);
     const other = page.getByTestId('start-other-ways');
     await expect(other).toContainText('Prefer folders?');

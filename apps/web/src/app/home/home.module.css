@@ -71,22 +71,46 @@
   gap: var(--space-4);
 }
 
-.bring {
+.actions > p {
+  margin: 0;
+}
+
+/* Nothing in POII yet: the two first steps, bringing a conversation in and trying a sample, side by side where there is
+   room for two cards. */
+.ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18.75rem), 1fr));
+  gap: var(--space-4);
+}
+
+.way {
   min-width: 0;
-  padding: var(--space-4) var(--space-5);
+  padding: 1.375rem;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
 }
 
-.bring h2 {
+.way h2 {
   margin: 0 0 var(--space-3);
-  font-size: var(--text-lg);
+  font-size: var(--text-2xl);
 }
 
-.bring p {
-  margin: var(--space-3) 0 0;
+.way p {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-md);
+}
+
+/* The first sample's button, and the second's beside it (under it on a phone), drawn as a link. */
+.samples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+}
+
+.waysHint {
   font-size: var(--text-sm);
 }
 
@@ -215,12 +239,12 @@
   text-decoration: none;
 }
 
-/* A row of "Since your last visit" (the prototype's `.row`): its words, where and when, and its tags on the left, and
-   where it leads on at the right, when it leads somewhere its words do not ("See the picture", "Open Garden"). On a
-   phone the link comes under the tags. */
+/* A row of "Since your last visit" (the prototype's `.row`): its words with where and when, then its tags, then where
+   it leads on, when it leads somewhere its words do not ("See the picture", "Open Garden"), all on one line. On a
+   phone the tags and the link share the line under the words. */
 .plainRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) minmax(8.5rem, auto);
   align-items: center;
   column-gap: var(--space-4);
   padding-block: var(--space-3);
@@ -230,10 +254,17 @@
   grid-column: 1;
 }
 
+.plainRow > .tags {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  justify-content: flex-end;
+  margin: 0;
+}
+
 /* A link that stands on its own, the prototype's `.link` (look/shell-match brings a shared one). */
 .action {
-  grid-column: 2;
-  grid-row: 1 / span 3;
+  grid-column: 3;
+  grid-row: 1 / span 2;
   display: inline-flex;
   align-items: center;
   justify-self: end;
@@ -426,22 +457,31 @@
   gap: var(--space-3);
 }
 
-/* "New here? Try the two-minute sample conversation", once there is something to read: one quiet line, its button
-   drawn as a link (still a 44 px target). */
+/* "New here? Try the two-minute sample conversation", once there is something to read: one quiet line, its buttons
+   drawn as links (still 44 px targets). */
 .newHere {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0 var(--space-2);
-  max-width: var(--measure);
   margin: 0;
   color: var(--fg-2);
   font-size: var(--text-sm);
 }
 
+/* On one line it fills the column to within a few pixels, and letters are drawn a little wider on some machines. Where
+   there is room beside the column, the line may use it before it breaks. */
+@media (min-width: 75em) {
+  .newHere {
+    margin-inline-end: -4rem;
+  }
+}
+
 /* Stronger than the global button.secondary and its hover (0,1,1 and 0,2,1), so the link look holds. */
 .newHere .quietButton,
-.newHere .quietButton:hover {
+.newHere .quietButton:hover,
+.samples .quietButton,
+.samples .quietButton:hover {
   min-height: var(--target);
   padding: 0;
   border: 0;
@@ -449,6 +489,7 @@
   box-shadow: none;
   color: var(--accent);
   font: inherit;
+  text-align: start;
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
@@ -487,18 +528,40 @@
   .list h2 {
     font-size: var(--text-xl);
   }
-  .bring {
-    padding: var(--space-4);
+  .ways {
+    gap: var(--space-3);
+  }
+  .way {
+    padding: var(--space-3) var(--space-4) var(--space-4);
+  }
+  .way h2 {
+    margin-bottom: var(--space-2);
+    font-size: var(--text-xl);
+  }
+  .way p {
+    margin-bottom: var(--space-3);
+    font-size: var(--text-sm);
   }
 
   .plainRow {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
+    padding-bottom: 0;
+  }
+
+  .plainRow > :not(.tags, .action) {
+    grid-column: 1 / -1;
+  }
+
+  .plainRow > .tags {
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: flex-start;
   }
 
   .action {
-    grid-column: 1;
+    grid-column: 2;
     grid-row: auto;
-    justify-self: start;
   }
 
   /* "Where you stopped" on a phone: one row of cards that scrolls sideways, edge to edge, a card at a time (the
@@ -522,6 +585,15 @@
 
   .stop {
     padding: var(--space-4);
+  }
+}
+
+/* The title on a phone: 30 px, the same words, so that what to do first (or "Where you stopped") starts on the first
+   screen. Under 360 px, and on a low window, every title is 28 px already (globals.css). */
+@media (22.5em <= width < 43.75em) and (height >= 25em) {
+  .title {
+    font-size: 1.875rem;
+    line-height: 1.08;
   }
 }
 
@@ -567,6 +639,37 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     background: linear-gradient(to bottom, transparent, var(--bg) var(--space-5));
+  }
+}
+
+/* Docked, the box keeps its controls on one line, and each says its whole words at 390 px: Send sits beside the
+   question, not beside them (as the box does by itself under 20em), and they are drawn closer together. A name longer
+   than its room (a file's title) is still shortened. Narrower phones shorten as before. */
+@media (scripting: enabled) and (width < 37.5em) and (height >= 30em) {
+  .box [data-dock="home"] > [data-part="composer"] {
+    padding-inline: var(--space-2);
+  }
+  .box [data-dock="home"] > [data-part="composer"] > div {
+    grid-template-areas:
+      "field send"
+      "controls controls";
+  }
+  .box [data-dock="home"] [data-part="controls"] {
+    gap: var(--space-1);
+  }
+  .box [data-dock="home"] [data-part="controls"] > [data-field-frame] > select {
+    padding-inline: 0.75em 1.875em;
+  }
+  .box [data-dock="home"] [data-part="controls"] > [data-field-frame] > :global(.icon) {
+    inset-inline-end: 0.625em;
+  }
+  .box [data-dock="home"] [data-part="controls"] > button {
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+  /* The picture beside the way or the model is only a picture: its words are what must fit. */
+  .box [data-dock="home"] [data-part="controls"] > button > span > :global(.icon) {
+    display: none;
   }
 }
 

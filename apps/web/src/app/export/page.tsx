@@ -43,9 +43,9 @@ function ManifestList({ title, entries, testId, empty, linked }: { title: string
       {entries.length === 0 ? (
         <p className="hint">{empty}</p>
       ) : (
-        <ul className={rows.rows} data-testid={testId}>
+        <ul className={`${rows.rows} ${styles.entries}`} data-testid={testId}>
           {entries.map(e => (
-            <li key={`${e.sourceId}-${e.revisionId ?? ''}`} className={rows.row} data-testid="manifest-source">
+            <li key={`${e.sourceId}-${e.revisionId ?? ''}`} className={`${rows.row} ${styles.entry}`} data-testid="manifest-source">
               <p className={rows.title}>{e.title ? linked ? <a href={`/sources/${e.sourceId}/read`}>{e.title}</a> : e.title : untitled(e.reason)}</p>
               <p className={rows.tags}>
                 <span className="tag" data-code={e.reason} title={codeTitle(packSourceReasonTerms, e.reason)}>
@@ -126,7 +126,7 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
 
       {run && !run.ok ? <ProblemNotice problem={run.problem} title="That export could not be loaded." /> : null}
       {pack ? (
-        <div className="card" data-testid="manifest">
+        <div className={`card ${styles.pack}`} data-testid="manifest">
           {/* The pack just made: with JavaScript its heading takes focus, so the next Tab reaches the downloads. */}
           <h2 id="pack-generated" tabIndex={-1}>
             Pack generated {formatTime(pack.manifest.generatedAt)}
@@ -186,7 +186,7 @@ export default async function ExportPage({ searchParams }: { searchParams: Searc
 
       {/* `?for=ai`: "Make an updated pack" on a record's page ("Do your AI tools know?") opens this set for an AI. */}
       {/* Every section is a card with its heading inside, as its first line (ADR-0023 §3). */}
-      <ActionForm action={createContextPackAction} className="card stack" aria-label="Context pack" testId="export-form">
+      <ActionForm action={createContextPackAction} className={`card stack ${styles.form}`} aria-label="Context pack" testId="export-form">
         <h2 id="new-pack">New pack</h2>
         <p className="hint">
           The pack comes as Markdown, for people and agents, and as JSON, for programs. It lists every source it included, left out

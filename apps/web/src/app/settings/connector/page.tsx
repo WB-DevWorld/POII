@@ -4,6 +4,7 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import r from '@/components/SettingsRows.module.css';
+import f from '../family.module.css';
 import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { apiTry } from '@/lib/api';
 import { captureView } from '@/lib/connector-capture';
@@ -115,7 +116,7 @@ export default async function AssistantsPage({ searchParams }: { searchParams: P
               const connected = connectedCount.get(client.clientId) ?? 0;
               return (
                 <li key={client.clientId} className={r.row} data-client-id={client.clientId} data-disabled={client.disabled ? '' : undefined}>
-                  <div className={r.head}>
+                  <div className={`${r.head} ${f.top}`}>
                     <span className={r.tile}><Icon name="connector" /></span>
                     <div className={r.text}>
                       <p className={r.title} data-testid="client-name">{client.name}</p>
@@ -139,12 +140,12 @@ export default async function AssistantsPage({ searchParams }: { searchParams: P
                       </p>
                     </div>
                     {client.disabled ? (
-                      <p className={r.tags}>
+                      <p className={`${r.tags} ${f.tags}`}>
                         <span className="tag danger" data-code="disabled">Disabled</span>
                       </p>
                     ) : null}
                   </div>
-                  <div className={r.more}>
+                  <div className={`${f.folds} ${f.pastTile}`}>
                     {client.disabled ? null : (
                       <details data-testid="client-disable">
                         <summary className="fold">Disable…</summary>
@@ -187,7 +188,7 @@ export default async function AssistantsPage({ searchParams }: { searchParams: P
           <ul className={r.rows} aria-labelledby="connector-connections-title" data-testid="connector-connection-list">
             {orderGrants(grants.data).map(grant => (
               <li key={grant.id} className={r.row} data-connection-id={grant.id} data-state={grant.state}>
-                <div className={r.head}>
+                <div className={`${r.head} ${f.top}`}>
                   <span className={r.tile}><Icon name="connector" /></span>
                   <div className={r.text}>
                     <p className={r.title}>{grant.assistantDisplayName}</p>
@@ -205,7 +206,7 @@ export default async function AssistantsPage({ searchParams }: { searchParams: P
                       connected {formatTime(grant.createdAt)} · last used {grant.lastUsedAt ? formatTime(grant.lastUsedAt) : 'not yet'}
                     </p>
                   </div>
-                  <p className={r.tags}>
+                  <p className={`${r.tags} ${f.tags}`}>
                     <span className={`tag ${grant.state === 'active' ? 'ok' : 'danger'}`} data-code={grant.state} title={codeTitle(connectorGrantStateTerms, grant.state)}>
                       {labelOf(connectorGrantStateTerms, grant.state)}
                       {grant.state === 'revoked' && grant.revokedAt ? ` ${formatDay(grant.revokedAt)}` : ''}
@@ -213,7 +214,7 @@ export default async function AssistantsPage({ searchParams }: { searchParams: P
                   </p>
                 </div>
                 {grant.state === 'active' ? (
-                  <div className={r.more}>
+                  <div className={`${f.folds} ${f.pastTile}`}>
                     <details data-testid="connection-revoke">
                       <summary className="fold">Revoke…</summary>
                       <p className="hint">

@@ -6,6 +6,7 @@ import { safeNextPath } from '@/lib/session';
 import { accessLobbySignInAction, signInAction } from './actions';
 import { accessLobbyMessage } from './accesslobby/flow';
 import { accessLobbyStatus } from './accesslobby/start';
+import s from './signin.module.css';
 
 const SIGNED_OUT: Record<string, string> = {
   all: 'Signed out on every device.',
@@ -30,7 +31,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
   const otherAccount = accessLobbyCode === 'no_access' || accessLobbyCode === 'not_linked';
   const freshLogin = otherAccount || accessLobbyCode === 'session_ended' || accessLobbyCode === 'email_not_verified';
   return (
-    <section>
+    <section className={s.column}>
       {/* ADR-0015 §10: whoever signed out or is about to sign in, the copies kept for reading offline go. */}
       <ClearOfflineStore />
       <h1>Sign in</h1>
@@ -63,7 +64,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
           </details>
         </div>
       ) : null}
-      <p className="lede" data-testid="page-purpose">Sign in with your POII login and password. You stay signed in until you sign out or the session expires.</p>
+      <p className="lede" data-testid="page-purpose">POII keeps what you said, what you decided and where it came from. Sign in with your POII login and password. You stay signed in until you sign out or the session expires.</p>
       <ActionForm action={signInAction} className="card stack" aria-label="Sign in" testId="signin-form">
         <input type="hidden" name="next" value={next} />
         <label htmlFor="signin-login">Login</label>
@@ -87,8 +88,13 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
           </div>
         </ActionForm>
       ) : null}
+      <details className="hint" data-testid="what-is-poii">
+        <summary className="fold">What is POII?</summary>
+        A record of your conversations and files, and of the decisions, facts and open questions in them. Each one quotes the words it rests on, says who confirmed it and shows
+        what it replaced, so you and any AI you use can pick up where you stopped. To join someone&rsquo;s POII, ask its owner for an invitation link.
+      </details>
       <details className="hint">
-        <summary>For the person who set up POII</summary>
+        <summary className="fold">For the person who set up POII</summary>
         On first start the API creates the owner from <span className="mono">POII_OWNER_LOGIN</span> and{' '}
         <span className="mono">POII_OWNER_BOOTSTRAP_PASSWORD</span> while no sign-in user exists. Remove the password setting afterwards.
       </details>

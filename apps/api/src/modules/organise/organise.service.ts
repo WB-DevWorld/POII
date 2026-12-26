@@ -5,7 +5,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   BrowseQuery, BrowseResponse, BrowseView, CreateFolderRequest, CreateProjectRequest, FilingRequest, FolderListResponse, FolderView, ListFoldersQuery,
-  OpenedItem, PersonSettings, ProjectView, RecentItem, RecentQuery, RecentResponse, SourceFiling, UnfilingRequest, UpdateFolderRequest,
+  OpenedItem, PersonSettings, ProjectPageResponse, ProjectTimeline, ProjectView, RecentItem, RecentQuery, RecentResponse, SourceFiling, UnfilingRequest, UpdateFolderRequest,
   UpdatePersonSettings, UpdateProjectRequest, VisitRequest, VisitResponse,
 } from '@poii/contracts';
 import { IsoTime, OpenedKind, OpenedPosition, RECENT_ITEMS_KEPT, VISIT_GAP_MINUTES } from '@poii/contracts';
@@ -24,6 +24,8 @@ import type { Exec } from '../../db/types.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { toSourceViews } from '../sources/sources.repository.js';
 import { currentRecordRows } from '../views/views.service.js';
+import { projectActivity, projectCounts } from './project-activity.js';
+import { projectTimeline } from './project-timeline.js';
 import { extentKey, extentsOf } from './recent-extent.js';
 
 type ProjectRow = typeof project.$inferSelect;
@@ -110,6 +112,22 @@ export class OrganiseService {
     requireCapability(ctx.actor, 'read');
     const row = await this.findProject(this.db.orm, ctx, id);
     return (await this.projectViews(this.db.orm, [row]))[0]!;
+  }
+
+  /** A page of a project's Timeline: its chats, files and confirmed decisions by date, newest first (project-timeline.ts). */
+  async timeline(ctx: RequestContext, projectId: string, page: { limit: number; offset: number }): Promise<ProjectTimeline> {
+    requireCapability(ctx.actor, 'read');
+    return projectTimeline(this.db.orm, ctx.workspace.id, projectId, page);
+  }
+
+  /** A project's page: the counts on its tabs, and for its Overview (`withActivity`) the days of its chart. */
+  async projectPageFigures(ctx: RequestContext, view: ProjectView, withActivity: boolean): Promise<Pick<ProjectPageResponse, 'counts' | 'activity'>> {
+    requireCapability(ctx.actor, 'read');
+    const [counts, activity] = await Promise.all([
+      projectCounts(this.db.orm, ctx.workspace.id, view.id, view.archivedAt !== null),
+      withActivity ? projectActivity(this.db.orm, ctx.workspace.id, view.id) : null,
+    ]);
+    return { counts, activity };
   }
 
   /**

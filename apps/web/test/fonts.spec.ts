@@ -55,7 +55,7 @@ function watch(page: Page) {
     const url = new URL(request.url());
     if (url.protocol === 'http:' || url.protocol === 'https:') origins.add(url.origin);
   });
-  page.on('response', (response: Response) => {
+  const onResponse = (response: Response) => {
     if (response.request().resourceType() !== 'font') return;
     fonts.push(
       (async () => ({
@@ -66,8 +66,14 @@ function watch(page: Page) {
         bytes: (await response.body()).length,
       }))(),
     );
-  });
-  return { fonts: () => Promise.all(fonts), origins };
+  };
+  page.on('response', onResponse);
+  // Read once, at the end: the listening stops there, so no answer is still being read when the page closes.
+  const read = () => {
+    page.off('response', onResponse);
+    return Promise.all(fonts);
+  };
+  return { fonts: read, count: () => fonts.length, origins };
 }
 
 /** The fonts a page preloads: `Link` headers of its own response, and <link rel="preload" as="font"> in its HTML. */
@@ -127,6 +133,18 @@ test('a cold load takes its fonts from POII itself: static build files, Geist an
     const response = await page.goto(path, { waitUntil: 'networkidle' });
     expect(response?.status() ?? 0, `${path} answers without a server error`).toBeLessThan(500);
     await fontsReady(page, path);
+    // The words in a closed fold are laid out when the browser is next idle, which can ask for one more file just after
+    // the network went quiet: wait for that, so the file is counted and its answer is read before the page closes. On a
+    // busy machine the file comes later still, so this goes on until an idle moment passes with no new file and none on
+    // its way (the load state "networkidle" was reached once already and would not wait again).
+    let files: number;
+    do {
+      files = seen.count();
+      await page.evaluate(async () => {
+        await new Promise(done => requestIdleCallback(() => setTimeout(done, 300)));
+        await document.fonts.ready;
+      });
+    } while (seen.count() > files);
     const fonts = await seen.fonts();
     const preloaded = await preloadedFonts(page, response);
     const type = await typeOf(page);

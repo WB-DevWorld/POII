@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ContextPackResponse, ProjectView, RecordDetail, ShareLinkView, SourceView } from '@poii/contracts';
+import { Crumbs } from '@/components/Crumbs';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import { apiTry, query, type Problem, type Result } from '@/lib/api';
 import { formatTime } from '@/lib/format';
@@ -8,6 +9,7 @@ import { currentMe } from '@/lib/me';
 import { isLinkFor, shareProblemMessage, shareTarget, type ShareTarget } from '@/lib/share-links';
 import { LinkRows } from './LinkRows';
 import { ShareForm } from './ShareForm';
+import s from './sharing.module.css';
 
 // Shared links (ADR-0016 slice 2), the owner's: a read-only link opens one item to anyone who has it, without an
 // account. With an item in the address (`?kind=&target=` or `?kind=picture&project=`), the page makes links to it and
@@ -105,7 +107,7 @@ export default async function SharingPage({ searchParams }: { searchParams: Sear
   if (kind && !target) {
     return (
       <section>
-        <p className="crumbs"><a href="/sharing">Shared links</a></p>
+        <Crumbs trail={[{ href: '/sharing', label: 'Shared links' }]} />
         <h1>Share</h1>
         <p className="notice warn" role="status" data-testid="sharing-unknown-item">
           This address does not name something to share. Open the item in POII and choose Share there.
@@ -133,8 +135,8 @@ export default async function SharingPage({ searchParams }: { searchParams: Sear
               {open.length ? <LinkRows links={open} labelledBy="links-open" item /> : <p className="hint">None. Nothing is shared by link now.</p>}
             </div>
             {closed.length ? (
-              <details className="card" data-testid="share-links-closed">
-                <summary id="links-closed">Links that no longer open ({closed.length})</summary>
+              <details className={`card ${s.closed}`} data-testid="share-links-closed">
+                <summary id="links-closed" className="fold">Links that no longer open ({closed.length})</summary>
                 <LinkRows links={closed} labelledBy="links-closed" item />
               </details>
             ) : null}
@@ -152,16 +154,16 @@ export default async function SharingPage({ searchParams }: { searchParams: Sear
   const kindLabel = labelOf(shareKindTerms, target.kind);
   return (
     <section>
-      <p className="crumbs"><a href="/sharing">Shared links</a></p>
+      <Crumbs trail={[{ href: '/sharing', label: 'Shared links' }]} />
       <h1 data-testid="sharing-title">Share: {item.ok ? item.data.title : kindLabel}</h1>
       {ABOUT}
       {!item.ok ? (
         <ProblemNotice problem={item.problem} title="What you want to share could not be loaded." />
       ) : (
         <>
-          <p>
+          <p className={`row ${s.item}`}>
             <span className="tag kind" data-code={target.kind}>{kindLabel}</span>{' '}
-            <a href={item.data.href} data-testid="sharing-item">Open it in POII</a>
+            <a className="link" href={item.data.href} data-testid="sharing-item">Open it in POII</a>
           </p>
           {item.data.neverSend && !item.data.refusal ? (
             <p className="notice warn" role="status" data-testid="sharing-never-send">

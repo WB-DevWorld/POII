@@ -11,7 +11,8 @@ import { signOutAction } from '@/app/signin/actions';
 import { greetingName } from '@/lib/greeting';
 import { currentMe } from '@/lib/me';
 import { menuData } from '@/lib/menu';
-import { offered, spendingFigure, spendingTodayNav } from '@/lib/navigation';
+import { initials, underPerson } from '@/lib/menu-line';
+import { menuButtonName, offered, spendingFigure, spendingTodayNav, waitingFigure, waitingWords } from '@/lib/navigation';
 import { SESSION_COOKIE } from '@/lib/session';
 import { AppNav } from './AppNav';
 import { Icon } from './Icon';
@@ -22,17 +23,34 @@ export async function Nav({ status }: { status?: ReactNode } = {}) {
   const [store, me] = await Promise.all([cookies(), currentMe()]);
   const signedIn = store.has(SESSION_COOKIE);
   const allowed = me?.allowed ?? [];
-  const data = await menuData(offered(spendingTodayNav, allowed));
-  const spent = data.spentTodayUsd;
+  const withSpending = offered(spendingTodayNav, allowed);
+  const data = await menuData(withSpending);
+  const { spentTodayUsd: spent, capTodayUsd: cap } = data;
+  // The line has no part that follows the page shown, so it is made here and the browser gets no code for it.
+  const spending = withSpending ? (
+    <a href={spendingTodayNav.href} className="menu-spending" data-testid="menu-spending">
+      <span className="menu-spending-line">
+        <span className="nav-label">{spendingTodayNav.label}</span>
+        {spent === null ? null : <span className="menu-figure">{spendingFigure(spent, cap)}</span>}
+      </span>
+      {/* Today's share of the day's limit, for the eye: the figure above says it in words. */}
+      {spent !== null && cap ? (
+        <meter className="menu-track" min={0} max={cap} value={Math.min(spent, cap)} aria-hidden="true" />
+      ) : null}
+    </a>
+  ) : null;
+  const person = greetingName(me?.actor.displayName);
   return (
     <AppNav
       signedIn={signedIn}
       allowed={allowed}
-      person={greetingName(me?.actor.displayName)}
-      waiting={data.waiting}
+      person={person}
+      initials={person ? initials(person) : undefined}
+      personHolds={underPerson(allowed)}
+      waiting={{ figure: waitingFigure(data.waiting), words: waitingWords(data.waiting), button: menuButtonName(data.waiting) }}
       projects={data.projects}
       recent={data.recent}
-      spentToday={spent === null ? null : { figure: spendingFigure(spent, data.capTodayUsd), spent, cap: data.capTodayUsd }}
+      spending={spending}
       foot={<ThemeSwitch />}
       status={status}
       signOut={

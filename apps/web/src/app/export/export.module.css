@@ -6,3 +6,79 @@
   width: fit-content;
   max-width: 100%;
 }
+
+/* The form's groups: each a plain question with its choices, divided by room and a soft line, not a box in a box. The
+   legend floats, so the line is drawn above it rather than through it; it stays the group's name. */
+.form fieldset {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) 0 0;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0;
+}
+
+.form legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+}
+
+.form legend + * {
+  clear: both;
+}
+
+.form fieldset > :global(.hint) {
+  margin: 0;
+}
+
+.form fieldset + label {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line-soft);
+}
+
+/* What a pack holds: each list under its own words, then its sources as rows: the title first, why it is in or out at
+   the end of the line, under the title where the line is too short. */
+.pack h3 {
+  margin: var(--space-5) 0 0;
+}
+
+.pack h3 + :global(.hint) {
+  margin: var(--space-1) 0 0;
+}
+
+.pack .entries {
+  margin: var(--space-1) 0 0;
+}
+
+.pack .entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding-block: var(--space-1);
+}
+
+/* In a narrow card (a phone) the reason always goes under the title, whatever the title's length. */
+@container (width < 30rem) {
+  .pack .entry {
+    padding-block: var(--space-1) var(--space-3);
+  }
+
+  .pack .entry > :first-child {
+    flex: 1 0 100%;
+  }
+}
+
+/* The title is a 44 px target of its own. */
+.pack .entry a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
+.pack .entries + details,
+.pack :global(.hint) + details {
+  margin-top: var(--space-4);
+}

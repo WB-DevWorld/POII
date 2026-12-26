@@ -7,6 +7,7 @@ import { PageNotice } from '@/components/PageNotice';
 import { apiTry } from '@/lib/api';
 import { first, type SearchParams } from '@/lib/notices';
 import { SESSION_COOKIE } from '@/lib/session';
+import f from '../settings/family.module.css';
 import { signOutAction, signOutEverywhereAction } from '../signin/actions';
 import { accessLobbyMessage } from '../signin/accesslobby/flow';
 import { accessLobbyStatus } from '../signin/accesslobby/start';
@@ -54,6 +55,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
       ) : null}
       {!signedIn ? (
         <>
+          <div className="card">
           <p data-testid="account-no-signin">This install signs everyone in as the owner automatically, so there is no sign-in to manage here.</p>
           <details data-testid="technical-details">
             <summary className="fold">Technical details</summary>
@@ -62,10 +64,11 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
               <dd>local-owner</dd>
             </dl>
           </details>
+          </div>
         </>
       ) : (
         <>
-          <p>
+          <p className={`notice ${f.wide}`}>
             You signed in {status?.sessionVia === 'accesslobby' ? 'with AccessLobby' : 'with your POII password'}. Your password always works,
             whether or not AccessLobby is connected.
           </p>

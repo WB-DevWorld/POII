@@ -19,6 +19,7 @@ import { first, type SearchParams } from '@/lib/notices';
 import { readerFoldHref } from '@/lib/folds';
 import { rowQuote } from '@/lib/rows';
 import { actorNames, suggestionsHref } from '@/lib/suggestions';
+import { Count } from '../Count';
 import s from '../labels.module.css';
 import { Crumbs } from '@/components/Crumbs';
 
@@ -125,7 +126,7 @@ export default async function LabelPage({ params, searchParams }: { params: Para
       return (
         <span className={s.target}>
           <a href={passageHref(a.sourceId, a.revisionId, a.startChar, a.endChar)} className={s.quote} data-testid="passage-link">
-            {words ? `“${words}”` : 'A passage'}
+            {words ? <mark>“{words}”</mark> : 'A passage'}
           </a>
           <span className={s.meta}>
             In <a href={`/sources/${a.sourceId}/read`}>{title}</a>
@@ -173,15 +174,24 @@ export default async function LabelPage({ params, searchParams }: { params: Para
           </span>
         ))}
       </nav>
-      <h1 className={s.labelTitle}>{label.name}</h1>
-      <p className="row tags">
-        <CodeTag terms={labelKindTerms} code={label.kind} testId="label-kind" />
-        {label.mentionType ? <CodeTag terms={mentionTypeTerms} code={label.mentionType} /> : null}
-        {label.archivedAt ? <span className="tag warn">Archived {formatDay(label.archivedAt)}</span> : null}
-      </p>
-      <p className={s.lede} data-testid="page-purpose">
-        Everything “{label.name}” is on (sources, passages and records) and the suggestions that wait for a decision.
-      </p>
+      <header className={s.head}>
+        <div className={s.headWords}>
+          <h1 className={s.labelTitle}>{label.name}</h1>
+          <p className="row tags">
+            <CodeTag terms={labelKindTerms} code={label.kind} testId="label-kind" />
+            {label.mentionType ? <CodeTag terms={mentionTypeTerms} code={label.mentionType} /> : null}
+            {label.archivedAt ? <span className="tag warn">Archived {formatDay(label.archivedAt)}</span> : null}
+          </p>
+          <p className="lede" data-testid="page-purpose">
+            Everything “{label.name}” is on (sources, passages and records) and the suggestions that wait for a decision.
+          </p>
+        </div>
+        <p className={s.headActions}>
+          <a className="button" href={labelsHref({ change: label.id }, undefined, 'change')} data-testid="label-change-link">
+            Change this label
+          </a>
+        </p>
+      </header>
       <PageNotice notice={sp.notice} />
       {label.archivedAt ? (
         <p className="notice warn" role="status">
@@ -191,58 +201,61 @@ export default async function LabelPage({ params, searchParams }: { params: Para
 
       <dl className={s.facts} data-testid="label-facts">
         {label.description ? (
-          <>
+          <div className={`${s.fact} ${s.wide}`}>
             <dt>Description</dt>
             <dd>{label.description}</dd>
-          </>
+          </div>
         ) : null}
-        <dt>Synonyms</dt>
-        <dd data-testid="label-synonyms">{label.synonyms.length ? label.synonyms.join(', ') : 'None'}</dd>
+        <div className={s.fact}>
+          <dt>Synonyms</dt>
+          <dd data-testid="label-synonyms">{label.synonyms.length ? label.synonyms.join(', ') : 'None'}</dd>
+        </div>
         {label.kind === 'topic' ? (
           <>
-            <dt>Under</dt>
-            <dd data-testid="label-broader">
-              {line.length ? <a href={`/labels/${line[line.length - 1]!.id}`}>{line.map(t => t.name).join(' › ')}</a> : 'Nothing: it is at the top of the tree'}
-            </dd>
-            <dt>Narrower topics</dt>
-            <dd data-testid="label-narrower">
-              {narrower.length
-                ? narrower.map((t, i) => (
-                    <span key={t.id}>
-                      {i ? ', ' : ''}
-                      <a href={`/labels/${t.id}`}>{t.name}</a>
-                    </span>
-                  ))
-                : 'None'}
-            </dd>
+            <div className={s.fact}>
+              <dt>Under</dt>
+              <dd data-testid="label-broader">
+                {line.length ? <a href={`/labels/${line[line.length - 1]!.id}`}>{line.map(t => t.name).join(' › ')}</a> : 'Nothing: it is at the top of the tree'}
+              </dd>
+            </div>
+            <div className={s.fact}>
+              <dt>Narrower topics</dt>
+              <dd data-testid="label-narrower">
+                {narrower.length
+                  ? narrower.map((t, i) => (
+                      <span key={t.id}>
+                        {i ? ', ' : ''}
+                        <a href={`/labels/${t.id}`}>{t.name}</a>
+                      </span>
+                    ))
+                  : 'None'}
+              </dd>
+            </div>
           </>
         ) : null}
         {label.url ? (
-          <>
+          <div className={s.fact}>
             <dt>Web address</dt>
             <dd>
               <a href={label.url} rel="noopener noreferrer nofollow">
                 {label.url}
               </a>
             </dd>
-          </>
+          </div>
         ) : null}
-        <dt>On</dt>
-        <dd>
-          {plural(label.assignmentCount, 'thing', 'things')}
-          {label.suggestionCount ? `, ${label.suggestionCount} suggested` : ''}
-        </dd>
+        <div className={s.fact}>
+          <dt>On</dt>
+          <dd>
+            {plural(label.assignmentCount, 'thing', 'things')}
+            {label.suggestionCount ? `, ${label.suggestionCount} suggested` : ''}
+          </dd>
+        </div>
       </dl>
-      <p className={s.headActions}>
-        <a className="button" href={labelsHref({ change: label.id }, undefined, 'change')} data-testid="label-change-link">
-          Change this label
-        </a>
-      </p>
       {!assignmentsResult.ok ? <ProblemNotice problem={assignmentsResult.problem} title="What it is on could not be shown." /> : null}
 
       <section className={s.panel} aria-labelledby="waiting-title" id="waiting" data-testid="label-waiting">
         <h2 id="waiting-title" className={s.panelTitle}>
-          Suggestions waiting · {suggestions?.total ?? 0}
+          Suggestions waiting<Count n={suggestions?.total ?? 0} />
         </h2>
         {!suggestionsResult.ok ? <ProblemNotice problem={suggestionsResult.problem} title="The suggestions could not be loaded." /> : null}
         {waiting.length ? (
@@ -282,15 +295,15 @@ export default async function LabelPage({ params, searchParams }: { params: Para
         <h2 id="on-title" className={s.panelTitle}>
           What it is on
         </h2>
-        <h3 className={s.groupTitle}>Sources · {confirmed.sources.length}</h3>
+        <h3 className={s.onTitle}>Sources<Count n={confirmed.sources.length} /></h3>
         <OnList items={confirmed.sources} testId="on-sources" empty="No source carries it as a whole. To put it on one, open the source and use “Add a label”." />
-        <h3 className={s.groupTitle}>Passages · {confirmed.passages.length}</h3>
+        <h3 className={s.onTitle}>Passages<Count n={confirmed.passages.length} /></h3>
         <OnList
           items={confirmed.passages}
           testId="on-passages"
           empty="It is on no passage. To put it on one, select the passage while reading a source and choose to label it."
         />
-        <h3 className={s.groupTitle}>Records · {confirmed.records.length}</h3>
+        <h3 className={s.onTitle}>Records<Count n={confirmed.records.length} /></h3>
         <OnList
           items={confirmed.records}
           testId="on-records"
@@ -324,7 +337,7 @@ function SourcesCarrying({ label, browse, problem, offset }: { label: LabelView;
   return (
     <section className={s.panel} aria-labelledby="carrying-title" data-testid="label-sources">
       <h2 id="carrying-title" className={s.panelTitle}>
-        Sources that carry it · {browse?.total ?? 0}
+        Sources that carry it<Count n={browse?.total ?? 0} />
       </h2>
       <p className={s.hint}>On the source itself or on one of its passages, confirmed.</p>
       {problem ? <ProblemNotice problem={problem} title="The sources could not be shown." /> : null}

@@ -117,7 +117,7 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
       <div className={s.head}>
         <div className={s.headWords}>
           <h1>The current picture</h1>
-          <p className={s.lede} data-testid="page-purpose">
+          <p className="lede" data-testid="page-purpose">
             What is decided now, what is still open and what waits for review, each leading back to where it was said.
           </p>
         </div>
@@ -283,11 +283,11 @@ export default async function PicturePage({ searchParams }: { searchParams: Sear
         {waiting.ok ? (
           waiting.data.length ? (
             <>
-              <p>
+              <p className={s.intro}>
                 {waitingN === 1 ? 'One suggestion waits' : `${waitingWords} suggestions wait`}{' '}
                 for someone with authority to confirm or reject. Until then, they are not part of this picture.
               </p>
-              <p>
+              <p className={s.review}>
                 {/* Quiet: the page's main action, "Review the N waiting", is in its head. */}
                 <a className="button secondary" href="/records?reviewState=candidate">Review them</a>
               </p>
