@@ -82,7 +82,7 @@ test('consent_required: no approval, one ended (each way it ends) or one expired
   const words = (details: Record<string, unknown> | null) => explainAiCode('consent_required', refusalOf(details ? { details } : null, 'once'))!;
   assert.match(words({ reason: 'unknown' }), /no approval of yours in force.*nothing was sent\. Approve again, or ask every time instead\./);
   assert.match(words(null), /no approval of yours in force/);
-  assert.match(words({ reason: 'expired', expiredAt: '2026-12-05T09:00:00.000Z' }), /^Your approval expired on 2026-12-05 09:00 UTC, so nothing was sent\./);
+  assert.match(words({ reason: 'expired', expiredAt: '2026-12-05T09:00:00.000Z' }), /^Your approval expired on 5 Dec 2026, 09:00 UTC, so nothing was sent\./);
   assert.match(words({ reason: 'ended', endReason: 'withdrawn' }), /^Your approval was withdrawn, so nothing was sent\./);
   assert.match(words({ reason: 'ended', endReason: 'replaced' }), /replaced by a newer one.*Reload the page/);
   assert.equal(words({ reason: 'ended', endReason: 'never_send' }), NEVER_SEND_AFTER_APPROVAL);

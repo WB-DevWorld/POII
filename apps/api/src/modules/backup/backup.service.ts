@@ -28,6 +28,7 @@ import type { IdentityPort } from '../../ports/identity.js';
 import type { StoragePort } from '../../ports/storage.js';
 import { moveRestoreJob } from '../jobs/jobs.service.js';
 import type { BackupSource } from './backup-io.js';
+import { refuseNewerDatabase } from './newer-database.js';
 import { BackupFormatError, sniffBackup, STREAM_MEDIA_TYPE, STREAM_VERSION } from './stream-format.js';
 import {
   assertEmpty, fileTime, StreamBackup, type StreamBackupOptions, type StreamBackupResult, type StreamRestoreOptions, type StreamRestoreResult,
@@ -274,6 +275,7 @@ export class BackupService {
     requireCapability(ctx.actor, 'backup');
     const ws = ctx.workspace.id;
     const data = await this.db.orm.transaction(async tx => {
+      await refuseNewerDatabase(tx);
       const wsRow = (await tx.select().from(workspace).where(eq(workspace.id, ws)))[0]!;
       const actors = await tx.select().from(actor).where(eq(actor.workspaceId, ws)).orderBy(asc(actor.createdAt), asc(actor.id));
       const sources = await tx.select().from(source).where(eq(source.workspaceId, ws)).orderBy(asc(source.createdAt), asc(source.id));

@@ -15,6 +15,7 @@ import { aiCostBasisTerms, aiOutcomeTerms, aiSentUnavailableTerms, aiTaskTerms, 
 import { currentMe } from '@/lib/me';
 import { first, type SearchParams } from '@/lib/notices';
 import { SETTINGS_CRUMB } from '@/lib/settings-page';
+import f from '../../../family.module.css';
 import { ApprovalCard } from '../../Approvals';
 import s from './approval.module.css';
 
@@ -29,7 +30,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
   const [detail, me] = await Promise.all([apiTry<AiConsentDetail>(`/v1/ai/consents/${encodeURIComponent(id)}`), currentMe()]);
   const crumbs = (
     <p className="crumbs">
-      <a href={SETTINGS_CRUMB.href}>{SETTINGS_CRUMB.label}</a> / <a href="/settings/ai">AI spending</a> / <a href="/settings/ai#approvals">Your AI approvals</a>
+      <a href={SETTINGS_CRUMB.href}>{SETTINGS_CRUMB.label}</a> <a href="/settings/ai">AI spending</a> <a href="/settings/ai#approvals">Your AI approvals</a>
     </p>
   );
   if (!detail.ok) {
@@ -65,6 +66,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
         </p>
       ) : null}
       <ApprovalCard consent={consent} actorId={me?.actor.id ?? null} detail />
+      <div className={`card ${s.uses}`}>
       <h2 id="uses-heading">What it was used for</h2>
       {consent.uses.length ? (
         // Rows, not a table (owner decision 16): each use leads with when it was, then the task, the model's tier and the
@@ -80,6 +82,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
         </p>
       )}
       {consent.uses.length >= 100 ? <p className="hint">The newest 100 uses are listed.</p> : null}
+      </div>
       {/* ADR-0023 §6: the ids and codes are out of the reading flow, at the end, closed until opened. */}
       <details className={`card ${s.details}`} data-testid="technical-details">
         <summary className="fold">Technical details (ids and codes used by the API and agents)</summary>
@@ -125,12 +128,12 @@ function UseRow({ use }: { use: AiConsentUse }) {
           </p>
         </div>
       </div>
-      <dl className={r.figures}>
+      <dl className={f.figures}>
         <div>
           <dt>Cost</dt>
           <dd>
             {formatUsd(use.costUsd)}{' '}
-            <span className="hint" data-code={use.basis} title={codeTitle(aiCostBasisTerms, use.basis)}>{labelOf(aiCostBasisTerms, use.basis)}</span>
+            <span className={`hint ${f.under}`} data-code={use.basis} title={codeTitle(aiCostBasisTerms, use.basis)}>{labelOf(aiCostBasisTerms, use.basis)}</span>
           </dd>
         </div>
         <div>
@@ -138,7 +141,7 @@ function UseRow({ use }: { use: AiConsentUse }) {
           <dd>{use.outcome ? <span data-code={use.outcome} title={codeTitle(aiOutcomeTerms, use.outcome)}>{labelOf(aiOutcomeTerms, use.outcome)}</span> : '—'}</dd>
         </div>
       </dl>
-      <div className={r.more}>
+      <div className={f.folds}>
         <p className={r.actions}>
           {sentHref ? (
             <a href={sentHref} data-testid="ai-approval-use-sent">

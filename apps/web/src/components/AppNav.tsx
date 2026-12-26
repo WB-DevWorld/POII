@@ -14,10 +14,10 @@
 // inert" in a browser that lacks the style, and Ctrl K, which moves to "Search or jump to".
 import type { Capability } from '@poii/contracts';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  accountNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuButtonName, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, settingsNav,
-  sharingNav, showsMenu, spendingTodayNav, waitingFigure, waitingNav, waitingWords, type MenuLink, type NavItem,
+  accountNav, connectorNav, MENU_ID, MENU_SEARCH_ID, menuWords, moreNav, newChatNav, offered, peopleNav, primaryNav, searchNav, settingsNav,
+  sharingNav, showsMenu, waitingNav, type MenuLink, type NavItem,
 } from '@/lib/navigation';
 import { BrandMark, Icon, type IconName } from './Icon';
 
@@ -29,6 +29,7 @@ const ALL_PROJECTS: MenuLink = { href: '/files#projects', label: menuWords.allPr
 const WAITING_COUNT_ID = 'menu-waiting-count';
 const SEARCH_HINT_ID = 'menu-search-hint';
 const PERSON_ID = 'menu-person';
+const ADVANCED_ID = 'menu-advanced';
 
 /** The switch that turns the reading view's keys off (components/ReaderKeys.tsx): Ctrl K follows it (ADR-0023 §4). */
 const SHORTCUTS_SETTING = 'poii-reader-keys';
@@ -52,6 +53,22 @@ function NavLink({ item, current, testId, short = false, describedBy, icon }: { 
 }
 
 /**
+ * The name of a project or a recent item, kept to about one line of the menu as the New look draws it. A longer one
+ * ends at a word with "…": the rest is still in the link's text, so its name is whole for assistive technology, and
+ * the title shows it. The cut is by characters, never by the width of the box, so a name in view stays whole when the
+ * reader spaces the text out (WCAG 1.4.12): it wraps.
+ */
+function LineName({ link: { label, cut } }: { link: MenuLink }) {
+  if (!cut) return <span className="nav-label">{label}</span>;
+  return (
+    <span className="nav-label nav-cut" title={label}>
+      {label.slice(0, cut)}
+      <span className="visually-hidden">{label.slice(cut)}</span>
+    </span>
+  );
+}
+
+/**
  * A list of plain links: the projects (each after a small square in one of four colours, as the New look draws them,
  * only to tell them apart at a glance; the name says which project it is) and what the person opened last.
  */
@@ -62,7 +79,7 @@ function PlainLinks({ links, labelledBy, testId, last, dots = false }: { links: 
         <li key={link.href}>
           <a href={link.href} className="nav-item">
             {dots ? <span className={`nav-dot nav-dot-${index % 4}`} aria-hidden="true" /> : null}
-            <span className="nav-label">{link.label}</span>
+            <LineName link={link} />
           </a>
         </li>
       ))}
@@ -78,21 +95,16 @@ function PlainLinks({ links, labelledBy, testId, last, dots = false }: { links: 
   );
 }
 
-/** Initials for the person's round badge at the foot of the menu: "Sam Lee" gives "SL". */
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const letters = (words.length > 1 ? [words[0], words[words.length - 1]] : words).map(word => (word ? [...word][0] : '') ?? '');
-  return letters.join('').toLocaleUpperCase();
-}
-
 export function AppNav({
   signedIn,
   allowed,
   person,
+  initials,
+  personHolds,
   waiting,
   projects,
   recent,
-  spentToday,
+  spending,
   signOut,
   foot,
   status,
@@ -102,12 +114,16 @@ export function AppNav({
   allowed: readonly Capability[];
   /** The person's name, over the lists and setup pages at the foot; null when POII has none to show. */
   person: string | null;
-  /** Records awaiting review, up to the most the API counts; null when not known. */
-  waiting: number | null;
+  /** Their initials, for the round badge; undefined without a name. */
+  initials: string | undefined;
+  /** What their row holds, said under the name: "Settings, people, backup". */
+  personHolds: string;
+  /** Records awaiting review: the figure, null when none or not known, and it in words, there and on the menu button. */
+  waiting: { figure: string | null; words: string | null; button: string };
   projects: MenuLink[];
   recent: MenuLink[];
-  /** What AI cost today, as words ("USD 0.03 of 2.00") with the figures for its track; null when not offered or not known. */
-  spentToday: { figure: string; spent: number; cap: number | null } | null;
+  /** What AI cost today, with its track (Nav); null when not offered. */
+  spending: ReactNode;
   signOut: ReactNode;
   /**
    * What sits at the very foot, after the person's fold: the theme switch (ADR-0023 §3). Outside the fold, so it is in
@@ -164,7 +180,7 @@ export function AppNav({
 
   const isCurrent = (item: NavItem) => item.current(pathname, new URLSearchParams(search.toString()));
   const more = [settingsNav, ...moreNav, peopleNav, sharingNav, connectorNav].filter(item => offered(item, allowed)).concat(signedIn ? [accountNav] : []);
-  const figure = waitingFigure(waiting);
+  const { figure } = waiting;
 
   return (
     <nav aria-label="Primary" className="app-nav" data-testid="primary-nav">
@@ -217,7 +233,7 @@ export function AppNav({
                   {counted ? (
                     <span id={WAITING_COUNT_ID} className="menu-count" data-testid="menu-waiting-count">
                       <span aria-hidden="true">{figure}</span>
-                      <span className="visually-hidden">{waitingWords(waiting)}</span>
+                      <span className="visually-hidden">{waiting.words}</span>
                     </span>
                   ) : null}
                 </li>
@@ -235,33 +251,32 @@ export function AppNav({
             </div>
           ) : null}
           <div className="menu-foot">
-            {offered(spendingTodayNav, allowed) ? (
-              <a href={spendingTodayNav.href} className="menu-spending" data-testid="menu-spending">
-                <span className="menu-spending-line">
-                  <span className="nav-label">{spendingTodayNav.label}</span>
-                  {spentToday ? <span className="menu-figure">{spentToday.figure}</span> : null}
-                </span>
-                {/* Today's share of the day's limit, for the eye: the figure above says it in words. */}
-                {spentToday?.cap ? (
-                  <meter className="menu-track" min={0} max={spentToday.cap} value={Math.min(spentToday.spent, spentToday.cap)} aria-hidden="true" />
-                ) : null}
-              </a>
-            ) : null}
+            {spending}
             {status}
             {/* The person: one row with their initials and name that folds open their lists and setup pages and Sign out
                 (a <details>, so it works without script; open on a page it holds). The round badge with the initials is
                 drawn by the stylesheet from data-initials, so the name reads once. */}
             <details className="menu-person-fold" open={more.some(isCurrent)} data-testid="menu-person">
-              <summary className="nav-item menu-person" data-initials={person ? initials(person) : undefined}>
-                <span id={PERSON_ID} className="nav-label">{person ?? menuWords.noName}</span>
+              <summary className="nav-item menu-person" data-initials={initials}>
+                <span className="nav-label menu-person-words">
+                  <span id={PERSON_ID}>{person ?? menuWords.noName}</span>
+                  {/* What the row holds, as the New look says it; only the parts this person has. */}
+                  <span className="menu-person-hint">{personHolds}</span>
+                </span>
               </summary>
-              <ul className="nav-list nav-secondary" aria-labelledby={PERSON_ID}>
-                {more.map(item => (
-                  <li key={item.href}>
-                    <NavLink item={item} current={isCurrent(item)} testId={NAV_TEST_IDS.get(item)} />
-                  </li>
-                ))}
-              </ul>
+              {/* The everyday pages, then the rarely needed ones under "Advanced", in the same fold: nothing is a step further. */}
+              {[false, true].map(advanced => (
+                <Fragment key={String(advanced)}>
+                  {advanced ? <p id={ADVANCED_ID} className="nav-group-title">{menuWords.advanced}</p> : null}
+                  <ul className="nav-list nav-secondary" aria-labelledby={advanced ? ADVANCED_ID : PERSON_ID}>
+                    {more.filter(item => !!item.advanced === advanced).map(item => (
+                      <li key={item.href}>
+                        <NavLink item={item} current={isCurrent(item)} testId={NAV_TEST_IDS.get(item)} />
+                      </li>
+                    ))}
+                  </ul>
+                </Fragment>
+              ))}
               {signOut}
             </details>
             {foot}
@@ -269,9 +284,9 @@ export function AppNav({
         </div>
         {/* After the menu, so that on the rail it comes after the ways in, where the stylesheet draws it, in the same order
             for the eye and for Tab (WCAG 2.4.3). On a phone it is the top bar's only part of the menu. */}
-        <button ref={opener} type="button" className="nav-item menu-open" popoverTarget={MENU_ID} data-testid="menu-open">
+        <button ref={opener} type="button" className="nav-item menu-open" popoverTarget={MENU_ID} data-testid="menu-open" data-initials={initials}>
           <Icon name="menu" />
-          <span className="nav-label">{menuButtonName(waiting)}</span>
+          <span className="nav-label">{waiting.button}</span>
           <span className="nav-short" aria-hidden="true">{menuWords.title}</span>
           {figure ? <span className="menu-count" aria-hidden="true">{figure}</span> : null}
         </button>

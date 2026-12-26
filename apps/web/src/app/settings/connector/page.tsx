@@ -4,13 +4,16 @@ import { ActionForm, SubmitButton } from '@/components/ActionForm';
 import { Icon } from '@/components/Icon';
 import { ProblemNotice } from '@/components/ProblemNotice';
 import r from '@/components/SettingsRows.module.css';
+import f from '../family.module.css';
 import { SettingsCrumb } from '@/components/SettingsCrumb';
 import { apiTry } from '@/lib/api';
+import { captureView } from '@/lib/connector-capture';
 import { activeConnections, listState, orderClients, orderGrants } from '@/lib/connector-clients';
 import { formatDay, formatTime } from '@/lib/format';
 import { codeTitle, connectorGrantStateTerms, connectorRegisteredByTerms, connectorScopeTerms, labelOf } from '@/lib/labels';
 import { linkOrigin } from '@/lib/link-origin';
 import { disableClientAction, revokeConnectionAction } from './actions';
+import { CaptureSection, readCapture } from './CaptureSection';
 import { RegisterForm } from './RegisterForm';
 
 // Assistants: the connector's clients and connections (ADR-0015 §13), laid out as the New look's connections drawing
@@ -21,8 +24,8 @@ import { RegisterForm } from './RegisterForm';
 // (app/connector/authorize) when it connects. Here the owner also disables an assistant (every connection it has
 // stops) or revokes one connection. The API decides who may (`manage_connectors`, the owner) and answers 404 on all of
 // it while the connector is off: the page then says so instead, and someone without the capability gets a plain
-// sentence, not an error. Only what the API offers is shown: the drawing's hook row (Claude Code) and what each
-// assistant saved have no API yet, so they are left out.
+// sentence, not an error. Under it, CaptureSection (ADR-0026 §5) shows
+// the tools that save their chats here, the hook (Claude Code) among them, and what each saved.
 
 export const metadata: Metadata = { title: 'Assistants' };
 export const dynamic = 'force-dynamic';
@@ -30,10 +33,12 @@ export const dynamic = 'force-dynamic';
 /** Where the owner's checklist to switch the connector on lives (the repository is public). */
 const RUNBOOK = 'docs/runbooks/staging-deploy.md';
 
-export default async function AssistantsPage() {
-  const [clients, grants] = await Promise.all([
+export default async function AssistantsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const view = captureView(await searchParams);
+  const [clients, grants, capture] = await Promise.all([
     apiTry<ConnectorClientView[]>('/v1/connector/clients'),
     apiTry<ConnectorGrantView[]>('/v1/connector/grants'),
+    readCapture(view),
   ]);
   const refused = !clients.ok ? listState(clients.problem) : !grants.ok ? listState(grants.problem) : null;
 
@@ -55,6 +60,7 @@ export default async function AssistantsPage() {
             <dd>{RUNBOOK}, “The connector”</dd>
           </dl>
         </details>
+        <CaptureSection connector={null} view={view} data={capture} />
       </section>
     );
   }
@@ -110,7 +116,7 @@ export default async function AssistantsPage() {
               const connected = connectedCount.get(client.clientId) ?? 0;
               return (
                 <li key={client.clientId} className={r.row} data-client-id={client.clientId} data-disabled={client.disabled ? '' : undefined}>
-                  <div className={r.head}>
+                  <div className={`${r.head} ${f.top}`}>
                     <span className={r.tile}><Icon name="connector" /></span>
                     <div className={r.text}>
                       <p className={r.title} data-testid="client-name">{client.name}</p>
@@ -134,12 +140,12 @@ export default async function AssistantsPage() {
                       </p>
                     </div>
                     {client.disabled ? (
-                      <p className={r.tags}>
+                      <p className={`${r.tags} ${f.tags}`}>
                         <span className="tag danger" data-code="disabled">Disabled</span>
                       </p>
                     ) : null}
                   </div>
-                  <div className={r.more}>
+                  <div className={`${f.folds} ${f.pastTile}`}>
                     {client.disabled ? null : (
                       <details data-testid="client-disable">
                         <summary className="fold">Disable…</summary>
@@ -182,7 +188,7 @@ export default async function AssistantsPage() {
           <ul className={r.rows} aria-labelledby="connector-connections-title" data-testid="connector-connection-list">
             {orderGrants(grants.data).map(grant => (
               <li key={grant.id} className={r.row} data-connection-id={grant.id} data-state={grant.state}>
-                <div className={r.head}>
+                <div className={`${r.head} ${f.top}`}>
                   <span className={r.tile}><Icon name="connector" /></span>
                   <div className={r.text}>
                     <p className={r.title}>{grant.assistantDisplayName}</p>
@@ -200,7 +206,7 @@ export default async function AssistantsPage() {
                       connected {formatTime(grant.createdAt)} · last used {grant.lastUsedAt ? formatTime(grant.lastUsedAt) : 'not yet'}
                     </p>
                   </div>
-                  <p className={r.tags}>
+                  <p className={`${r.tags} ${f.tags}`}>
                     <span className={`tag ${grant.state === 'active' ? 'ok' : 'danger'}`} data-code={grant.state} title={codeTitle(connectorGrantStateTerms, grant.state)}>
                       {labelOf(connectorGrantStateTerms, grant.state)}
                       {grant.state === 'revoked' && grant.revokedAt ? ` ${formatDay(grant.revokedAt)}` : ''}
@@ -208,7 +214,7 @@ export default async function AssistantsPage() {
                   </p>
                 </div>
                 {grant.state === 'active' ? (
-                  <div className={r.more}>
+                  <div className={`${f.folds} ${f.pastTile}`}>
                     <details data-testid="connection-revoke">
                       <summary className="fold">Revoke…</summary>
                       <p className="hint">
@@ -227,6 +233,8 @@ export default async function AssistantsPage() {
           </ul>
         )}
       </div>
+
+      <CaptureSection connector={{ grants: grants.ok ? grants.data : null }} view={view} data={capture} />
     </section>
   );
 }

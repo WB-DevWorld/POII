@@ -123,12 +123,12 @@ test('an approval in words: its scope, what it spent and what is left of its own
     consentUseWords({ ...c, ceilingUsd: null, remainingUsd: null, calls: 2, estimatedUsd: 0.4, spentUsd: 0.42 }),
     '$0.4200 spent over 2 AI calls, of which $0.4000 is an estimate; no limit of its own (the daily and monthly limits still apply)',
   );
-  assert.equal(consentTimeWords(c), 'until 2026-12-05 09:00 UTC');
-  assert.equal(consentTimeWords({ ...c, state: 'expired' }), 'expired 2026-12-05 09:00 UTC');
-  assert.equal(consentTimeWords({ ...c, state: 'ended', endedAt: '2026-12-04T09:30:00.000Z' }), 'ended 2026-12-04 09:30 UTC');
+  assert.equal(consentTimeWords(c), 'until 5 Dec 2026, 09:00 UTC');
+  assert.equal(consentTimeWords({ ...c, state: 'expired' }), 'expired 5 Dec 2026, 09:00 UTC');
+  assert.equal(consentTimeWords({ ...c, state: 'ended', endedAt: '2026-12-04T09:30:00.000Z' }), 'ended 4 Dec 2026, 09:30 UTC');
   assert.equal(
     grantedWords({ ...c, ceilingUsd: null, tasks: [c.tasks[1]!] }),
-    'Standing approval given for Anthropic: Finding decisions at Standard (claude-sonnet-5-5), with no limit of its own, until 2026-12-05 09:00 UTC.',
+    'Standing approval given for Anthropic: Finding decisions at Standard (claude-sonnet-5-5), with no limit of its own, until 5 Dec 2026, 09:00 UTC.',
   );
 });
 

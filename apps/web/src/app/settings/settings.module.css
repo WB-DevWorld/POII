@@ -24,3 +24,38 @@
 .apart {
   margin: var(--space-3) 0 0;
 }
+
+/* The small line is plain text, not a link's words: only the label carries the weight. */
+.link {
+  font-weight: 400;
+}
+
+/* The list opens its card, with no heading above it: the card's own room is enough over the first row. */
+li:first-child > .link {
+  padding-top: var(--space-1);
+}
+
+/* The quiet mark that the row leads on, as the New look draws "All projects": decoration, the label is the link. */
+.on {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.on :global(.icon) {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.link:hover .on {
+  color: var(--fg);
+}
+
+/* The theme's card: its label heads it as every card's title does, level with the choices under it. */
+.theme legend {
+  margin-bottom: var(--space-2);
+  padding-inline: 0;
+  color: var(--fg);
+  font-size: var(--text-card);
+  font-weight: 600;
+}

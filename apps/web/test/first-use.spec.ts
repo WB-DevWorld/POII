@@ -68,7 +68,9 @@ async function fiveTasks(page: Page, testInfo: TestInfo, size: string) {
   await page.getByTestId('start-bring').getByRole('link', { name: 'Upload a file' }).click();
   await page.locator('#src-file').setInputFiles({ name: PLANT_SALE_FILE, mimeType: 'text/markdown', buffer: Buffer.from(PLANT_SALE_CHAT) });
   await page.getByRole('button', { name: 'Save source', exact: true }).click();
-  await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?notice=created-read$/, AFTER_SEND);
+  // Pressed before the page's scripts have loaded, the form is sent by the browser itself, which keeps the place in the
+  // page (#src-file, where "Upload a file" led) through the redirect. The same page opens either way.
+  await expect(page).toHaveURL(/\/sources\/[0-9a-f-]{36}\/read\?notice=created-read(#src-file)?$/, AFTER_SEND);
   await expect(page.getByTestId('notice')).toHaveText('Saved. Select a passage to mark a decision.');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(PLANT_SALE_FILE);
   await noSidewaysScroll(page, 'after saving');

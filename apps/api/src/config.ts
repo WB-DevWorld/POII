@@ -1,7 +1,7 @@
 import { aiConfig, aiEnabledSetting, type AiSettings } from './ai/settings.js';
 import {
-  accessLobbySettings, authSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, type AccessLobbySettings,
-  type AuthSettings, type ConnectorSettings,
+  accessLobbySettings, authSettings, captureSettings, connectorSettings, identitySettings, metricsTokenSetting, webBaseUrlSetting, type AccessLobbySettings,
+  type AuthSettings, type CaptureSettings, type ConnectorSettings,
 } from './auth/settings.js';
 import { errorTrackingSettings, type ErrorTrackingSettings } from './error-tracking/event.js';
 import { refuseAgePrivateKeys } from './modules/backup/age-stage.js';
@@ -15,8 +15,8 @@ export {
   type AiProviderSetting, type AiProviderSettings, type AiSettings, type AiTierSetting,
 } from './ai/settings.js';
 export {
-  ACCESSLOBBY_WEB_PATHS, accessLobbySettings, CONNECTOR_MCP_PATH, connectorSettings, MAX_PASSWORD_LENGTH, MIN_METRICS_TOKEN_LENGTH,
-  MIN_PASSWORD_LENGTH, MIN_SESSION_SECRET_LENGTH, type AccessLobbySettings, type AuthSettings, type ConnectorSettings,
+  ACCESSLOBBY_WEB_PATHS, accessLobbySettings, captureSettings, CONNECTOR_MCP_PATH, connectorSettings, MAX_PASSWORD_LENGTH, MIN_METRICS_TOKEN_LENGTH,
+  MIN_PASSWORD_LENGTH, MIN_SESSION_SECRET_LENGTH, type AccessLobbySettings, type AuthSettings, type CaptureSettings, type ConnectorSettings,
 } from './auth/settings.js';
 
 export interface Settings {
@@ -55,6 +55,8 @@ export interface Settings {
   accesslobbyRefused: string | null;
   /** ADR-0015 §13: the connector (OAuth authorisation server and MCP endpoint). Null unless POII_CONNECTOR_ENABLED=true. */
   connector: ConnectorSettings | null;
+  /** ADR-0026: saving chats from connected tools. Null unless POII_CAPTURE_ENABLED=true (every /v1/captures route is 404). */
+  capture: CaptureSettings | null;
   /** ADR-0017: how often the job runner looks for work. */
   jobs: { pollMs: number };
   /** ADR-0017: resumable uploads. */
@@ -133,6 +135,7 @@ export function config(env: NodeJS.ProcessEnv = process.env, options: ConfigOpti
     ai: aiConfig(env), // #13 AI
     ...accessLobbyOrRefusal(env, identityAdapter, options), // #17 AccessLobby OIDC
     connector: connectorSettings(env, identityAdapter, auth.apiBaseUrl), // ADR-0015 §13 connector
+    capture: captureSettings(env), // ADR-0026, read in auth/settings.ts
   };
 }
 

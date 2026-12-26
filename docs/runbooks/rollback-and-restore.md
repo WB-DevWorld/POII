@@ -12,6 +12,7 @@ Use when a deployed digest misbehaves and the previous digest ran correctly.
 2. In Dokploy, set `API_IMAGE` and `WEB_IMAGE` of the affected environment to the previous digests and redeploy. The `migrate` service runs again and is a no-op for migrations already applied. An image built before the containers ran as a normal user runs as root again; that is harmless, and the next deploy's `storage-init` gives whatever it wrote back to the app user ([staging-deploy.md, The Compose service](staging-deploy.md#the-compose-service)).
 3. Check `GET /health/ready` reports the previous `version` (SHA) and `status: ready`.
 4. Record the observation in `LIVE-ENVIRONMENT-FACTS.md` with the time and digests.
+5. If the newer version ran migrations, the previous version refuses to make backups until you roll forward (`database_newer`; the scheduled run shows `failed`). That is on purpose: its backup would leave the newer data out. Keep the newer version's last backup, take a `pg_dump -Fc` and a copy of the storage volume while you stay on the previous version, and make a new backup after rolling forward ([backup-and-restore-drill.md](backup-and-restore-drill.md)). A version older than this check makes such a backup without saying so: never count one made after a rollback as good.
 
 Expand/contract migrations (ADR-0003) mean the previous application runs against the newer schema. A contract migration is only shipped after the previous digest is no longer a rollback target.
 

@@ -44,8 +44,8 @@ test('the cost under a reply: this call and how it was found, the source so far,
   assert.deepEqual(lines.map(l => l.label), ['This reply', 'AI on this source so far', 'Left today with Anthropic', 'Left this month with Anthropic']);
   assert.equal(lines[0]!.value, '$0.0156, from the usage Anthropic reported (1,834 tokens in, 412 out), at the list prices as of 3 Dec 2026');
   assert.equal(lines[1]!.value, '$0.0288 over 2 AI calls');
-  assert.equal(lines[2]!.value, '$1.98 of $2.00; starts again 2026-12-11 00:00 UTC');
-  assert.equal(lines[3]!.value, '$19.50 of $20.00; starts again 2027-01-01 00:00 UTC');
+  assert.equal(lines[2]!.value, '$1.98 of $2.00; starts again 11 Dec 2026, 00:00 UTC');
+  assert.equal(lines[3]!.value, '$19.50 of $20.00; starts again 1 Jan 2027, 00:00 UTC');
 });
 
 test('ADR-0018 §4: a reply names the tokens read from the cache, and every cost says which prices it used', () => {
@@ -86,7 +86,7 @@ test('estimates are said to be estimates; a refused call says nothing was counte
   assert.equal(costBasisWords('reported', 'OpenAI', { inputTokens: null, outputTokens: null }), 'from the usage OpenAI reported, at the list price');
   assert.equal(totalWords({ ...cost.total, totalUsd: 0.5, estimatedUsd: 0.25, calls: 1 }), '$0.5000 over 1 AI call, of which $0.2500 is an estimate');
   const atCap = replyCostLines({ ...cost, daily: { ...cost.daily, spentUsd: 2, remainingUsd: 0 } }, 'openai');
-  assert.equal(atCap[2]!.value, '$0.00 of $2.00; starts again 2026-12-11 00:00 UTC');
+  assert.equal(atCap[2]!.value, '$0.00 of $2.00; starts again 11 Dec 2026, 00:00 UTC');
 });
 
 test('the warning before sending names the limit the estimate would go over: the month first, then the day', () => {
@@ -151,7 +151,7 @@ test('where a limit comes from, and the message after a change', () => {
   const stored: AiCapView = {
     provider: 'anthropic', period: 'daily', capUsd: 5, source: 'stored', settingCapUsd: 2, changedAt: '2026-12-03T10:15:00.000Z', changedByActorId: null,
   };
-  assert.equal(capSourceWords(stored, 'Sam Owner'), 'set by Sam Owner on 2026-12-03 10:15 UTC (server setting $2.00)');
+  assert.equal(capSourceWords(stored, 'Sam Owner'), 'set by Sam Owner on 3 Dec 2026, 10:15 UTC (server setting $2.00)');
   assert.equal(capSourceWords({ ...stored, source: 'setting', changedAt: null }, null), 'the server setting');
   assert.equal(changedWords([stored], 'anthropic', 'daily'), 'The Anthropic daily limit is now $5.00.');
   assert.equal(changedWords([{ ...stored, capUsd: 0 }], 'anthropic', 'daily'), 'The Anthropic daily limit is now $0.00: AI with it is stopped for the period.');

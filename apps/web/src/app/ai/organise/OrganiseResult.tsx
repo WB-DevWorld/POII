@@ -13,6 +13,7 @@ import { formatDay, formatTime } from '@/lib/format';
 import { aiTaskTerms, codeTitle, labelOf } from '@/lib/labels';
 import { previewOrganiseAction, type OrganiseSentResult } from './actions';
 import { nextPart, organiseHref, replyWords, scopeLabel } from './logic';
+import styles from './organise.module.css';
 
 type Props = {
   result: AiExecuteResponse;
@@ -33,7 +34,7 @@ export function OrganiseResult({ result, sent, sourceId, textAbove = false }: Pr
   // While the preview is above, what was sent is the same text, so it stays folded here; otherwise it shows in full.
   const showText = !textAbove || !!reuse;
   return (
-    <section className="card" data-testid="organise-result" data-outcome={result.outcome} data-reused={reuse ? 'true' : undefined} aria-live="polite">
+    <section className={`card ${styles.result}`} data-testid="organise-result" data-outcome={result.outcome} data-reused={reuse ? 'true' : undefined} aria-live="polite">
       <h2>Result</h2>
       <p className="hint" data-testid="organise-result-model" data-tier={result.tier}>
         <span data-code={result.task} title={codeTitle(aiTaskTerms, result.task)}>{labelOf(aiTaskTerms, result.task)}</span> · answered by {name} ·{' '}
@@ -117,7 +118,7 @@ export function OrganiseResult({ result, sent, sourceId, textAbove = false }: Pr
             <SentText view={sent.view} />
           ) : (
             <details>
-              <summary>The same text as the preview above: {sent.view.promptText.length} characters</summary>
+              <summary className="fold">The same text as the preview above: {sent.view.promptText.length} characters</summary>
               <SentText view={sent.view} />
             </details>
           )
@@ -140,8 +141,8 @@ export function OrganiseResult({ result, sent, sourceId, textAbove = false }: Pr
         </ActionForm>
       ) : null}
       <p className="row">
-        <a href={organiseHref({ source: sourceId })}>Organise again</a>
-        <a href={`/sources/${encodeURIComponent(sourceId)}`}>Back to the source</a>
+        <a className="link" href={organiseHref({ source: sourceId })}>Organise again</a>
+        <a className="link" href={`/sources/${encodeURIComponent(sourceId)}`}>Back to the source</a>
       </p>
     </section>
   );

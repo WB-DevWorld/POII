@@ -1,12 +1,43 @@
-/* The Backup page: progress of a backup or restore. The list of backups uses components/PlainRows.module.css. */
+/* The Backup page: progress of a backup or restore. The list of backups uses components/SettingsRows.module.css, as
+   every page that Settings gathers. */
+/* "Make a backup" and "Restore" stand one above the other, as the cards of those pages do: side by side, Restore's two
+   explanations and its file made it twice as tall and left the other half empty. */
+.pair > :global(.card) {
+  margin-top: var(--space-4);
+}
+
+/* The file to restore: the same 12 px corners as every other field, its button inside them. */
+input.file[type='file'] {
+  border-radius: var(--radius-field);
+}
+
+input.file[type='file']::file-selector-button {
+  min-height: calc(var(--control-height) - var(--space-2));
+  border-radius: var(--radius);
+}
+
+/* What can be done with a backup, and its details, level on one line while they fit. */
+.under > * {
+  margin-block: 0;
+}
+
+.under > :global(.hint) {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
 /* The Backups card sits under the pair of cards above it with the gap cards keep between them; `.card + .card`
-   does not reach it, as the pair is in a grid. */
+   does not reach it, as the pair is in a box of its own. */
 .listCard {
   margin-top: var(--space-4);
 }
 
 .progress {
-  margin: 0.75rem 0;
+  margin: var(--space-4) 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg); /* a well, as a notice is: something is happening */
+  background: var(--surface-2);
 }
 
 .progress p {

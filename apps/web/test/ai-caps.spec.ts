@@ -2,6 +2,7 @@ import type { AiCapsResponse, AiUsageResponse } from '@poii/contracts';
 import { formatUsd } from '../src/lib/ai-spending';
 import { openPersonMenu } from './menu';
 import { expect, test } from './security-guard';
+import { formatDay } from '../src/lib/format';
 
 // AI spending (ADR-0015 §11) under local-owner, as in CI's main browser run (AI off): the owner reads every limit, what
 // was spent and when each starts again, and is told why the limits cannot be changed here (no password to enter
@@ -33,8 +34,8 @@ test('AI spending: the owner finds it in the menu, reads the limits and the ledg
       await expect(row.getByTestId('cap-spent')).toHaveText(formatUsd(figures.spentUsd));
       await expect(row.getByTestId('cap-left')).toHaveText(formatUsd(figures.remainingUsd));
     }
-    await expect(card.locator('li[data-period="daily"]')).toContainText(`${usage.dayResetsAt.slice(0, 10)} 00:00 UTC`);
-    await expect(card.locator('li[data-period="monthly"]')).toContainText(`${usage.monthResetsAt.slice(0, 10)} 00:00 UTC`);
+    await expect(card.locator('li[data-period="daily"]')).toContainText(`${formatDay(usage.dayResetsAt)}, 00:00 UTC`);
+    await expect(card.locator('li[data-period="monthly"]')).toContainText(`${formatDay(usage.monthResetsAt)}, 00:00 UTC`);
   }
 
   // The owner may manage the limits, but under local-owner there is no password to enter again: no form, the reason.

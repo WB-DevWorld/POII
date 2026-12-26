@@ -1,0 +1,31 @@
+/* The pages that say something went wrong (an error, an address POII does not have, POII out of reach, an item not kept
+   for reading offline) are one family: the shared empty state (.card.empty), a title, a short line, one main button,
+   and "Technical details" centred under them, so nothing pulls the eye to a corner. */
+section.calm.calm {
+  margin-top: var(--space-5);
+  padding-block: var(--space-7);
+}
+
+section.calm.calm > p {
+  font-size: var(--text-md);
+}
+
+/* Closed, it is a quiet line in the middle; open, its rows still start at one edge. */
+section.calm.calm > details {
+  align-self: center;
+  max-width: 100%;
+}
+
+/* The mark over the page that replaces the whole document (global-error.tsx), where the header usually has it. */
+.mark {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--space-3);
+}
+
+@media (width < 43.75em) {
+  section.calm.calm {
+    margin-top: var(--space-3);
+    padding-block: var(--space-6);
+  }
+}
