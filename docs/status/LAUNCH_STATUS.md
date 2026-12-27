@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-27 03:04 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-27 03:19 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -40,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `0c41042`, the newest `main`, since 26 December 20:08 UTC (the nine pull requests below); database migrations are current (0024) | `/health/version` and `/health/ready`, last read 27 December 03:04 UTC |
+| Staging serves `0c41042`, the newest `main`, since 26 December 20:08 UTC (the nine pull requests below); database migrations are current (0024) | `/health/version` and `/health/ready`, last read 27 December 03:19 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -55,7 +55,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 | Merged 24 December: #436, after a restore, deletions and "never send to AI" marks are done again before AI is switched on (22:19 UTC). Instructions only, found by the Delivery Engine team ([issue 435](https://github.com/WB-DevWorld/POII/issues/435)). On staging since 23:26 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December: #437, the record of the latest launch merges (23:30 UTC). Documents only. On staging since 25 December 00:14 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 26 December, 18:26 to 18:34 UTC, as one group, each approved by the owner on GitHub first (18:25 to 18:28 UTC): #447 (a record is replaced by at most one confirmed record), #443 (base images from another registry), #426 (saving chats part 1, off by default, migration 0024), #433 (a refused AccessLobby sign-in says why), #438 (the plan for after the launch), #439 (record text quoted safely in packs), #441 (the backup guard) and #448 (the first part of the finished New look). The checks of `main` failed at first (18:44 UTC), because the Reader page downloaded 0.1 KB more JavaScript than its limit allows; #450 repaired it (merged 19:21 UTC). All nine are on staging since 20:08 UTC. The pages behind the sign-in are not looked at yet | GitHub, CI and staging deploy runs, `/health/version` (read 20:18 UTC) |
-| The staging backup of 26 December succeeded | `/health/version` |
+| The staging backup of 27 December succeeded | `/health/version` |
 | AccessLobby is switched on, on staging | `/health/version` |
 | Merged 22 December: #338, #310, #309, #339, #390, #337, #357, #367, #368 | GitHub |
 | CI, image publish and staging deploy passed for `0c41042` | GitHub Actions, 26 December 20:08 UTC |
@@ -78,7 +78,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 27 December 03:04 UTC |
+| Pull request | State at 27 December 03:19 UTC |
 | --- | --- |
 | #444 a mark sent again after a lost answer makes no second record, also at the edge of a ten-minute window | Merged on 26 December at 11:00 UTC (`89c15ac`) and on staging since 11:48 UTC |
 | #445 weekly small library updates (NestJS 12.7.6 and the backup encryption library), opened by Dependabot on 25 December | Its full tests passed (seen 25 December, 15:49 UTC). It stays open until after the launch, on purpose |
@@ -160,7 +160,7 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - The page-speed change (#395) is large and reached staging only on 24 December 00:13 UTC, so it has had little use there yet.
 - Speed on staging has not been measured behind sign-in.
 - The owner set the client secret on POII's staging; the redeploy finished at about 19:19 UTC on 24 December and staging is healthy. The owner's AccessLobby sign-in worked after it (about 19:25 UTC). AccessLobby's half is done since 19:50 UTC; a sign-in with both halves and a renewal are not tested yet.
-- AccessLobby's staging runs its release `639ee9c` since 27 December, 03:03 UTC (their issue 367). New in it: people can switch between their own accounts in one browser, which ends the first account's sign-in in connected apps too, POII included. Nobody has done a full sign-in on it yet. The CETECH shop's real sign-in passed on the release before it, `a06a43b` (26 December, 21:57 to 22:00 UTC). For POII itself, the owner's checks (item 2) are still needed. On production, its page says that an update will probably come before the WooCommerce shop launches; no date and no approval yet. New in it: a person who is refused by an app can ask to be let in; POII will link to that page later.
+- AccessLobby's staging runs its release `639ee9c` since 27 December, 03:03 UTC (their issue 367). New in it: people can switch between their own accounts in one browser, which ends the first account's sign-in in connected apps too, POII included. The CETECH shop's real sign-in and the switch passed on it from 03:13 to 03:15 UTC, with two existing accounts; signing up was not tested. For POII itself, the owner's checks (item 2) are still needed. On production, its page says that an update will probably come before the WooCommerce shop launches; no date and no approval yet. New in it: a person who is refused by an app can ask to be let in; POII will link to that page later.
 - The public registry that POII's base images come from limits downloads. The limit was reached again on 24 December at 23:14 UTC (#439), and on 26 December at 11:03 UTC (#448), which made checks fail there. #443, merged on 26 December, takes the images from another registry.
 - AccessLobby staging restarts can briefly fail sign-ins during checks.
 - GitHub's test machines are shared by all the teams' repositories and are busy (Matlao, 24 December 02:35 UTC), so checks can wait in a queue. DonLoft counted about 9 jobs running and about 127 waiting in five repositories on 24 December at 21:57 UTC ([issue 367](https://github.com/WB-DevWorld/AccessLobby/issues/367#issuecomment-8047517457)); POII's own checks are waiting too. POII cancels runs it does not need.
@@ -168,7 +168,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-27 00:19 UTC: No change in POII since 00:04 UTC. #440, #442 and #451 still wait for the owner's review; nothing else holds them. New lessons from the CashNarra team are on issue 446; they ask nothing of POII. Staging serves 0c41042 and is healthy.
 - 2026-12-27 00:34 UTC: Other teams' work reviewed (173rd): nothing asked of POII. #440, #442 and #451 still wait for the owner's review; nothing else holds them. Staging serves 0c41042 and is healthy.
 - 2026-12-27 00:49 UTC: No change in POII since 00:34 UTC. #440, #442 and #451 still wait for the owner's review; nothing else holds them. No other team asked for anything. Staging serves 0c41042 and is healthy.
 - 2026-12-27 01:04 UTC: Other teams' work reviewed (174th): nothing asked of POII. #440, #442 and #451 still wait for the owner's review; nothing else holds them. Staging serves 0c41042 and is healthy.
@@ -180,3 +179,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-27 02:34 UTC: Other teams' work reviewed (177th): nothing asked of POII. New lessons from the CETECH shop's team are on issue 446. #440, #442 and #451 still wait for the owner's review; nothing else holds them. Staging serves 0c41042 and is healthy.
 - 2026-12-27 02:49 UTC: No change in POII since 02:34 UTC. #440, #442 and #451 still wait for the owner's review; nothing else holds them. No other team asked for anything. Staging serves 0c41042 and is healthy.
 - 2026-12-27 03:04 UTC: Other teams' work reviewed (178th): nothing asked of POII. AccessLobby's staging runs 639ee9c since 03:03 UTC; people can now switch accounts there, which ends the first account's sign-in in connected apps too. Its sign-in page answers; nobody has done a full sign-in on it yet. #440, #442 and #451 still wait for the owner's review. Staging serves 0c41042 and is healthy.
+- 2026-12-27 03:19 UTC: No change in POII's code since 03:04 UTC; the nightly staging backup succeeded. #440, #442 and #451 still wait for the owner's review; nothing else holds them. The CETECH shop's real sign-in and AccessLobby's new account switch passed on AccessLobby's newest staging release (03:13 to 03:15 UTC). No other team asked for anything. Staging serves 0c41042 and is healthy.
