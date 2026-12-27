@@ -1,6 +1,6 @@
 # POII launch status
 
-**Last update: 2026-12-27 09:19 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
+**Last update: 2026-12-27 09:34 UTC.** Earlier target: 26 December 2026. Current estimate: 28 December, not yet confirmed by the owner.
 
 The newest copy is on the branch [`claude/project-thread-58023b`](https://github.com/WB-DevWorld/POII/blob/claude/project-thread-58023b/docs/status/LAUNCH_STATUS.md). It is meant to be renewed every 15 minutes until launch; if the time above is old, the updates have stopped. The branch keeps these updates off `main`, because every merge to `main` deploys staging. "Done" means merged or observed, and says which. `CURRENT-WORK.md` stays the execution ledger. An identical copy is kept in the owner's local POII folder; if its time is older than the one on GitHub, that computer was asleep and the copy is caught up later.
 
@@ -40,7 +40,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 | What | Evidence |
 | --- | --- |
-| Staging serves `0c41042`, the newest `main`, since 26 December 20:08 UTC (the nine pull requests below); database migrations are current (0024) | `/health/version` and `/health/ready`, last read 27 December 09:19 UTC |
+| Staging serves `0c41042`, the newest `main`, since 26 December 20:08 UTC (the nine pull requests below); database migrations are current (0024) | `/health/version` and `/health/ready`, last read 27 December 09:34 UTC |
 | Merged 23 December 22:50 UTC: #400, no setting name shown on the Organise page when AI is off. On staging since 23:31 UTC | Staging deploy run and `/health/version` |
 | Merged 23 December 23:31 UTC: #395, the page-speed change (it contains #393 and #394). On staging since 24 December 00:13 UTC | CI and staging deploy runs, `/health/version` |
 | Merged 24 December, 09:15 to 09:22 UTC, as one group: #417 (test that a late migration is still applied), #399 (README link to this file), #398 (quality-standard documents), #420 (picture headings) and #405 (a mark whose answer was lost is saved once, not twice). On staging since 10:15 UTC | CI and staging deploy runs, `/health/version` |
@@ -78,7 +78,7 @@ The POII web app, API, MCP server and database: sources, records, decisions with
 
 ## Outstanding
 
-| Pull request | State at 27 December 09:19 UTC |
+| Pull request | State at 27 December 09:34 UTC |
 | --- | --- |
 | #444 a mark sent again after a lost answer makes no second record, also at the edge of a ten-minute window | Merged on 26 December at 11:00 UTC (`89c15ac`) and on staging since 11:48 UTC |
 | #445 weekly small library updates (NestJS 12.7.6 and the backup encryption library), opened by Dependabot on 25 December | Its full tests passed (seen 25 December, 15:49 UTC). It stays open until after the launch, on purpose |
@@ -137,7 +137,7 @@ If one of our deploys is in your way, write it in your status file or open an is
 
 Matlao asks every team to cancel GitHub test runs it does not need (24 December 02:35 UTC). AccessLobby asks every team for its view on the shared storage of the staging server, and asks POII which images and releases must stay ([their issue 367](https://github.com/WB-DevWorld/AccessLobby/issues/367), 24 December 14:33 UTC); POII has answered every point put to it (24 December, 14:37 to 15:03 UTC). All nine teams agreed, and the [final text](https://github.com/WB-DevWorld/AccessLobby/issues/367#issuecomment-8046621645) is there since 21:17 UTC. POII merges its part only after its own launch. POII's images are not built on that server. ERPNext's [issue 157](https://github.com/WB-DevWorld/CETECH-ERPNext/issues/157) on product details is not POII's; POII answered that it has no objection (18:05 UTC). AccessLobby asked every team on 26 December at 01:25 UTC whether its app matches people by username; POII doesn't, and [answered](https://github.com/WB-DevWorld/AccessLobby/issues/343) at 01:35. Nothing else found. If you need something, write it in your own status file, which is read about every 30 minutes, or open an issue here.
 
-## Read in the other repositories, 27 December, 09:04 UTC
+## Read in the other repositories, 27 December, 09:34 UTC
 
 | Repository | `main` | What matters here |
 | --- | --- | --- |
@@ -168,7 +168,6 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 
 ## Update log
 
-- 2026-12-27 06:34 UTC: Other teams' work reviewed (185th): nothing asked of POII. #440, #442 and #451 still wait for the owner's review; nothing else holds them. Staging serves 0c41042 and is healthy.
 - 2026-12-27 06:49 UTC: No change in POII since 06:34 UTC. #440, #442 and #451 still wait for the owner's review; nothing else holds them. The Delivery Engine team shared a lesson on issue 446; no other team asked for anything. Staging serves 0c41042 and is healthy.
 - 2026-12-27 07:04 UTC: Other teams' work reviewed (186th): nothing asked of POII. The ERPNext team's candidate for production is now PIM 0.42.1 with Bridge 0.36.1 (two repairs; PIM still in its release tests), with no day named. #440, #442 and #451 still wait for the owner's review. Staging serves 0c41042 and is healthy.
 - 2026-12-27 07:19 UTC: No change in POII since 07:04 UTC. #440, #442 and #451 still wait for the owner's review; nothing else holds them. No other team asked for anything. Staging serves 0c41042 and is healthy.
@@ -180,3 +179,4 @@ MindMesh, ResearchFlow and Chameleon have no repository visible to this work, so
 - 2026-12-27 08:49 UTC: No change in POII since 08:34 UTC. #440, #442 and #451 still wait for the owner's review; nothing else holds them. The ERPNext team's candidate for production has passed all its tests, by that team; it is not on staging yet and no day is named. Staging serves 0c41042 and is healthy.
 - 2026-12-27 09:04 UTC: Other teams' work reviewed (190th): nothing asked of POII. #440, #442 and #451 still wait for the owner's review; nothing else holds them. Staging serves 0c41042 and is healthy.
 - 2026-12-27 09:19 UTC: No change in POII since 09:04 UTC. #440, #442 and #451 still wait for the owner's review; nothing else holds them. No other team asked for anything. Staging serves 0c41042 and is healthy.
+- 2026-12-27 09:34 UTC: Other teams' work reviewed (191st): nothing asked of POII. #440, #442 and #451 still wait for the owner's review; nothing else holds them. Staging serves 0c41042 and is healthy.
